@@ -1,6 +1,6 @@
-# Serves the game on port 80. When megalith.game points at this droplet,
-# replace ":80" with "megalith.game" and Caddy will set up HTTPS by itself.
-:80 {
+# setup.sh replaces SITE with this droplet's address: an sslip.io name until
+# megalith.game points here. Caddy gets the HTTPS certificate by itself.
+SITE {
 	encode gzip
 	reverse_proxy localhost:3000
 }

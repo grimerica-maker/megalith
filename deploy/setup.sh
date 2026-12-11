@@ -29,12 +29,15 @@ mkdir -p "$DATA_DIR" && chown megalith:megalith "$DATA_DIR"
 if [ -d "$APP_DIR/.git" ]; then git -C "$APP_DIR" pull --ff-only; else git clone "$REPO" "$APP_DIR"; fi
 cd "$APP_DIR" && npm ci --omit=dev
 
+# The web address: MEGALITH_SITE if given, otherwise <ip-with-dashes>.sslip.io, which points at this droplet.
+IP=$(curl -fsS https://api.ipify.org || hostname -I | awk '{print $1}')
+SITE=${MEGALITH_SITE:-$(echo "$IP" | tr . -).sslip.io}
+
 # Settings live in /etc/megalith.env (kept between updates). BASE_URL is the address players use.
 if [ ! -f /etc/megalith.env ]; then
-  IP=$(curl -fsS https://api.ipify.org || hostname -I | awk '{print $1}')
   cat > /etc/megalith.env <<EOF
 PORT=3000
-BASE_URL=http://$IP
+BASE_URL=https://$SITE
 DB_FILE=$DATA_DIR/megalith.db
 # Until an email service key is set, sign-in links are shown on screen (test mode).
 DEV=1
@@ -45,7 +48,7 @@ EOF
 fi
 
 cp "$APP_DIR/deploy/megalith.service" /etc/systemd/system/megalith.service
-cp "$APP_DIR/deploy/Caddyfile" /etc/caddy/Caddyfile
+sed "s/^SITE /$SITE /" "$APP_DIR/deploy/Caddyfile" > /etc/caddy/Caddyfile
 systemctl daemon-reload
 systemctl enable --now megalith
 systemctl restart megalith
@@ -56,4 +59,4 @@ ufw allow OpenSSH >/dev/null && ufw allow 80/tcp >/dev/null && ufw allow 443/tcp
 ufw --force enable >/dev/null
 
 sleep 2
-curl -fsS http://localhost:3000/health && echo " Megalith is running."
+curl -fsS http://localhost:3000/health && echo " Megalith is running at https://$SITE"
