@@ -14,9 +14,13 @@ game.joinHouse(db, id, 'Bot', 'atlas', start); game.starterCrews(db, id, start);
 const tryDo = (f) => { try { f(); return true; } catch (e) { return e.message; } };
 let parties = 0, built = 0, hauls = 0, fortifies = 0, recruits = 0, mythsRead = 0, stuck = [];
 const EVERY = +(process.env.EVERY || 1);
-for (let d = 0; d < 85; d++) {
+const SEASONS = +(process.env.SEASONS || 1);
+const LAST = 84 * SEASONS;
+const floods = [];
+for (let d = 0; d <= LAST; d++) {
   const now = start + d * DAY;
-  if (d % EVERY !== 0 && d !== 84) { if (d === 84) game.playerView(db, id, now); continue; }
+  if (d % 84 === 0 && d > 0) { game.playerView(db, id, now); const fv = game.floodView(db, id); if (fv) { floods.push(`season ${d / 84}: ${fv.score} ${fv.tier.id}`); game.floodSeen(db, id); } }
+  if (d % EVERY !== 0 && d !== LAST) continue;
   let v = game.playerView(db, id, now);
   // Myth: answer right first try.
   const m = daily.todayView(db, id, now);
@@ -52,12 +56,11 @@ for (let d = 0; d < 85; d++) {
     if (tryDo(() => game.placeBlock(db, id, f[0], f[1], kind, now)) === true) built++;
   }
   v = game.playerView(db, id, now);
-  if ([1, 7, 8, 21, 42, 63, 78, 84].includes(d + 1)) {
+  if ([1, 7, 8, 21, 42, 63, 78, 84].includes((d % 84) + 1) && (SEASONS === 1 || process.env.VERBOSE || [1, 84].includes((d % 84) + 1))) {
     console.log(`day ${d + 1}: food ${v.resources.food} stone ${v.resources.stone} timber ${v.resources.timber} ore ${v.resources.ore} | villagers ${v.villagers} walls ${v.fortify}+${v.wallsBonus} hauled ${v.hauled} stage ${v.work.stage} blocks ${v.blocks.length} cap ${v.storeCap} | income ${JSON.stringify(v.income)}`);
   }
 }
-const f = game.floodView(db, id);
-console.log('flood:', f && f.score, f && f.tier.id, JSON.stringify(f && f.parts));
+console.log('floods:', floods.join(' | '));
 console.log({ parties, built, hauls, fortifies, recruits, mythsRead });
 const ev = db.prepare("SELECT text FROM events WHERE player_id = ? AND (text LIKE '%struck%' OR text LIKE '%shook%' OR text LIKE '%burned%' OR text LIKE '%flooded%')").all(id).map((r) => r.text.slice(0, 90));
 console.log(ev.slice(0, 12).join('\n'));
