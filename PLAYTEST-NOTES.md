@@ -297,3 +297,8 @@ A bot plays a whole 84-day season three ways (every day, every other day, once a
   browser, so his first look shows his real "While you were away" report.
 - Where things stand: 45 automated tests; bots for a whole season, the strongholds, the expeditions, newcomers and
   random tapping, all clean. Balance (one season): daily player Unbroken, every other day Survived, weekly Scattered.
+
+## Practice raids for testing (Dec 11)
+- Admins (ADMIN_EMAILS) can storm Priesthood strongholds as often as they like, without spending moves. The button says
+  "practice: free and unlimited for admins"; the Next bar and Today list always offer a storm. Loot and secrets still
+  count, so this is for testing only. Raids on real players are unchanged.
