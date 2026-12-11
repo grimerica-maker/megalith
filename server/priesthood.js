@@ -27,7 +27,7 @@ export const SECRETS = [
 ];
 
 // Three layouts, stronger as the weeks pass. [bx, by, kind]; by 0 is the ground. The banner sits at (10, 0).
-const LAYOUTS = [
+export const LAYOUTS_FOR_TEST = [
   [
     [2, 0, 'wall_timber'], [3, 0, 'wall_stone'], [4, 0, 'granary'], [5, 0, 'temple'], [6, 0, 'home'], [7, 0, 'wall_stone'], [8, 0, 'tower'],
     [3, 1, 'wall_timber'], [4, 1, 'home'], [5, 1, 'wall_stone'], [6, 1, 'wall_timber'], [7, 1, 'tower'],
@@ -42,13 +42,13 @@ const LAYOUTS = [
   [
     [0, 0, 'wall_stone'], [1, 0, 'tower'], [2, 0, 'wall_stone'], [3, 0, 'wall_stone'], [4, 0, 'granary'], [5, 0, 'temple'], [6, 0, 'workshop'], [7, 0, 'wall_stone'], [8, 0, 'wall_stone'], [9, 0, 'tower'],
     [1, 1, 'tower'], [2, 1, 'wall_stone'], [3, 1, 'home'], [4, 1, 'wall_stone'], [5, 1, 'wall_stone'], [6, 1, 'home'], [7, 1, 'wall_stone'], [8, 1, 'tower'], [9, 1, 'wall_stone'],
-    [2, 2, 'wall_stone'], [4, 2, 'tower'], [5, 2, 'observatory'], [6, 2, 'wall_stone'], [8, 2, 'wall_stone'],
-    [5, 3, 'tower'], [8, 3, 'tower'],
+    [2, 2, 'wall_stone'], [4, 2, 'tower'], [5, 2, 'observatory'], [6, 2, 'wall_stone'],
+    [2, 3, 'tower'], [5, 3, 'tower'], [9, 2, 'wall_stone'],
   ],
 ];
 
 function week(now) { return Math.max(1, Math.ceil(dayInSeason(seasonDay(gameDay(now))) / 7)); }
-export function layoutFor(now) { return LAYOUTS[Math.min(LAYOUTS.length - 1, Math.floor((week(now) - 1) / 4))]; }
+export function layoutFor(now) { return LAYOUTS_FOR_TEST[Math.min(LAYOUTS_FOR_TEST.length - 1, Math.floor((week(now) - 1) / 4))]; }
 
 // High ground near the middle of a House's quarter.
 function siteFor(db, house) {

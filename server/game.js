@@ -412,7 +412,7 @@ export function playerView(db, playerId, now = Date.now()) {
 }
 
 // The shared map plus where everyone's plots and work crews are.
-export function worldView(db) {
+export function worldView(db, now = Date.now()) {
   const plots = db.prepare(`SELECT id, name, house, npc, plot_x AS x, plot_y AS y FROM players WHERE plot_x IS NOT NULL`).all();
   // A sketch of each settlement for the island map: how many of the kinds that show from afar.
   const kinds = db.prepare(`SELECT player_id AS id, kind, COUNT(*) AS n FROM plot_blocks GROUP BY player_id, kind`).all();
@@ -429,6 +429,11 @@ export function worldView(db) {
     look.set(k.id, l);
   }
   for (const p of plots) p.look = look.get(p.id) || null;
+  // The most recent disaster, for a day after it strikes: the map shows its marks on the Houses it hit.
+  const today = season.seasonDay(gameDay(now));
+  const k = season.disastersBy(today);
+  const last = k ? season.disaster(k) : null;
+  const aftermath = last && today - last.day <= 1 ? { kind: last.kind, label: last.label, houses: last.houses, daysAgo: today - last.day } : null;
   const crews = db.prepare(`SELECT o.x, o.y, SUM(o.villagers) AS villagers FROM crews o GROUP BY o.x, o.y HAVING SUM(o.villagers) > 0`).all();
   return {
     size: SIZE,
@@ -436,6 +441,6 @@ export function worldView(db) {
     terrain: TERRAIN,
     tiles: island.map((t) => t.terrain),
     plots, crews, works: works.allViews(db), expeditions: expeditions.allSites(),
-    buildings: town.BUILDINGS, plotW: town.PLOT_W, plotH: town.PLOT_H,
+    buildings: town.BUILDINGS, plotW: town.PLOT_W, plotH: town.PLOT_H, aftermath,
   };
 }
