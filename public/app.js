@@ -1142,11 +1142,17 @@ function renderPlot() {
 }
 
 function showReport() {
-  if (me.tutorial || !me.report.length) return;
+  const away = me.away && Object.keys(me.away.gathered || {}).length ? me.away : null;
+  if (me.tutorial || (!me.report.length && !away)) return;
+  const hrs = away ? (away.hours >= 48 ? `${Math.round(away.hours / 24)} days` : `${away.hours} ${away.hours === 1 ? 'hour' : 'hours'}`) : '';
+  $('report-away').innerHTML = away ? `You were away ${hrs}. Your crews brought in about ` +
+    Object.entries(away.gathered).map(([k, n]) => `<b>+${n}</b> ${RES_LABEL[k].toLowerCase()}`).join(', ') + '.' +
+    (Object.values(me.resources).some((v) => me.storeCap && v >= me.storeCap) ? ' <span class="warn">Some of your stores are full: build a granary, or spend.</span>' : '') : '';
   $('report-list').innerHTML = me.report.map((r) => {
     const m = r.text.match(/\[replay:(\d+)\]/);
     const text = escapeHtml(r.text.replace(/\s*\[replay:\d+\]/, ''));
-    return `<li>${text}${m ? `<br><button data-replay="${m[1]}">Watch the replay</button>` : ''}</li>`;
+    const kind = /raided your/.test(r.text) ? 'bad' : /lost|flooded|burned|shook|ruins/.test(r.text) ? 'warn' : /gift|held|spared|found/.test(r.text) ? 'good' : '';
+    return `<li class="${kind}">${text}${m ? `<br><button data-replay="${m[1]}">Watch the replay</button>` : ''}</li>`;
   }).join('');
   $('report-list').querySelectorAll('button[data-replay]').forEach((b) => {
     b.onclick = () => raidUI.replay(Number(b.dataset.replay), icons());
