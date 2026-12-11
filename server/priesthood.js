@@ -85,7 +85,7 @@ export function restore(db, npcId, now = Date.now()) {
   for (const [bx, by, kind] of layoutFor(now)) ins.run(npcId, bx, by, kind);
   ins.run(npcId, 10, 0, 'banner');
   db.prepare(`UPDATE players SET stone = ?, timber = ?, food = ?, ore = ?, npc_day = ?, settled_at = ? WHERE id = ?`)
-    .run(40 + 15 * w, 40 + 10 * w, 60 + 10 * w, 3 + w, today, now, npcId);
+    .run(150 + 20 * w, 120 + 15 * w, 100 + 10 * w, 6 + w, today, now, npcId);
   return getPlayer(db, npcId);
 }
 

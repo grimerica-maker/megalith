@@ -309,7 +309,8 @@ export function finish(db, raidId, attackerId, now = Date.now()) {
     food: Math.floor(Math.max(0, defender.food - safeFood) * share),
   };
   for (const [res, n] of Object.entries(loot)) {
-    db.prepare(`UPDATE players SET ${res} = ${res} - ? WHERE id = ?`).run(n, raid.defender_id);
+    // The Priesthood's stores are restocked for every raider each day; only real players lose what is taken.
+    if (!defender.npc) db.prepare(`UPDATE players SET ${res} = ${res} - ? WHERE id = ?`).run(n, raid.defender_id);
     db.prepare(`UPDATE players SET ${res} = ${res} + ? WHERE id = ?`).run(n, attackerId);
   }
   // Buildings knocked down are gone. The banner is raised again by the defender's people.
