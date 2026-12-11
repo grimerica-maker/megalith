@@ -1552,6 +1552,10 @@ function renderCodex() {
   const [title, text] = CODEX[codexPage];
   $('codex-page').innerHTML = `<h3>${title}</h3><p>${text}</p>`;
   if (me && me.admin && codexPage === 0) $('codex-page').innerHTML += '<p class="hint"><a href="/admin" target="_blank" style="color:var(--gold)">Open the admin dashboard →</a></p>';
+  if (me && codexPage === 0) {
+    $('codex-page').innerHTML += `<p class="hint">Signed in as <b>${escapeHtml(me.name || '')}</b>. <button id="sign-out" class="link">Sign out</button></p>`;
+    $('sign-out').onclick = async () => { await api('/api/logout', {}).catch(() => {}); location.reload(); };
+  }
   if (title === 'Fragments') {
     const lore = (me && me.lore) || [];
     $('codex-page').innerHTML = `<h3>Fragments</h3><p class="hint">${lore.length} found. Read a myth each day and storm the Priesthood to find more. Together they tell what really happened, and when the Dragon comes.</p>` +
