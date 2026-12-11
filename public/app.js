@@ -275,7 +275,7 @@ const RES_LABEL = { food: 'Food', stone: 'Stone', timber: 'Timber', ore: 'Oricha
 function renderHud() {
   $('res').innerHTML = Object.entries(me.resources)
     .map(([k, v]) => `<span>${RES_LABEL[k]} <b>${v}</b></span>`).join('') +
-    `<span>Villagers <b>${me.villagers}</b></span><span>Walls <b>${me.fortify}</b></span>`;
+    `<span>Villagers <b>${me.villagers}</b>${me.idle ? ` <small>(${me.idle} free)</small>` : ''}</span><span>Walls <b>${me.fortify}</b></span>`;
   $('moves').innerHTML = Array.from({ length: me.movesPerDay }, (_, i) =>
     `<i class="${i < me.movesLeft ? 'on' : ''}"></i>`).join('');
   $('btn-recruit').innerHTML = `Recruit <small>${me.nextRecruitCost} food</small>`;
@@ -284,8 +284,9 @@ function renderHud() {
 function renderPanel() {
   const info = $('tile-info'), acts = $('tile-actions');
   if (!selected) {
-    info.innerHTML = '<span class="label">Tap the island</span> to look around. Your hut has the white ring.';
+    info.innerHTML = '<span class="label">Tap the island</span> to look around. Your hut has the white ring.' + crewSummary();
     acts.innerHTML = '';
+    wireCrewLinks();
     return;
   }
   const t = world.tiles[selected.y * world.size + selected.x];
@@ -311,18 +312,67 @@ function renderPanel() {
     }).catch(() => {});
     return;
   }
+  if (plotHere && plotHere.id === me.id) {
+    acts.innerHTML = crewSummary();
+    wireCrewLinks();
+    return;
+  }
   if (terrain.yields && region.id === me.house) {
-    crewSize = Math.min(Math.max(1, crewSize ?? me.villagers), me.villagers);
-    acts.innerHTML = `<div class="stepper">
+    const mine = me.crews.find((c) => c.x === selected.x && c.y === selected.y);
+    const max = me.idle + (mine ? mine.villagers : 0);
+    const res = RES_LABEL[terrain.yields].toLowerCase();
+    if (!mine && max === 0) {
+      acts.innerHTML = `<p class="hint">All ${me.villagers} of your villagers are working. Call a crew home, shrink one, or recruit more to work here.</p>` + crewSummary();
+      wireCrewLinks();
+      return;
+    }
+    crewSize = mine ? mine.villagers : Math.min(Math.max(1, crewSize ?? max), max);
+    const label = () => {
+      if (!mine) return `Start crew <small>1 move · +${crewSize} ${res}/hr</small>`;
+      if (crewSize === 0) return 'Call crew home <small>free</small>';
+      if (crewSize === mine.villagers) return `Crew working <small>+${crewSize} ${res}/hr</small>`;
+      return `Change crew to ${crewSize} <small>free · +${crewSize} ${res}/hr</small>`;
+    };
+    acts.innerHTML = `<p class="hint">${mine ? 'Your crew. Change its size or call it home, free.' : 'Start a crew here.'} ` +
+      `${me.idle} of ${me.villagers} villagers free.</p>
+      <div class="stepper">
       <button id="less" aria-label="Fewer villagers">−</button><span class="count" id="crew">${crewSize}</span>
       <button id="more" aria-label="More villagers">+</button>
-      <button class="go" id="send">Send villagers <small>1 move</small></button></div>`;
-    $('less').onclick = () => { crewSize = Math.max(1, crewSize - 1); $('crew').textContent = crewSize; };
-    $('more').onclick = () => { crewSize = Math.min(me.villagers, crewSize + 1); $('crew').textContent = crewSize; };
+      <button class="go" id="send"></button></div>`;
+    const update = () => {
+      $('crew').textContent = crewSize;
+      $('send').innerHTML = label();
+      $('send').disabled = (!mine && me.movesLeft < 1) || (mine && crewSize === mine.villagers);
+    };
+    const min = mine ? 0 : 1;
+    $('less').onclick = () => { crewSize = Math.max(min, crewSize - 1); update(); };
+    $('more').onclick = () => { crewSize = Math.min(max, crewSize + 1); update(); };
     $('send').onclick = () => act('/api/gather', { x: selected.x, y: selected.y, villagers: crewSize },
-      `Your villagers head out. Check back later for what they gather.`);
-    $('send').disabled = me.movesLeft < 1;
+      !mine ? `Your crew heads out. They gather ${res} day and night until you call them home.`
+        : crewSize === 0 ? 'Your crew is home. Those villagers are free for another job.'
+          : `Crew changed. Now ${crewSize} on this ${terrain.label.toLowerCase()}.`);
+    update();
   }
+}
+
+// A short list of your crews and what they bring in, with a tap to jump to each.
+function crewSummary() {
+  if (!me || !me.crews) return '';
+  const inc = Object.entries(me.income || {}).map(([k, v]) => `+${v} ${RES_LABEL[k].toLowerCase()}`).join(' · ');
+  if (!me.crews.length) return `<div class="crews"><b>No crews working.</b> Tap a field, forest, quarry or orichalcum seam on your House's land to start one.</div>`;
+  return `<div class="crews"><b>Your crews</b> <span class="hint">${inc} an hour · ${me.idle} free</span>` +
+    me.crews.map((c) => `<button class="crew-link" data-x="${c.x}" data-y="${c.y}">${c.villagers} on ${c.label.toLowerCase()} <small>+${c.villagers} ${RES_LABEL[c.res].toLowerCase()}/hr</small></button>`).join('') +
+    '</div>';
+}
+function wireCrewLinks() {
+  document.querySelectorAll('.crew-link').forEach((b) => {
+    b.onclick = () => {
+      selected = { x: Number(b.dataset.x), y: Number(b.dataset.y) };
+      const [cx, cy] = iso(selected.x, selected.y);
+      cam.x = cx; cam.y = cy;
+      draw(); renderPanel();
+    };
+  });
 }
 
 function regionOf(x, y) {
@@ -501,17 +551,17 @@ const KEEPER = {
     button: 'I see it',
   },
   gather: {
-    text: 'First, stone. Everything we raise begins with stone. I have marked the nearest quarry in orange. Tap it, choose how many villagers to send, and press Send villagers.',
+    text: 'First, stone. Everything we raise begins with stone. I have marked the nearest quarry in orange. Tap it, choose how many villagers to send, and press Start crew.',
   },
   moves: {
-    text: 'That was one of your three moves. Every dawn, 6 AM Mountain time, you get three again. Moves change the island: gathering, fortifying, hauling the great stones. Your villagers keep working while you sleep.',
+    text: 'That was one of your three moves. Every dawn, 6 AM Mountain time, you get three again. Moves change the island: starting a crew, fortifying, hauling the great stones. Crews keep working while you sleep, and you can run several at once: stone here, food there.',
     button: 'Understood',
   },
   build: {
     text: 'Your settlement is different. Building there costs materials, never moves. Press Settlement and raise a stone wall on the ground row.',
   },
   recruit: {
-    text: 'More hands, more stone. Press Recruit and trade food for a villager. Each one after costs more, so keep your fields worked.',
+    text: 'More hands, more stone. Press Recruit and trade food for a villager. Each one after costs more, so keep a crew on the fields. New villagers wait at home until you add them to a crew, and changing a crew is free.',
   },
   decode: {
     text: 'Now the real work. This tablet came from the old city. The marks are a language, and I know a few of them. Use my list to read it.',
@@ -605,8 +655,13 @@ $('tablet-check').onclick = async () => {
 // ---------- the Codex: how to play ----------
 const CODEX = [
   ['The Dragon', 'A great comet returns about every 13,000 years. When it strikes, fire falls, the seas rise and the land shifts. The old peoples hid the warning in their stories, carvings and star alignments. This season ends with the Great Flood. Prepare before it comes.'],
-  ['Moves', 'You get 3 moves a day. They come back every morning at 6 AM Mountain time, the same moment for everyone. Moves change the shared island: sending villagers to gather, fortifying, hauling great stones and raiding. Decoding, reading and building on your own plot never cost a move.'],
-  ['Villagers', 'You start with 3 villagers. Send them to a quarry, forest, field or orichalcum seam in your House\'s lands and they keep working, day and night, until you send them somewhere else. Recruit more with food. Each new villager costs more than the last.'],
+  ['Moves', 'You get 3 moves a day. They come back every morning at 6 AM Mountain time, the same moment for everyone. Moves change the shared island: starting a work crew, fortifying, hauling great stones and raiding. Decoding, reading and building on your own plot never cost a move.'],
+  ['Gathering', 'Everything comes from your villagers. Tap a patch of your House\'s land and start a crew there:<br><br>' +
+    '<b>Fields</b> give food · <b>Forest</b> gives timber · <b>Quarry</b> gives stone · <b>Orichalcum seams</b> (rare, flecked with gold) give orichalcum. Meadow, beach and high ground give nothing.<br><br>' +
+    'Each villager brings in 1 an hour, day and night, while you are away. You can run several crews at once, say 2 on the fields and 1 in the quarry.<br><br>' +
+    '<b>Starting a crew costs 1 move.</b> Adding or removing villagers from a crew you already have is free, and so is calling a crew home. Tap your hut (the one with the white ring) to see all your crews.<br><br>' +
+    '<b>More, faster:</b> recruit villagers with food (each costs more than the last, and they need homes). Workshops in your settlement add 10% to everything gathered, 15% beside a granary, up to 60%.<br><br>' +
+    '<b>Other ways:</b> decoding tablets and finishing goals pay out, and raiding a rival takes a share of their stockpile.'],
   ['Your settlement', 'Press Settlement to build, from the ground up: walls, homes (room for 2 more villagers each), granaries (keep food safe from raiders), workshops (faster gathering, more beside a granary), towers (shoot at raiders), a temple (sturdier neighbours), an observatory, a shelter and a seed vault. Building costs materials but never moves. Your settlement is also the level raiders attack, so plan it well. The shelter and seed vault can never be damaged.'],
   ['Fortifying', 'Fortifying costs a move and 3 stone, and strengthens your sea wall. Every week a disaster strikes somewhere on the island. Places that were not fortified flood and are lost.'],
   ['Houses', 'There are four Houses, named for the kings of Atlantis: Atlas, Gadeirus, Mneseus and Azaes. Each holds a quarter of the island, and every quarter has the same land. Work with your House; compete with the others.'],
@@ -652,9 +707,9 @@ $('goals-close').onclick = () => $('goals').classList.add('hidden');
 
 // ---------- one-line hints the first time you look at a kind of land ----------
 const HINTS = {
-  quarry: 'Quarries give stone, the backbone of every wall and megalith.',
-  forest: 'Forests give timber for homes, ships and scaffolds.',
-  farm: 'Fields give food. Food recruits villagers.',
+  quarry: 'Quarries give stone, the backbone of every wall and megalith. Start a crew here to gather it.',
+  forest: 'Forests give timber for homes, ships and scaffolds. Start a crew here to gather it.',
+  farm: 'Fields give food. Food recruits villagers. Start a crew here to gather it.',
   ore: 'Orichalcum is rare. The old city used it for its finest work.',
   peak: 'High ground. When the waters rise, height is life.',
   water: 'The sea. It will not stay where it is.',
