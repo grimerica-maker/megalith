@@ -4,10 +4,10 @@
 export const SIZE = 64;
 
 export const HOUSES = [
-  { id: 'atlas', name: 'House of Atlas', color: '#c9a227' },
-  { id: 'gadeirus', name: 'House of Gadeirus', color: '#3f7f9c' },
-  { id: 'mneseus', name: 'House of Mneseus', color: '#8f4a3a' },
-  { id: 'azaes', name: 'House of Azaes', color: '#5f7d3a' },
+  { id: 'atlas', name: 'House of Atlas', color: '#c9a227', lore: 'The eldest House. Patient builders who say the first stones were laid by giants.' },
+  { id: 'gadeirus', name: 'House of Gadeirus', color: '#3f7f9c', lore: 'Sea-folk of the outer shore. They read the tides and keep the oldest star charts.' },
+  { id: 'mneseus', name: 'House of Mneseus', color: '#8f4a3a', lore: 'Fire-keepers of the red hills. First to see the Dragon, first to the catapults.' },
+  { id: 'azaes', name: 'House of Azaes', color: '#5f7d3a', lore: 'Growers of the green valleys. They feed the island and remember every flood in song.' },
 ];
 
 // What each terrain gives a villager working it, per hour.
