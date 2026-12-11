@@ -1434,7 +1434,7 @@ function renderKeeper() {
   const next = $('keeper-next');
   next.classList.toggle('hidden', !k.button);
   next.textContent = k.button || '';
-  $('keeper-skip').classList.toggle('hidden', t.index !== 0);
+  $('keeper-skip').classList.toggle('hidden', t.index !== 0 && !me.admin);
   // Ring the button the Keeper is talking about.
   const beckon = { build: 'btn-plot', recruit: 'btn-recruit' }[t.step] || (t.step === 'gather' && !k.button ? 'btn-gather' : null);
   document.querySelectorAll('.beckon').forEach((el) => el.classList.remove('beckon'));
@@ -1768,6 +1768,15 @@ $('myth-check').onclick = async () => {
   } catch (e) { say($('myth-msg'), e.message, true); }
 };
 $('btn-myth').onclick = openMyth;
+// ⚔: straight to the nearest stronghold you can storm today (or a rival's hut, if you pick one on the map).
+$('btn-raid').onclick = () => {
+  if (!me || !me.house) return;
+  const home = world.plots.find((p) => p.id === me.id) || { x: world.size / 2, y: world.size / 2 };
+  const npcs = world.plots.filter((p) => p.npc && (me.admin || !(me.raidedToday || []).includes(p.id)))
+    .sort((a, b) => Math.hypot(a.x - home.x, a.y - home.y) - Math.hypot(b.x - home.x, b.y - home.y));
+  if (!npcs.length) return toast('You have stormed every stronghold today.', 'They are rebuilt at dawn.');
+  jumpTo(npcs[0].x, npcs[0].y);
+};
 $('myth-close').onclick = () => $('myth').classList.add('hidden');
 
 // A peek into the client for local test scripts only.
