@@ -528,3 +528,35 @@ A bot plays a whole 84-day season three ways (every day, every other day, once a
 - 135. Expeditions: the explorer holds out whatever you picked from the bag, glinting, until you use it.
 - 136. Toasts are announced to screen readers.
 - 137–140. QA: 53 tests, phone raid, expedition walk, newcomer walkthrough, monkey test 80 × 2, all clean.
+
+## Phase 1 of the build brief: disasters strike the real settlement (Dec 11)
+- The physics shared by raids and disasters moved to server/physics.js. Raids give exactly the same results as before
+  (18 of 18 test raids identical, frames included), so old replays still play the same.
+- server/strike.js: three disasters run in the same physics against a player's own buildings, seeded so replays
+  and rehearsals repeat exactly.
+  - Storm surge (and the Great Flood): a wave from the sea side. Water is walked in column by column: a stack as tall
+    as the water stops it, a lower one only takes some force off. Still water presses on the sea face; the leading
+    edge slams; wood floats; submerged wood rots. A sea wall as tall as the wave holds up to 3; 4 and up need it
+    2 thick; the Flood (6) needs about 3 thick, or the megalith's ring to lower it.
+  - Earthquake: the ground shakes. A 5-high stack fell in 20 of 25 runs at strength 0.14; a 3x2 block in 0 of 30.
+  - Fire rain: burning stones fall; wood they land on catches, and fire spreads to touching wood (35% a tick).
+    Over 30 runs, open wooden buildings were lost 52-90% of the time, stone-roofed ones 3-27%. Stone never burns.
+  - Damage counts only real knocks (from closing speed), so walls holding the water aren't worn away by it.
+  - A building that moves 0.7 m or tips 0.5 rad has fallen. The banner always stays.
+  - Runs: about 15-60 ms an event; the tests hold each under 100 ms.
+- Disasters grow through the season: waves 1,1,2,2,2,3,3,3,4,4,4 blocks; quakes 0.07 to 0.27; fire 4 to 14 stones.
+  The Flood is a wave of 6. The megalith's stone ring now lowers every wave on the House's lands by 1.
+- What falls is gone, plus up to 30% of one store (food by how much of the plot flooded; stone or timber by the
+  share of buildings lost), never below the starting stores.
+- The sea wall: a new building (4 stone, strength 80, heavy). The Sea wall button places it on the sea edge, up to
+  the next wave's height, then a second column for waves of 4+. Free of moves. Old counted walls became blocks
+  (16 fit; the rest came back as 3 stone each).
+- Test my defences: a free rehearsal of the next disaster (or the Flood) against the settlement as it stands,
+  shown in the raid viewer; same seed as the real one, so what you see is what will happen if nothing changes.
+- Replays: every strike is kept (new strikes table) and the report has Watch what happened.
+- Saved moves (Darren's call): unused moves carry over, up to 6.
+- Raid balance with sea walls: a typical player settlement fell to careless aim 42-50% and fair aim 100% with or
+  without a sea wall; Priesthood strongholds unchanged.
+- Season bot (interim, before the economy work): fire rain took 13 wooden buildings from a bot that builds in a
+  timber cluster; a great quake toppled its 8-high wall. The Flood (5 after the ring) left everything standing.
+- Tests: 61 pass, plus 5 new physics tests. Monkey test, phone raid and walkthrough clean.
