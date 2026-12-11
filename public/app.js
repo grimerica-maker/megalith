@@ -524,6 +524,18 @@ function draw() {
     }
     ctx.restore();
   }
+  // Names over the settlements when zoomed in close enough to read them.
+  if (cam.zoom >= 2.2) {
+    ctx.save();
+    ctx.font = `${10 / cam.zoom * 1.6}px Georgia, serif`; ctx.textAlign = 'center';
+    ctx.lineWidth = 2.4 / cam.zoom; ctx.strokeStyle = 'rgba(20,12,8,.8)';
+    for (const p of world.plots) {
+      const [cx, cy] = tileTop(p.x, p.y);
+      const label = p.npc ? p.name.replace('Priesthood of the ', '') : p.name;
+      ctx.strokeText(label, cx, cy + 22); ctx.fillStyle = p.npc ? '#ff9a8a' : (me && p.id === me.id ? '#ffd770' : '#f3e6cf'); ctx.fillText(label, cx, cy + 22);
+    }
+    ctx.restore();
+  }
   for (let i = floaters.length - 1; i >= 0; i--) {
     const f = floaters[i], age = (t - f.born) / 1800;
     if (age > 1) { floaters.splice(i, 1); continue; }
@@ -714,7 +726,9 @@ function todayList() {
   if (!me.crews.some((c) => c.res === 'stone' && c.villagers > 0)) add('Start a stone crew: nearly everything needs stone', false, 'gather');
   if (me.myth) add(me.myth.done ? 'Today\'s myth read' : 'Read today\'s myth (✶ at the top)', me.myth.done, 'myth');
   const d = me.dragon && me.dragon.next;
-  if (d) {
+  if (d && d.houses && !d.houses.includes(me.house)) {
+    add(`The omens say the ${d.label.toLowerCase()} spares your House. Walls still count at the Flood.`, true, 'fortify');
+  } else if (d) {
     const walls = me.fortify + (me.wallsBonus || 0);
     const ready = walls >= d.wallsNeeded;
     const when = d.inDays === 1 ? 'tomorrow' : `in ${d.inDays} days`;
@@ -838,7 +852,15 @@ function renderDragon() {
   const when = d.next.inDays === 1 ? 'tomorrow at dawn' : `in ${d.next.inDays} days`;
   const where = d.next.houses ? ` on ${d.next.houses.map((h) => HOUSE_SHORT[h]).join(' & ')}` : ', place unknown';
   const walls = me.fortify + (me.wallsBonus || 0);
-  const safe = walls >= d.next.wallsNeeded;
+  const spared = d.next.houses && !d.next.houses.includes(me.house); // the omens say it falls elsewhere
+  const safe = spared || walls >= d.next.wallsNeeded;
+  if (spared) {
+    el.innerHTML = innerWidth < 430
+      ? `☄ <b>Day ${d.day}/${d.days}</b> · ${d.next.label} ${d.next.inDays === 1 ? 'tomorrow' : `in ${d.next.inDays}d`} · not on you ✓`
+      : `☄ <b>Day ${d.day} of ${d.days}</b> · ${d.next.label} ${when}${where} · the omens say your House is spared`;
+    el.classList.remove('near');
+    return;
+  }
   if (innerWidth < 430) {
     // Short form for small phones.
     const whenS = d.next.inDays === 1 ? 'tomorrow' : `in ${d.next.inDays}d`;
@@ -1074,7 +1096,11 @@ function renderPlot() {
   $('palette').innerHTML = kinds.map(([k, b]) => {
     const cost = Object.entries(b.cost).map(([r, n]) => `${n} ${RES_LABEL[r].toLowerCase()}`).join(', ');
     const pic = k === 'clear' ? '✕ ' : `<img src="/assets/${k}.png" alt="">`;
-    return `<button data-k="${k}" class="${k === plotTool ? 'sel' : ''}">${pic}${b.label}${cost ? `<small>${cost}</small>` : ''}</button>`;
+    const have = me.blocks.filter((x) => x.kind === k).length;
+    const atLimit = b.limit && have >= b.limit;
+    const short = Object.entries(b.cost).some(([r, n]) => (me.resources[r] || 0) < n);
+    const note = atLimit ? `built ${have} of ${b.limit}` : cost;
+    return `<button data-k="${k}" class="${k === plotTool ? 'sel' : ''}${atLimit || short ? ' dim' : ''}">${pic}${b.label}${note ? `<small>${note}</small>` : ''}</button>`;
   }).join('');
   $('palette').querySelectorAll('button').forEach((b) => { b.onclick = () => { plotTool = b.dataset.k; renderPlot(); }; });
   const sel = plotTool === 'clear' ? null : world.buildings[plotTool];
@@ -1100,6 +1126,9 @@ function renderPlot() {
       d.onclick = () => {
         if (k && plotTool !== 'clear') { say($('plot-msg'), `${world.buildings[k].label}: ${world.buildings[k].job}`); return; }
         if (!k && plotTool === 'clear') { say($('plot-msg'), 'Nothing here to clear. Pick a building to place.'); return; }
+        if (k && plotTool === 'clear' && at[`${bx},${by + 1}`]) { say($('plot-msg'), 'Clear what sits on top of it first.', true); return; }
+        const lim = plotTool !== 'clear' && world.buildings[plotTool].limit;
+        if (lim && me.blocks.filter((x) => x.kind === plotTool).length >= lim) { say($('plot-msg'), `You can only have ${lim === 1 ? 'one' : lim} ${world.buildings[plotTool].label.toLowerCase()}${lim === 1 ? '' : 's'}.`, true); return; }
         const b = plotTool !== 'clear' && world.buildings[plotTool];
         if (b && !open) { say($('plot-msg'), 'Build from the ground up: pick one of the lit squares.', true); flashOpen(); return; }
         if (b && b.ground && by > 0) { say($('plot-msg'), `The ${b.label.toLowerCase()} has to sit on the ground row.`, true); return; }

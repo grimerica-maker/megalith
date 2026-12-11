@@ -463,6 +463,7 @@ async function tapRoom(e) {
   const px = (e.clientX - r.left) / r.width * COLS, py = (e.clientY - r.top) / r.height * ROWS;
   const p = hit(px, py);
   if (!p) { exp.message = picked ? 'Use it where? Tap something in the room.' : 'Nothing there. Try tapping the things in the room.'; render(); return; }
+  tapped = { p, at: performance.now() };
   busy = true;
   try {
     const had = exp.items.length, scene = exp.scene;
@@ -475,7 +476,34 @@ async function tapRoom(e) {
   render();
 }
 
+// A little life in the room: a glint now and then on something you can touch, and an outline on what you just tapped.
+let tapped = null, glint = null, lastGlint = 0;
+function overlay() {
+  if (!exp || $('exp').classList.contains('hidden')) return;
+  const now = performance.now();
+  const props = layers().filter((p) => p.w * p.h < 30); // skip the big backdrops
+  if (!glint && now - lastGlint > 3500 && props.length) { glint = { p: props[Math.floor(Math.random() * props.length)], at: now }; lastGlint = now; }
+  if (!glint && !tapped) return;
+  drawRoom();
+  const g = $('exp-canvas').getContext('2d');
+  if (glint) {
+    const k = (now - glint.at) / 700;
+    if (k > 1) glint = null;
+    else {
+      const x = (glint.p.x + glint.p.w * 0.7) * T, y = (glint.p.y + glint.p.h * 0.3) * T, r = 1 + 3 * Math.sin(k * Math.PI);
+      g.fillStyle = `rgba(255,245,210,${Math.sin(k * Math.PI)})`;
+      g.fillRect(Math.round(x - r), Math.round(y), Math.round(r * 2 + 1), 1); g.fillRect(Math.round(x), Math.round(y - r), 1, Math.round(r * 2 + 1));
+    }
+  }
+  if (tapped) {
+    const k = (now - tapped.at) / 450;
+    if (k > 1) tapped = null;
+    else { g.strokeStyle = `rgba(255,215,112,${1 - k})`; g.lineWidth = 1; g.strokeRect(tapped.p.x * T - 0.5, tapped.p.y * T - 0.5, tapped.p.w * T + 1, tapped.p.h * T + 1); }
+  }
+}
+
 export function initExpedition() {
+  setInterval(overlay, 60);
   $('exp-canvas').addEventListener('click', tapRoom);
   $('exp-leave').onclick = close;
 }

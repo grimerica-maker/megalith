@@ -69,7 +69,7 @@ function metrics() {
   const zMax = focusZoom(w, h);
   const k = Math.max(0, Math.min(1, (camera.z - 1) / (zMax - 1)));
   const scale = base * camera.z;
-  const groundBase = Math.min(h - 140, h / 2 + base * 5);
+  const groundBase = h > w * 1.2 ? Math.min(h - 150, h * 0.66) : Math.min(h - 140, h / 2 + base * 5);
   const groundY = groundBase + k * (h * 0.12);
   const x0 = view.x0 + k * ((fortressX() - (w / scale) / 2) - view.x0);
   return { w, h, scale, groundY, sx: (x) => (x - x0) * scale, sy: (y) => groundY - y * scale };
@@ -246,6 +246,21 @@ function draw() {
     const x = a.x0 + (a.x1 - a.x0) * a.t, y = a.y0 + (a.y1 - a.y0) * a.t + Math.sin(a.t * Math.PI) * 3;
     g.beginPath(); g.moveTo(sx(x), sy(y)); g.lineTo(sx(x - 0.6), sy(y + 0.2)); g.stroke();
   }
+  // On an upright phone the sky is mostly empty: use it for a close-up window on the stronghold while you aim.
+  if (h > w * 1.2 && camera.z < 1.05 && raid) {
+    const xs = raid.level.cells.map((cl) => cl.bx + 0.5), ys = raid.level.cells.map((cl) => cl.by + 1);
+    const x0 = Math.min(...xs) - 1.2, x1 = Math.max(...xs) + 1.2, top = Math.max(...ys) + 1.5;
+    const srcX = sx(x0), srcW = sx(x1) - sx(x0), srcY = sy(top), srcH = sy(-0.4) - sy(top);
+    const dw = w - 24, dh = Math.min(h * 0.3, dw * srcH / srcW), dx = 12, dy = 54;
+    g.save();
+    g.fillStyle = 'rgba(15,9,7,.55)'; g.fillRect(dx - 3, dy - 3, dw + 6, dh + 6);
+    g.imageSmoothingEnabled = false;
+    g.drawImage(c, srcX * dpr, srcY * dpr, srcW * dpr, srcH * dpr, dx, dy, dw, dh);
+    g.strokeStyle = 'rgba(217,178,76,.7)'; g.lineWidth = 1.5; g.strokeRect(dx - 1.5, dy - 1.5, dw + 3, dh + 3);
+    g.fillStyle = 'rgba(243,230,207,.75)'; g.font = '11px Georgia, serif'; g.textAlign = 'left';
+    g.fillText('The stronghold, up close', dx + 6, dy + dh - 6);
+    g.restore();
+  }
 }
 
 function renderHud() {
@@ -256,7 +271,7 @@ function renderHud() {
   const left = raid.shotsTotal - raid.shotsFired;
   $('raid-ammo').textContent = raid.status === 'live' && raid.nextAmmo
     ? `Shot ${raid.shotsFired + 1} of ${raid.shotsTotal}: ${raid.ammo[raid.nextAmmo].label} (${raid.ammo[raid.nextAmmo].note})`
-    : `${left} shots left`;
+    : raid.status === 'live' ? `${left} shots left` : raid.catapultHp <= 0 ? 'Your catapult was wrecked by their towers.' : 'All shots fired.';
   $('raid-retreat').classList.toggle('hidden', replayMode || raid.status !== 'live');
   $('raid-close').classList.toggle('hidden', !replayMode && raid.status === 'live');
   if (raid.status === 'done' && raid.result && !replayMode) {
