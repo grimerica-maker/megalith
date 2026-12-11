@@ -223,3 +223,44 @@ A bot plays a whole 84-day season three ways (every day, every other day, once a
 - Found: opening the game showed a blank dark screen while the art and the island loaded, longest on a slow phone.
 - Changed: a loading screen in the game's colours ("MEGALITH · Raising the island…") with a moving bar, which fades away
   when the island is ready. If the server can't be reached it says so instead of hanging.
+
+## Cycle 30 (Dec 11): the desktop, and honest omens
+- Checked the game on a 1440 × 900 desktop: the island fills the screen, the panel sits at the side, everything fits.
+- Found: with an observatory (or a House megalith at the pillars stage) you can see which two Houses the next disaster
+  will hit, yet the red bar and the Next bar still nagged you to fortify when your own House wasn't one of them.
+- Changed: when the omens say a disaster falls elsewhere, the bar says "the omens say your House is spared" (on small
+  phones "not on you ✓") and the Today list marks it as done, noting that walls still count at the Flood.
+
+## Cycle 31 (Dec 11): less pixel hunting
+- Found: in the expedition rooms nothing told you which of the little pixel things could be touched, and a tap gave no
+  sign of what it hit until the text changed.
+- Changed: every few seconds a small star of light glints on one of the things you can touch (never the backdrop), and
+  whatever you tap gets a quick gold outline.
+
+## Cycle 32 (Dec 11): who lives where
+- Changed: zoom in close and each settlement shows its owner's name underneath (yours in gold, other players in cream,
+  Priesthood strongholds in red by their short name, e.g. "Sealed Gate"). Zoomed out, the names hide so the island stays clean.
+
+## Cycle 33 (Dec 11): monkey test, round two
+- Ran the monkey test again on all the new screens (banners, myth marks, expedition glints, the settlement scene): no
+  script errors, no server errors.
+- Found two more things the game let you try and then refused: a second temple (or observatory, shelter, vault), and
+  clearing a building with something on top of it.
+- Changed: both are answered on the spot. In the building palette, anything at its limit says "built 1 of 1", and
+  anything you can't afford yet is dimmed.
+
+## Cycle 34 (Dec 11): a raid, start to finish
+- Played a whole raid. Found: on an upright phone the top 60% of the screen was empty sky and the stronghold sat in a
+  thin strip near the middle; aiming at a particular tower was guesswork. When the towers wrecked the catapult, the
+  summary said "2 shots left".
+- Changed: the empty sky now holds a framed close-up of the stronghold, live, so you can see each tower, wall and the
+  banner while you aim. The ground sits lower to make room. The summary now says "Your catapult was wrecked by their
+  towers" or "All shots fired".
+
+## Cycle 35 (Dec 11): a raid worth a move
+- Found: knocking down 3 buildings in a stronghold paid 6 stone, 6 timber and 2 food, less than an hour of one crew,
+  for a whole move. Worse, every stronghold's stores were shared: the first raider of the day emptied part of them, and
+  everyone after got less.
+- Changed: Priesthood stores are richer (week 1: 170 stone, 135 timber, 110 food, 7 orichalcum, rising each week), and
+  every raider loots from the full stores; only real players lose what is taken from them. Three buildings down now pays
+  roughly 20 stone, 16 timber and 13 food; toppling the banner as well pays several times that, plus a Priesthood secret.
