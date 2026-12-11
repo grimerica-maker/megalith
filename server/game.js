@@ -452,7 +452,9 @@ export function worldView(db, now = Date.now()) {
   const kinds = db.prepare(`SELECT player_id AS id, kind, COUNT(*) AS n FROM plot_blocks GROUP BY player_id, kind`).all();
   const look = new Map();
   for (const k of kinds) {
-    const l = look.get(k.id) || { homes: 0, walls: 0, tower: 0, temple: 0, shelter: 0, ruins: 0, size: 0 };
+    const l = look.get(k.id) || { homes: 0, walls: 0, tower: 0, temple: 0, shelter: 0, ruins: 0, size: 0, granary: 0, workshop: 0 };
+    if (k.kind === 'granary') l.granary += k.n;
+    if (k.kind === 'workshop') l.workshop += k.n;
     if (k.kind === 'home' || k.kind === 'granary' || k.kind === 'workshop') l.homes += k.n;
     else if (k.kind === 'wall_stone' || k.kind === 'wall_timber') l.walls += k.n;
     else if (k.kind === 'tower') l.tower += k.n;

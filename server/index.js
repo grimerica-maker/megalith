@@ -28,7 +28,7 @@ priesthood.restoreAll(db);
 
 const TYPES = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
-  '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.svg': 'image/svg+xml',
+  '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.svg': 'image/svg+xml', '.mp3': 'audio/mpeg', '.txt': 'text/plain; charset=utf-8',
   '.json': 'application/json', '.ico': 'image/x-icon', '.webmanifest': 'application/manifest+json',
 };
 
@@ -251,12 +251,24 @@ async function handleApi(req, res, url) {
   return send(res, 200, fullView(pid));
 }
 
-async function serveStatic(res, pathname) {
+async function serveStatic(res, pathname, range) {
   const file = normalize(join(PUBLIC, pathname === '/' ? 'index.html' : pathname === '/admin' ? 'admin.html' : pathname));
   if (!file.startsWith(PUBLIC)) return send(res, 403, { error: 'Forbidden' });
   try {
     const data = await readFile(file);
-    res.writeHead(200, { 'Content-Type': TYPES[extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-cache' });
+    const type = TYPES[extname(file)] || 'application/octet-stream';
+    // Music streams in pieces: Safari won't play audio from a server that can't send part of a file.
+    const m = range && /^bytes=(\d*)-(\d*)$/.exec(range);
+    if (m && (m[1] || m[2])) {
+      let start = m[1] ? Number(m[1]) : Math.max(0, data.length - Number(m[2]));
+      let end = m[1] && m[2] ? Math.min(Number(m[2]), data.length - 1) : data.length - 1;
+      if (start >= data.length || start > end) { res.writeHead(416, { 'Content-Range': `bytes */${data.length}` }); return res.end(); }
+      res.writeHead(206, { 'Content-Type': type, 'Content-Range': `bytes ${start}-${end}/${data.length}`, 'Accept-Ranges': 'bytes',
+        'Content-Length': end - start + 1, 'Cache-Control': 'public, max-age=86400' });
+      return res.end(data.subarray(start, end + 1));
+    }
+    const media = type.startsWith('audio/');
+    res.writeHead(200, { 'Content-Type': type, 'Cache-Control': media ? 'public, max-age=86400' : 'no-cache', ...(media ? { 'Accept-Ranges': 'bytes' } : {}) });
     res.end(data);
   } catch {
     send(res, 404, { error: 'Not found.' });
@@ -287,7 +299,7 @@ const server = http.createServer(async (req, res) => {
       return res.end(`<!DOCTYPE html><meta name="viewport" content="width=device-width"><body style="background:#17110c;color:#f3e6cf;font:18px Georgia;padding:30px">` +
         (ok ? 'Done. No more daily emails from Megalith. You can switch them back on in the game, in the Codex.' : 'That link didn\'t match anyone. You may already be unsubscribed.') + '</body>');
     }
-    return await serveStatic(res, url.pathname);
+    return await serveStatic(res, url.pathname, req.headers.range);
   } catch (err) {
     if (err instanceof game.GameError) return send(res, 400, { error: err.message });
     console.error(err);
