@@ -152,6 +152,22 @@ function buildIslandImage() {
     const [px, py] = iso(x, y);
     waterSparks.push([px + (r() - 0.5) * TW * 0.6, py + TH / 2 + (r() - 0.5) * TH * 0.5, r() * 6.28, 0.6 + r() * 0.8]);
   }
+  // The shore, ring by ring, for the sea that creeps in before the Flood: beaches first, then low land beside them.
+  const t = (x, y) => (x < 0 || y < 0 || x >= n || y >= n ? 'water' : world.tiles[y * n + x]);
+  const nearWater = (x, y, kinds) => [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => kinds.includes(t(x + dx, y + dy)));
+  shoreRings = [[], []];
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+    const k = t(x, y);
+    if (k === 'sand') shoreRings[0].push([x, y]);
+    else if ((k === 'grass' || k === 'farm') && nearWater(x, y, ['water', 'sand'])) shoreRings[1].push([x, y]);
+  }
+}
+let shoreRings = [[], []];
+
+// How far the sea has crept in: 0 until two weeks before the Flood, then rising to 1 on its eve.
+function seaRise() {
+  const f = me && me.dragon ? me.dragon.floodIn : 99;
+  return Math.max(0, Math.min(1, 1 - (f - 1) / 14));
 }
 
 // The sea-gate of a drowned temple: two broken columns and a lintel, with surf at the foot.
@@ -211,6 +227,21 @@ function drawMegalithAt(g, st, cx, base, color) {
   g.fillStyle = color; g.fillRect(cx - 11, base + 1, 22, 1); // a band of the House colour
 }
 
+// The light over the island follows the clock in Mountain time, the game's clock: dawn, day, dusk and night.
+const HOUR_FMT = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Edmonton', hour: 'numeric', minute: 'numeric', hourCycle: 'h23' });
+function daylight() {
+  let h;
+  const force = location.hostname === 'localhost' && new URLSearchParams(location.search).get('hour');
+  if (force) h = Number(force);
+  else { const [hh, mm] = HOUR_FMT.format(new Date()).split(':').map(Number); h = hh + mm / 60; }
+  // night 0..1: full from 21:30 to 5:30, fading over an hour and a half each side
+  const night = h >= 21.5 || h < 5.5 ? 1 : h >= 20 ? (h - 20) / 1.5 : h < 7 ? (7 - h) / 1.5 : 0;
+  // warm 0..1: the orange of sunrise and sunset
+  const warm = Math.max(0, 1 - Math.abs(h - 7.2) / 1.4, 1 - Math.abs(h - 19.3) / 1.4);
+  return { night, warm };
+}
+const SKY_STARS = Array.from({ length: 70 }, (_, i) => { const r = tileRng(i * 7 + 3, i * 13 + 5); return [r(), r() * 0.6, r(), 0.5 + r()]; });
+
 // A settlement seen from afar grows with what is built there: more roofs, a wall, a tower, a temple.
 function drawSettlement(l, cx, cy, color) {
   const n = l || { homes: 0, walls: 0, tower: 0, temple: 0, shelter: 0, ruins: 0, size: 0 };
@@ -248,7 +279,7 @@ function screenToTile(sx, sy) {
 }
 
 function draw() {
-  const dpr = window.devicePixelRatio || 1;
+  const dpr = Math.min(2, window.devicePixelRatio || 1); // pixel art gains nothing past 2x, and 3x screens pay 2.25x the pixels
   const w = canvas.clientWidth, h = canvas.clientHeight;
   if (canvas.width !== w * dpr) { canvas.width = w * dpr; canvas.height = h * dpr; }
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -257,6 +288,13 @@ function draw() {
   const sky = ctx.createLinearGradient(0, 0, 0, h);
   sky.addColorStop(0, '#3a1612'); sky.addColorStop(0.5, '#1c2f3d'); sky.addColorStop(1, '#16303f');
   ctx.fillStyle = sky; ctx.fillRect(0, 0, w, h);
+  const light = daylight();
+  if (light.night > 0) { // stars come out
+    for (const [sx, sy, ph, sz] of SKY_STARS) {
+      const a = light.night * (0.45 + 0.4 * Math.sin(performance.now() / 1300 + ph * 9));
+      ctx.fillStyle = `rgba(235,240,255,${a})`; ctx.fillRect(Math.round(sx * w), Math.round(sy * h), sz > 1.2 ? 2 : 1, sz > 1.2 ? 2 : 1);
+    }
+  }
   // The Dragon grows brighter and bigger as the season runs out.
   const near = me && me.dragon ? me.dragon.day / me.dragon.days : 0.05;
   const kx = w * 0.82, ky = h * 0.08, kr = 2.5 + 9 * near;
@@ -290,6 +328,22 @@ function draw() {
     ctx.fillStyle = `rgba(210,235,245,${(a - 0.6) * 2})`;
     ctx.fillRect(Math.round(sx), Math.round(sy), 2, 1);
   }
+  const rise = seaRise();
+  if (rise > 0) { // the sea creeps onto the beaches, then the low fields
+    const lap = 0.5 + 0.5 * Math.sin(t / 1100);
+    const drawRing = (ring, a) => {
+      if (a <= 0) return;
+      ctx.fillStyle = `rgba(36,80,106,${a})`;
+      for (const [x, y] of ring) {
+        const [cx, cy] = tileTop(x, y);
+        ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx + TW / 2, cy + TH / 2); ctx.lineTo(cx, cy + TH); ctx.lineTo(cx - TW / 2, cy + TH / 2); ctx.closePath(); ctx.fill();
+      }
+      ctx.fillStyle = `rgba(220,235,240,${a * 0.5 * lap})`;
+      for (const [x, y] of ring) { const [cx, cy] = tileTop(x, y); if ((x * 7 + y * 3) % 4 === 0) ctx.fillRect(Math.round(cx - 4 + ((x + y) % 6)), Math.round(cy + 7), 4, 1); }
+    };
+    drawRing(shoreRings[0], Math.min(0.85, rise * 1.6 - 0.1 + 0.05 * lap));
+    drawRing(shoreRings[1], Math.min(0.7, (rise - 0.7) * 2.3));
+  }
   for (const c of world.crews) { // work crews: little villagers swinging their tools
     const [cx, cy] = tileTop(c.x, c.y);
     const kind = world.tiles[c.y * world.size + c.x];
@@ -305,6 +359,37 @@ function draw() {
   }
   for (const wk of world.works || []) drawMegalith(wk, tileTop(wk.x, wk.y), houseColor[wk.house]);
   for (const ex of world.expeditions || []) ({ 'scribes-cave': drawCave, 'watchers-hill': drawRing }[ex.id] || drawRuin)(tileTop(ex.x, ex.y));
+  // The marks of the latest disaster, for a day after it strikes.
+  const af = world.aftermath;
+  if (af) {
+    const fade = af.daysAgo ? 0.5 : 1;
+    for (const p of world.plots) {
+      if (!af.houses.includes(p.house)) continue;
+      const [cx, cy] = tileTop(p.x, p.y);
+      const r = tileRng(p.x * 3 + 1, p.y * 5 + 2);
+      if (af.kind === 'fire') {
+        for (let i = 0; i < 4; i++) { ctx.fillStyle = `rgba(30,18,12,${0.45 * fade})`; ctx.fillRect(Math.round(cx - 14 + r() * 26), Math.round(cy + 2 + r() * 12), 3 + Math.round(r() * 3), 2); }
+        for (let i = 0; i < 5; i++) { // embers rising from the ashes
+          const life = ((t / 1600 + i / 5 + p.id * 0.13) % 1);
+          ctx.fillStyle = `rgba(255,${120 + Math.round(80 * (1 - life))},60,${(1 - life) * fade})`;
+          ctx.fillRect(Math.round(cx - 10 + ((i * 37 + p.id * 11) % 20) + Math.sin(life * 6 + i) * 2), Math.round(cy + 6 - life * 22), 1, 1);
+        }
+      } else if (af.kind === 'quake') {
+        ctx.strokeStyle = `rgba(40,28,20,${0.6 * fade})`; ctx.lineWidth = 1; ctx.beginPath();
+        let x0 = cx - 16 + r() * 6, y0 = cy + 8 + r() * 4; ctx.moveTo(x0, y0);
+        for (let i = 0; i < 5; i++) { x0 += 4 + r() * 3; y0 += (r() - 0.5) * 4; ctx.lineTo(x0, y0); }
+        ctx.stroke();
+        for (let i = 0; i < 3; i++) { ctx.fillStyle = `rgba(120,110,100,${0.7 * fade})`; ctx.fillRect(Math.round(cx - 12 + r() * 24), Math.round(cy + 10 + r() * 6), 2, 2); }
+      } else if (af.kind === 'surge') {
+        for (let i = 0; i < 4; i++) {
+          const pulse = 0.5 + 0.5 * Math.sin(t / 700 + i * 2 + p.id);
+          ctx.fillStyle = `rgba(70,120,150,${0.5 * fade})`; ctx.beginPath();
+          ctx.ellipse(cx - 12 + ((i * 29 + p.id * 7) % 24), cy + 8 + ((i * 13) % 8), 4 + pulse, 1.5, 0, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = `rgba(220,235,240,${0.6 * pulse * fade})`; ctx.fillRect(Math.round(cx - 13 + ((i * 29 + p.id * 7) % 24)), Math.round(cy + 7 + ((i * 13) % 8)), 2, 1);
+        }
+      }
+    }
+  }
   for (const p of world.plots) { // player plots: a hut with a House banner. Priesthood strongholds: a dark tower.
     const [cx, cy] = tileTop(p.x, p.y);
     if (p.npc) {
@@ -352,6 +437,35 @@ function draw() {
     ctx.beginPath();
     ctx.moveTo(cx, cy - 2); ctx.lineTo(cx + TW / 2 + 3, cy + TH / 2); ctx.lineTo(cx, cy + TH + 2); ctx.lineTo(cx - TW / 2 - 3, cy + TH / 2);
     ctx.closePath(); ctx.stroke();
+  }
+  // Night falls over the island; windows and the megaliths' sky stones glow through it.
+  if (light.night > 0 || light.warm > 0) {
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalCompositeOperation = 'multiply';
+    const r = Math.round(255 - 140 * light.night + 0 * light.warm), g = Math.round(255 - 120 * light.night - 40 * light.warm), b = Math.round(255 - 60 * light.night - 90 * light.warm);
+    ctx.fillStyle = `rgb(${r},${g},${b})`; ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.restore();
+  }
+  if (light.night > 0.2) {
+    ctx.save(); ctx.globalCompositeOperation = 'lighter';
+    for (const p of world.plots) {
+      const [cx, cy] = tileTop(p.x, p.y);
+      const flick = 0.75 + 0.25 * Math.sin(t / 140 + p.id * 3);
+      const g2 = ctx.createRadialGradient(cx, cy + 4, 0, cx, cy + 4, 14);
+      g2.addColorStop(0, p.npc ? `rgba(200,60,60,${0.5 * light.night * flick})` : `rgba(255,190,90,${0.45 * light.night * flick})`); g2.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = g2; ctx.fillRect(cx - 14, cy - 10, 28, 28);
+      ctx.fillStyle = p.npc ? `rgba(255,90,80,${light.night})` : `rgba(255,220,130,${light.night * flick})`;
+      ctx.fillRect(Math.round(cx + 2), Math.round(cy + 5), 2, 2); // a lit window
+    }
+    for (const wk of world.works || []) {
+      if (wk.stage < 1) continue;
+      const [cx, cy] = tileTop(wk.x, wk.y);
+      const g3 = ctx.createRadialGradient(cx, cy - 8, 0, cx, cy - 8, 10 + 3 * wk.stage);
+      g3.addColorStop(0, `rgba(255,200,140,${0.12 * wk.stage * light.night})`); g3.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = g3; ctx.fillRect(cx - 26, cy - 34, 52, 52);
+    }
+    ctx.restore();
   }
   const diamond = (cx, cy) => {
     ctx.beginPath();
@@ -1241,7 +1355,25 @@ $('codex-close').onclick = () => $('codex').classList.add('hidden');
 function rewardText(r) {
   return Object.entries(r).filter(([, n]) => n > 0).map(([k, n]) => `${n} ${RES_LABEL[k].toLowerCase()}`).join(', ');
 }
+function renderStandings() {
+  const stages = (me.work && me.work.stages) || [];
+  const rows = world.houses.map((h) => {
+    const w = (world.works || []).find((x) => x.house === h.id) || { stones: 0, stage: 0 };
+    const keepers = world.plots.filter((p) => p.house === h.id && !p.npc).length;
+    return { h, w, keepers };
+  }).sort((a, b) => b.w.stones - a.w.stones);
+  const top = Math.max(1, ...rows.map((r) => r.w.stones), stages.length ? stages[stages.length - 1].at : 1);
+  $('standings').innerHTML = rows.map((r, i) => {
+    const stage = r.w.stage ? stages[r.w.stage - 1] : null;
+    const mine = r.h.id === me.house;
+    return `<div class="stand${mine ? ' mine' : ''}" style="--hc:${r.h.color}"><span class="rank">${i + 1}</span>` +
+      `<div><b>${r.h.name}</b>${mine ? ' <small>(yours)</small>' : ''}<div class="bar"><i style="width:${Math.round(100 * r.w.stones / top)}%;background:${r.h.color}"></i></div>` +
+      `<small>${r.w.stones} stones · ${stage ? stage.name.toLowerCase() : 'no stage yet'} · ${r.keepers} ${r.keepers === 1 ? 'keeper' : 'keepers'}</small></div></div>`;
+  }).join('');
+}
+
 function openGoals() {
+  renderStandings();
   const list = me.goals || [];
   $('goals-list').innerHTML = list.map((g) => `<li class="${g.done ? 'done' : ''}">
     <span>${g.label}<small>Reward: ${rewardText(g.reward)}</small></span>
@@ -1414,5 +1546,5 @@ $('myth-close').onclick = () => $('myth').classList.add('hidden');
 
 // A peek into the client for local test scripts only.
 if (location.hostname === 'localhost') {
-  window.__m = { get cam() { return cam; }, get world() { return world; }, get selected() { return selected; }, iso, HEIGHT, TW, TH };
+  window.__m = { get cam() { return cam; }, get world() { return world; }, get selected() { return selected; }, iso, HEIGHT, TW, TH, draw, get sparks() { return waterSparks.length; } };
 }

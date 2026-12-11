@@ -102,7 +102,7 @@ function hash(i) {
 
 function draw() {
   const c = canvas();
-  const dpr = window.devicePixelRatio || 1;
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
   const { w, h, scale, groundY, sx, sy } = metrics();
   if (c.width !== Math.round(w * dpr)) { c.width = Math.round(w * dpr); c.height = Math.round(h * dpr); }
   const g = c.getContext('2d');

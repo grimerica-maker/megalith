@@ -292,3 +292,10 @@ button.icon { position: relative; }
 .keeper-inline { color: #ffb27a; }
 /* While a sheet is open the Keeper steps back, so nothing overlaps. */
 body:has(section.screen:not(.hidden)) #keeper { display: none; }
+/* The race of the Houses */
+.standings { margin: 8px 0; }
+.stand { display: grid; grid-template-columns: 26px 1fr; gap: 8px; align-items: center; padding: 6px 8px; border-left: 3px solid var(--hc); margin: 4px 0; background: rgba(255,255,255,.03); border-radius: 6px; }
+.stand.mine { background: rgba(217,178,76,.12); }
+.stand .rank { font-size: 20px; color: var(--gold); text-align: center; }
+.stand small { color: var(--muted); }
+.stand .bar { margin: 4px 0 2px; height: 6px; }
