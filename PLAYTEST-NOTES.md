@@ -500,3 +500,20 @@ A bot plays a whole 84-day season three ways (every day, every other day, once a
   scroll the sheet on a phone.
 - 116. Esc now closes a sheet even while you're typing in it (chat, Codex search).
 - 117–120. QA: drag-built 4 walls in one stroke; tests and monkey test clean.
+
+## Cycles 121–125
+- 121. Goals shows "If the Flood came today": your score by the same reckoning as the real Flood, the tier it would
+  give, how many points to the next tier, what's counting, and what each thing is worth. Tested.
+- 122. Every response carries basic hardening headers (no type sniffing, no framing by other sites, same-origin referrers).
+- 123. Your House's unexplored expedition sites sparkle on the map until you've explored them.
+- 124. Each House's megalith site has a ring on the ground that fills toward its next stage.
+- 125. QA: 53 tests, monkey test clean.
+
+## Cycles 126–130
+- 126. Performance: zoomed out on a phone, the island took about 11 ms a frame to draw; the thousands of tiny water,
+  surf and river glints are now drawn only when in view and in one batch per shade. About 1.5 ms now (7× faster),
+  same picture; better battery and smoother panning.
+- 127. Zoomed far out on high-density screens the island is drawn from a half-size copy (a quarter of the pixels).
+- 128. "New on the island": once per update, players who were here before get a short card of what changed
+  (after the overnight report is closed). Brand-new players don't see it.
+- 129–130. QA: tests, raid, monkey test clean.
