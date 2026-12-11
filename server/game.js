@@ -484,3 +484,15 @@ export function worldView(db, now = Date.now()) {
     buildings: town.BUILDINGS, plotW: town.PLOT_W, plotH: town.PLOT_H, aftermath,
   };
 }
+
+// The people of a House, for the roster: name, stones hauled, and roughly when they were last here (never exact times).
+export function houseRoster(db, house, now = Date.now()) {
+  if (!house) return [];
+  const rows = db.prepare('SELECT id, name, hauled, last_seen FROM players WHERE house = ? AND npc = 0 ORDER BY hauled DESC, name').all(house);
+  const ago = (t) => {
+    if (!t) return 'not yet';
+    const h = (now - t) / 3600000;
+    return h < 1 ? 'within the hour' : h < 24 ? 'today' : h < 48 ? 'yesterday' : h < 24 * 7 ? 'this week' : 'a while ago';
+  };
+  return rows.map((r) => ({ id: r.id, name: r.name, hauled: r.hauled || 0, seen: ago(r.last_seen) }));
+}

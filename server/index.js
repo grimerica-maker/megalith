@@ -17,6 +17,7 @@ import * as chat from './chat.js';
 import * as admin from './admin.js';
 import * as reminders from './reminders.js';
 import * as works from './works.js';
+import { backupNow } from './backup.js';
 
 const PORT = Number(process.env.PORT || 3000);
 const DEV = process.env.DEV === '1';
@@ -52,6 +53,23 @@ async function body(req) {
     if (data.length > 10_000) throw new game.GameError('Request too large.');
   }
   try { return data ? JSON.parse(data) : {}; } catch { throw new game.GameError('Bad request.'); }
+}
+
+// Errors from players' browsers, written to the server log so problems on real phones show up.
+// A few per address per hour at most; only the message and where it happened, nothing about the player.
+const errorReports = new Map();
+async function clientError(req, res) {
+  const ip = req.headers['x-forwarded-for']?.split(',')[0].trim() || req.socket.remoteAddress;
+  const now = Date.now(), recent = (errorReports.get(ip) || []).filter((t) => now - t < 3600000);
+  if (recent.length < 20) {
+    recent.push(now); errorReports.set(ip, recent);
+    try {
+      const b = await body(req);
+      const clip = (v, n) => String(v ?? '').replace(/[\r\n]+/g, ' ').slice(0, n);
+      console.error(`[client] ${clip(b.msg, 300)} at ${clip(b.src, 120)}:${Number(b.line) || 0} (${clip(b.ua, 120)})`);
+    } catch {}
+  }
+  res.writeHead(204); res.end();
 }
 
 // A little protection against someone spamming the sign-in form.
@@ -172,6 +190,11 @@ async function handleApi(req, res, url) {
   if (!pid) return send(res, 401, { error: 'Sign in first.' });
 
   if (key === 'GET /api/me') return send(res, 200, fullView(pid));
+  if (key === 'GET /api/house') {
+    const house = db.prepare('SELECT house FROM players WHERE id = ?').get(pid)?.house;
+    const online = new Set(presence.list().map((x) => x.pid));
+    return send(res, 200, { members: game.houseRoster(db, house).map((m) => ({ ...m, online: online.has(m.id) })) });
+  }
   if (url.pathname.startsWith('/api/admin/')) {
     if (!admin.isAdmin(db, pid)) return send(res, 403, { error: 'Admins only.' });
     if (key === 'GET /api/admin/stats') return send(res, 200, admin.stats(db));
@@ -291,6 +314,7 @@ const server = http.createServer(async (req, res) => {
       });
       return res.end();
     }
+    if (url.pathname === '/api/client-error' && req.method === 'POST') return await clientError(req, res);
     if (url.pathname.startsWith('/api/')) return await handleApi(req, res, url);
     if (url.pathname === '/health') return send(res, 200, { ok: true });
     if (url.pathname === '/unsubscribe') {
@@ -327,6 +351,12 @@ wss.on('connection', (ws, req) => {
     if (ws.pid && ![...wss.clients].some((c) => c !== ws && c.pid === ws.pid && c.readyState === 1)) { presence.drop(ws.pid); presenceDirty = true; }
   });
 });
+
+// A backup of the database a minute after starting and then every day; the last seven are kept.
+const DB_PATH = process.env.DB_FILE || 'megalith.db';
+const runBackup = () => { try { const f = backupNow(db, DB_PATH); if (f) console.log(`Backup: ${f}`); } catch (e) { console.error('Backup failed:', e.message); } };
+setTimeout(runBackup, 60_000);
+setInterval(runBackup, 6 * 3600_000); // checked every 6 hours; one file per day
 
 // Daily reminders: check every 5 minutes; they go out a little after the 6 AM reset.
 setInterval(() => { reminders.run(db, BASE_URL).catch((e) => console.error(e)); }, 5 * 60000);
