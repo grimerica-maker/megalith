@@ -109,7 +109,7 @@ test('several crews at once: starting one costs a move, resizing and recalling a
   assert.equal(later.resources.stone, 5 + 10);
   game.gather(db, pid, quarry.x, quarry.y, 0, now + 10 * HOUR); // call it home: free
   v = game.playerView(db, pid, now + 10 * HOUR);
-  assert.equal(v.crews.length, 1);
+  assert.equal(v.crews.filter((c) => c.villagers > 0).length, 1);
   assert.equal(v.idle, 2);
   assert.equal(v.movesLeft, 1);
   assert.throws(() => game.gather(db, pid, quarry.x, quarry.y, 0, now), /Nobody is working/);
@@ -545,7 +545,13 @@ test('the Gather sheet: pick a resource and a number, no map hunting', () => {
   assert.equal(v.movesLeft, 1);
   assert.deepEqual(v.income, { stone: 1, food: 2 });
   game.gatherResource(db, pid, 'food', 0, now);
-  assert.equal(game.playerView(db, pid, now).crews.length, 1);
+  assert.equal(game.playerView(db, pid, now).crews.filter((c) => c.villagers > 0).length, 1);
+  // The emptied site stays: sending people back is free, even with no moves left.
+  game.gatherResource(db, pid, 'timber', 1, now); // last move
+  assert.equal(game.playerView(db, pid, now).movesLeft, 0);
+  game.gatherResource(db, pid, 'timber', 0, now);
+  game.gatherResource(db, pid, 'food', 2, now);
+  assert.deepEqual(game.playerView(db, pid, now).income, { stone: 1, food: 2 });
 });
 
 test('new players start with stone and food crews, free', () => {
