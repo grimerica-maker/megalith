@@ -43,8 +43,17 @@ function sample(name, vol = 1, rate = 1) {
   return true;
 }
 let music = null, track = 'island';
+// Music can be off while effects stay on (the ♪ button: all on → effects only → off). Remembered.
+let musicWanted = true;
+try { musicWanted = localStorage.getItem('megalithMusic') !== '0'; } catch {}
+export function isMusicOn() { return enabled && musicWanted; }
+export function setMusic(on) {
+  musicWanted = !!on;
+  try { localStorage.setItem('megalithMusic', on ? '1' : '0'); } catch {}
+  if (musicWanted) startMusic(); else stopMusic();
+}
 function startMusic() {
-  if (!enabled) return;
+  if (!enabled || !musicWanted) return;
   if (!music) { music = new Audio(); music.loop = true; music.preload = 'none'; }
   const want = `/assets/${TRACKS[track]}`;
   if (!music.src.endsWith(want)) { music.src = want; }

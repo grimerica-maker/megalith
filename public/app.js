@@ -1,9 +1,19 @@
 // Megalith client: draws the island and talks to the server.
 import * as raidUI from './raid.js';
 import { openExpedition, initExpedition } from './expedition.js';
-import { play, setEnabled as setSound, isEnabled as soundOn, initSound } from './sound.js';
+import { play, setEnabled as setSound, isEnabled as soundOn, initSound, isMusicOn, setMusic } from './sound.js';
 import { pickTile } from './pick.js';
 import { Particles } from './particles.js';
+
+// A tip on the loading screen while the island rises.
+{
+  const tips = ['Building in your settlement never costs a move.', 'Fields beside a river give half as much food again.',
+    'Raise your sea wall before the red bar runs out.', 'Tap anything in the top bar to see what it is for.',
+    'Your crews keep working while you sleep.', 'Topple a Priesthood banner to find what they are hiding.',
+    'A work party hauls a great stone without a move, once a day.', 'Every myth you read goes into your Fragments.'];
+  const el = document.querySelector('#loading .loading-sub');
+  if (el) el.insertAdjacentHTML('afterend', `<div class="loading-tip">${tips[Math.floor(Math.random() * tips.length)]}</div>`);
+}
 
 // Report errors from players' browsers to the server log (a handful per page at most).
 {
@@ -1107,15 +1117,18 @@ function doNext(go) {
   }
 }
 
+// Suggestions you've waved away (↻) stay away until you reload.
+const skippedNext = new Set();
 function renderNext() {
   const bar = $('nextbar');
   const keeperOn = me.tutorial && !$('keeper').classList.contains('hidden');
   if (!me.house || keeperOn) { bar.classList.add('hidden'); return; }
   const list = todayList();
-  const next = list.find((i) => !i.done && i.can);
+  const next = list.find((i) => !i.done && i.can && !skippedNext.has(i.go + i.text.slice(0, 20)));
   bar.classList.remove('hidden');
   if (next) {
-    $('next-text').innerHTML = `<b>Next:</b> ${escapeHtml(next.text)}`;
+    $('next-text').innerHTML = `<b>Next:</b> ${escapeHtml(next.text)}<span class="next-skip" role="button" aria-label="Suggest something else" title="Suggest something else">↻</span>`;
+    $('next-text').querySelector('.next-skip').onclick = (e) => { e.stopPropagation(); skippedNext.add(next.go + next.text.slice(0, 20)); renderNext(); };
     $('next-go').classList.remove('hidden');
     $('next-go').onclick = () => doNext(next.go);
   } else {
@@ -1520,6 +1533,20 @@ function drawOthers(t) {
   }
 }
 
+// Your crews at work: now and then one of them sends up what it's bringing in, so the island feels productive.
+setInterval(() => {
+  if (document.hidden || !me || !world || !me.crews || COVERS.some((id) => { const el = document.getElementById(id); return el && !el.classList.contains('hidden'); })) return;
+  const busy = me.crews.filter((c) => c.villagers > 0 && c.res);
+  if (!busy.length || me.storeCap && busy.every((c) => me.resources[c.res] >= me.storeCap)) return;
+  const c = busy[Math.floor(Math.random() * busy.length)];
+  // This crew's share of what that resource brings in (bonuses included).
+  const weight = (x) => x.villagers * (x.river ? 1.5 : 1);
+  const total = busy.filter((x) => x.res === c.res).reduce((a, x) => a + weight(x), 0);
+  const per = Math.round(((me.income && me.income[c.res]) || 0) * weight(c) / total * 10) / 10;
+  if (!per) return;
+  floatText(c.x, c.y, `+${per} ${RES_LABEL[c.res].toLowerCase()}/hr`, { food: '#d8e07a', stone: '#e0ddd5', timber: '#d8b27a', ore: '#ffd36a' }[c.res]);
+}, 25000);
+
 // Little bursts on the map when something happens there.
 const mapFx = new Particles();
 let fxFrame = 0;
@@ -1817,8 +1844,19 @@ async function loadChat() {
     $('chat-dot').classList.toggle('hidden', !last || last.id <= chatSeen || last.pid === me.id);
   } catch {}
 }
-function renderSoundBtn() { $('btn-sound').classList.toggle('off', !soundOn()); $('btn-sound').title = soundOn() ? 'Sound on' : 'Sound off'; }
-$('btn-sound').onclick = () => { setSound(!soundOn()); renderSoundBtn(); play('ui'); };
+function renderSoundBtn() {
+  const b = $('btn-sound'), on = soundOn(), mus = isMusicOn();
+  b.classList.toggle('off', !on); b.classList.toggle('fx-only', on && !mus);
+  b.title = !on ? 'Sound off (tap for music and effects)' : mus ? 'Music and effects on (tap for effects only)' : 'Effects only (tap to turn sound off)';
+  b.setAttribute('aria-label', b.title);
+}
+// Three states, in turn: off → music and effects → effects only → off.
+$('btn-sound').onclick = () => {
+  if (!soundOn()) { setMusic(true); setSound(true); toast('Sound on', 'Music and effects. Tap ♪ again for effects only.'); }
+  else if (isMusicOn()) { setMusic(false); toast('Effects only', 'The music is off. Tap ♪ again to turn sound off.'); }
+  else { setSound(false); }
+  renderSoundBtn(); play('ui');
+};
 initSound(); renderSoundBtn();
 
 $('btn-chat').onclick = async () => {
@@ -2148,8 +2186,10 @@ function openGoals() {
       `<small>${m.hauled} ${m.hauled === 1 ? 'stone' : 'stones'} hauled · ${m.online ? 'on the island now' : `last here ${m.seen}`}</small></li>`).join('');
   }).catch(() => {});
   const list = me.goals || [];
-  $('goals-list').innerHTML = list.map((g) => `<li class="${g.done ? 'done' : ''}">
-    <span>${g.label}<small>Reward: ${rewardText(g.reward)}</small></span>
+  const firstLater = list.findIndex((g) => g.later);
+  $('goals-list').innerHTML = list.map((g, i) => (i === firstLater ? '<li class="goal-head">Preparing for the Flood</li>' : '') + `<li class="${g.done ? 'done' : ''}">
+    <span>${g.label}<small>Reward: ${rewardText(g.reward)}</small>` +
+    (!g.done && g.need > 1 ? `<i class="gbar"><i style="width:${Math.round(100 * g.have / g.need)}%"></i></i><small>${g.have} of ${g.need}</small>` : '') + `</span>
     ${g.claimed ? '<span class="hint">Claimed</span>' : g.done ? `<button data-g="${g.id}">Claim</button>` : ''}
   </li>`).join('');
   $('goals-list').querySelectorAll('button').forEach((b) => {
