@@ -4,6 +4,7 @@ import { seasonDay } from './season.js';
 import * as myths from './myths.js';
 import { FIRST_FRAGMENT } from './tutorial.js';
 import { SECRETS } from './priesthood.js';
+import { EXPEDITIONS } from './expeditions.js';
 
 function row(db, playerId, day) {
   return db.prepare('SELECT * FROM myth_days WHERE player_id = ? AND day = ?').get(playerId, day);
@@ -58,6 +59,10 @@ function loreText(key) {
   if (key.startsWith('myth:')) {
     const m = myths.MYTHS.find((x) => x.id === key.slice(5));
     return m && { title: m.title, text: m.fragment };
+  }
+  if (key.startsWith('exp:')) {
+    const e = EXPEDITIONS[key.slice(4)];
+    return e && { title: e.fragment.title, text: e.fragment.text };
   }
   if (key.startsWith('secret:')) {
     const s = SECRETS[Number(key.slice(7))];

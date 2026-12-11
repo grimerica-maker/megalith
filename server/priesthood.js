@@ -5,6 +5,7 @@ import { island, gameDay, getPlayer } from './game.js';
 import { HOUSES } from './world.js';
 import { seasonDay } from './season.js';
 import { isSite } from './works.js';
+import { isSite as isExpeditionSite } from './expeditions.js';
 
 export const STRONGHOLD_NAMES = {
   atlas: 'Priesthood of the Sealed Gate',
@@ -55,7 +56,7 @@ function siteFor(db, house) {
   const n = Math.sqrt(island.length);
   const cx = { atlas: n / 4, gadeirus: 3 * n / 4, mneseus: 3 * n / 4, azaes: n / 4 }[house];
   const cy = { atlas: n / 4, gadeirus: n / 4, mneseus: 3 * n / 4, azaes: 3 * n / 4 }[house];
-  const spots = island.filter((t) => t.region === house && !taken.has(`${t.x},${t.y}`) && !isSite(t.x, t.y) && ['peak', 'quarry', 'grass'].includes(t.terrain));
+  const spots = island.filter((t) => t.region === house && !taken.has(`${t.x},${t.y}`) && !isSite(t.x, t.y) && !isExpeditionSite(t.x, t.y) && ['peak', 'quarry', 'grass'].includes(t.terrain));
   spots.sort((a, b) => (a.terrain === 'peak' ? 0 : 1) - (b.terrain === 'peak' ? 0 : 1) || Math.hypot(a.x - cx, a.y - cy) - Math.hypot(b.x - cx, b.y - cy));
   return spots[0];
 }

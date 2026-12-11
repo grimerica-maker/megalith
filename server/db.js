@@ -58,6 +58,14 @@ export function openDb(file = process.env.DB_FILE || 'megalith.db') {
       PRIMARY KEY (player_id, key)
     );
 
+    -- A player's progress through each expedition: room, items carried, what has been done.
+    CREATE TABLE IF NOT EXISTS expedition_runs (
+      player_id INTEGER NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+      exp_id TEXT NOT NULL,
+      state TEXT NOT NULL,
+      PRIMARY KEY (player_id, exp_id)
+    );
+
     -- Work crews: villagers set to gather on one tile. A player can run several.
     CREATE TABLE IF NOT EXISTS crews (
       player_id INTEGER NOT NULL REFERENCES players(id) ON DELETE CASCADE,

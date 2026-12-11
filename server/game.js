@@ -2,6 +2,7 @@
 import { HOUSES, TERRAIN, SIZE, generateIsland, tileAt, rng } from './world.js';
 import * as season from './season.js';
 import * as works from './works.js';
+import * as expeditions from './expeditions.js';
 import * as town from './settlement.js';
 
 export const MOVES_PER_DAY = 3;
@@ -133,7 +134,7 @@ function findPlot(db, house) {
   );
   // Prefer meadow and beach, closest to the House's own corner of the island.
   const candidates = island
-    .filter((t) => t.region === house && (t.terrain === 'grass' || t.terrain === 'sand') && !works.isSite(t.x, t.y))
+    .filter((t) => t.region === house && (t.terrain === 'grass' || t.terrain === 'sand') && !works.isSite(t.x, t.y) && !expeditions.isSite(t.x, t.y))
     .filter((t) => !taken.has(`${t.x},${t.y}`));
   const c = SIZE / 2;
   candidates.sort((a, b) => Math.hypot(a.x - c, a.y - c) - Math.hypot(b.x - c, b.y - c));
@@ -296,7 +297,7 @@ export function worldView(db) {
     houses: HOUSES,
     terrain: TERRAIN,
     tiles: island.map((t) => t.terrain),
-    plots, crews, works: works.allViews(db),
+    plots, crews, works: works.allViews(db), expeditions: expeditions.allSites(),
     buildings: town.BUILDINGS, plotW: town.PLOT_W, plotH: town.PLOT_H,
   };
 }

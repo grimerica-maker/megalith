@@ -11,6 +11,7 @@ import * as tut from './tutorial.js';
 import * as raid from './raid.js';
 import * as daily from './daily.js';
 import * as priesthood from './priesthood.js';
+import * as expeditions from './expeditions.js';
 
 const PORT = Number(process.env.PORT || 3000);
 const DEV = process.env.DEV === '1';
@@ -82,6 +83,7 @@ function fullView(pid) {
   view.goals = p.house ? tut.goalsView(db, p) : [];
   view.myth = p.house ? daily.todayView(db, pid) : null;
   view.lore = daily.loreOf(db, pid);
+  view.expeditions = expeditions.statusFor(db, pid);
   view.liveRaid = db.prepare(`SELECT id FROM raids WHERE attacker_id = ? AND status = 'live'`).get(pid)?.id || null;
   return view;
 }
@@ -147,6 +149,12 @@ async function handleApi(req, res, url) {
   if (req.method === 'GET' && url.pathname.startsWith('/api/raid/')) {
     const id = Number(url.pathname.split('/').pop());
     return send(res, 200, raid.view(db, id, pid, url.searchParams.get('replay') === '1'));
+  }
+  // Expeditions answer with the room, not the player.
+  if (key === 'POST /api/expedition/open') return send(res, 200, expeditions.open(db, pid, (await body(req)).id));
+  if (key === 'POST /api/expedition/act') {
+    const b = await body(req);
+    return send(res, 200, expeditions.act(db, pid, b.id, b.prop, b.item || null));
   }
   if (key === 'POST /api/myth') {
     const r = daily.answer(db, pid, (await body(req)).answer);
