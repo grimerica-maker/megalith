@@ -170,8 +170,71 @@ function drawProp(g, p) {
       for (let k = 0; k < 4; k++) rect(g, x + 3, y + 6 + k * 3, w - 6, 1, C.jadeL);
       break;
     }
+    case 'ladder_up': case 'ladder_down': {
+      rect(g, x + w * 0.15, y, 1.5, h, C.wood); rect(g, x + w * 0.8, y, 1.5, h, C.wood);
+      for (let k = y + 3; k < y + h; k += 5) rect(g, x + w * 0.15, k, w * 0.66, 1.5, C.woodL);
+      if (name === 'ladder_up') rect(g, x + w * 0.1, y + h - 3, w * 0.8, 2, C.paperD); // tied off
+      break;
+    }
+    case 'rope': for (let k = 0; k < 3; k++) { g.strokeStyle = C.paperD; g.lineWidth = 1.5; g.beginPath(); g.ellipse(x + w / 2, y + h * 0.6 - k * 1.5, w / 2 - k, h * 0.3, 0, 0, Math.PI * 2); g.stroke(); } break;
+    case 'shards': for (let k = 0; k < 7; k++) rect(g, x + (k * 5) % w, y + h * 0.4 + (k % 3) * 2, 3, 2, k % 2 ? C.clay : '#7a3f28'); break;
+    case 'plain': { rect(g, x, y + h * 0.55, w, h * 0.45, '#7f9a52'); rect(g, x, y + h * 0.8, w, h * 0.2, '#2f6079'); rect(g, x, y + h * 0.8, w, 1, '#9cc3cf'); break; }
+    case 'mouth': { const gr = g.createLinearGradient(x, 0, x + w, 0); gr.addColorStop(0, '#e0b080'); gr.addColorStop(1, 'rgba(224,176,128,0)'); g.fillStyle = gr; g.fillRect(x, y, w, h); break; }
+    case 'beam': { g.fillStyle = 'rgba(255,220,160,.18)'; g.beginPath(); g.moveTo(x, y); g.lineTo(x + w * 0.5, y); g.lineTo(x + w, y + h); g.lineTo(x + w * 0.55, y + h); g.fill(); break; }
+    case 'stand': case 'stand_mirror': {
+      rect(g, x + w * 0.3, y + h * 0.4, w * 0.4, h * 0.6, C.stoneD); rect(g, x + w * 0.15, y + h * 0.35, w * 0.7, 3, C.stone);
+      if (name === 'stand_mirror') { disc(g, x + w / 2, y + h * 0.18, w * 0.38, C.bronze); disc(g, x + w / 2, y + h * 0.18, w * 0.28, '#f3d9a4'); }
+      break;
+    }
+    case 'mirror_floor': g.fillStyle = C.bronze; g.beginPath(); g.ellipse(x + w / 2, y + h / 2, w / 2, h / 2.5, 0, 0, Math.PI * 2); g.fill(); rect(g, x + w * 0.3, y + h * 0.4, w * 0.3, 1, '#f3d9a4'); break;
+    case 'sky_dark': rect(g, x, y, w, h, 'rgba(0,0,0,.25)'); break;
+    case 'sky_lit': {
+      rect(g, x, y, w, h, '#20263a'); rect(g, x + 1, y + 1, w - 2, h - 2, '#2a3350');
+      const st = exp.stars;
+      if (st) st.pos.forEach(([sx, sy], i) => {
+        const px = x + 6 + sx / 2.6 * (w - 22), py = y + 4 + sy / 2.9 * (h - 10);
+        rect(g, px - 1, py - 1, 3, 3, '#ffe9a8'); rect(g, px, py - 2, 1, 5, '#ffe9a8'); rect(g, px - 2, py, 5, 1, '#ffe9a8');
+        const n = st.order.indexOf(i) + 1;
+        for (let k = 0; k < n; k++) rect(g, px + 4 + k * 2, py + 1, 1, 1, '#f3e6cf');
+      });
+      break;
+    }
+    case 'stone_door': rect(g, x, y, w, h, C.stoneD); rect(g, x + 2, y + 2, w - 4, h - 2, C.stone); rect(g, x + w / 2, y + 2, 1, h - 2, C.stoneD); break;
+    case 'star': case 'star_on': {
+      const c = name === 'star_on' ? C.emberY : C.stoneL, cx = x + w / 2, cy = y + h / 2;
+      if (name === 'star_on') disc(g, cx, cy, 4, 'rgba(255,200,120,.35)');
+      rect(g, cx - 1, cy - 3, 2, 6, c); rect(g, cx - 3, cy - 1, 6, 2, c); rect(g, cx - 2, cy - 2, 4, 4, c);
+      break;
+    }
+    case 'crack': { rect(g, x + w * 0.45, y, 1, h * 0.4, '#0b0705'); g.fillStyle = 'rgba(255,230,170,.35)'; g.beginPath(); g.moveTo(x + w * 0.45, y + h * 0.35); g.lineTo(x + w * 0.55, y + h * 0.35); g.lineTo(x + w * 2.6, y + h * 1.25); g.lineTo(x + w * 2.3, y + h * 1.25); g.fill(); break; }
+    case 'niches': for (let r = 0; r < 3; r++) for (let q = 0; q < 3; q++) { rect(g, x + q * (w / 3) + 2, y + r * (h / 3) + 2, w / 3 - 5, h / 3 - 5, '#0b0705'); } break;
+    case 'niche': rect(g, x, y, w, h, C.stoneD); rect(g, x + 2, y + 2, w - 4, h - 3, '#0b0705'); break;
+    case 'jar_sealed': case 'jar_open': {
+      rect(g, x + w * 0.1, y + h * 0.3, w * 0.8, h * 0.7, C.clay); rect(g, x + w * 0.3, y + h * 0.1, w * 0.4, h * 0.25, C.clay);
+      rect(g, x + w * 0.25, y, w * 0.5, h * 0.14, name === 'jar_open' ? C.paper : C.ink);
+      rect(g, x + w * 0.1, y + h * 0.55, w * 0.8, 1, '#7a3f28');
+      break;
+    }
     default: rect(g, x, y, w, h, '#f0f');
   }
+}
+
+const layers = () => [...exp.props.filter((q) => q.back), ...exp.props.filter((q) => !q.back && !q.under), ...exp.props.filter((q) => q.under)];
+
+// Outdoors on a cliff: evening sky, the Dragon in it, rock face, the ledge.
+function drawCliff(g) {
+  const sky = g.createLinearGradient(0, 0, 0, H);
+  sky.addColorStop(0, '#3a1a1a'); sky.addColorStop(0.6, '#8a4a32'); sky.addColorStop(1, '#c9875a');
+  g.fillStyle = sky; g.fillRect(0, 0, W, H);
+  disc(g, W * 0.86, 12, 2.5, '#ffe0bc');
+  g.strokeStyle = 'rgba(255,200,150,.6)'; g.lineWidth = 2; g.beginPath(); g.moveTo(W * 0.86, 12); g.lineTo(W * 0.86 + 22, 3); g.stroke();
+  // rock face on the left two thirds
+  g.fillStyle = '#6b5544'; g.beginPath(); g.moveTo(0, 0); g.lineTo(W * 0.62, 0); g.lineTo(W * 0.58, H * 0.3); g.lineTo(W * 0.64, H * 0.55); g.lineTo(W * 0.6, H); g.lineTo(0, H); g.fill();
+  for (let k = 0; k < 60; k++) rect(g, (k * 53) % (W * 0.58), (k * 29) % H, 3 + (k % 3), 1, k % 2 ? '#5a4637' : '#7d6552');
+  // the cave mouth high above, where the ladder hangs from
+  g.fillStyle = '#120c08'; g.beginPath(); g.ellipse(5.5 * T, 0.5 * T, 18, 9, 0, 0, Math.PI * 2); g.fill();
+  // the ledge you stand on
+  rect(g, 0, 6 * T - 2, W * 0.82, T + 2, '#5a4637'); rect(g, 0, 6 * T - 2, W * 0.82, 2, '#8a7058');
 }
 
 function drawRoom() {
@@ -179,16 +242,19 @@ function drawRoom() {
   const g = c.getContext('2d');
   c.width = W; c.height = H;
   g.imageSmoothingEnabled = false;
-  // Walls and floor.
-  for (let r = 0; r < ROWS; r++) for (let q = 0; q < COLS; q++) {
-    if (tiles['112']) g.drawImage(tiles['112'], q * T, r * T, T, T); else rect(g, q * T, r * T, T, T, C.stone);
+  if (exp.bg === 'cliff') drawCliff(g);
+  else {
+    // Walls and floor.
+    for (let r = 0; r < ROWS; r++) for (let q = 0; q < COLS; q++) {
+      if (tiles['112']) g.drawImage(tiles['112'], q * T, r * T, T, T); else rect(g, q * T, r * T, T, T, C.stone);
+    }
+    rect(g, 0, 0, W, H, 'rgba(70,45,25,.5)');
+    rect(g, 0, (ROWS - 1) * T + 6, W, T, 'rgba(20,14,10,.55)');
+    rect(g, 0, (ROWS - 1) * T + 6, W, 1, 'rgba(0,0,0,.6)');
   }
-  rect(g, 0, 0, W, H, 'rgba(70,45,25,.5)');
-  rect(g, 0, (ROWS - 1) * T + 6, W, T, 'rgba(20,14,10,.55)');
-  rect(g, 0, (ROWS - 1) * T + 6, W, 1, 'rgba(0,0,0,.6)');
-  // Things in the room (water last, so it covers what sits in it).
-  for (const p of exp.props.filter((q) => !q.under)) drawProp(g, p);
-  for (const p of exp.props.filter((q) => q.under)) drawProp(g, p);
+  // Things in the room: the back layer, then the rest, then water over everything it covers.
+  for (const p of layers()) drawProp(g, p);
+  if (exp.bg === 'cliff') return; // daylight: no darkness
   // Torch on the wall when you're carrying a lit one, for atmosphere.
   // Darkness, with holes where the light is.
   const dark = document.createElement('canvas'); dark.width = W; dark.height = H;
@@ -224,6 +290,11 @@ function itemIcon(icon) {
     case 'key': rect(g, 3, 7, 9, 2, C.bronzeL); rect(g, 10, 9, 2, 3, C.bronzeL); rect(g, 8, 9, 1, 2, C.bronzeL);
       disc(g, 4, 8, 3, C.bronzeL); rect(g, 1, 7, 1, 2, C.bronzeL); rect(g, 3, 4, 2, 1, C.bronzeL); rect(g, 3, 11, 2, 1, C.bronzeL); break;
     case 'disc': disc(g, 8, 8, 6.5, C.bronze); disc(g, 8, 8, 4.5, C.bronzeL); for (let i = 0; i < 4; i++) rect(g, 8 + Math.cos(i * 1.57) * 5.5 - 1, 8 + Math.sin(i * 1.57) * 5.5 - 1, 2, 2, C.ink); break;
+    case 'rope': for (let k = 0; k < 3; k++) { g.strokeStyle = C.paperD; g.lineWidth = 1.5; g.beginPath(); g.ellipse(8, 9 - k, 6 - k, 4 - k * 0.6, 0, 0, Math.PI * 2); g.stroke(); } break;
+    case 'hook': g.strokeStyle = C.bronzeL; g.lineWidth = 2; g.beginPath(); g.moveTo(8, 1); g.lineTo(8, 10); g.arc(5, 10, 3, 0, Math.PI); g.stroke(); break;
+    case 'grapnel': g.strokeStyle = C.paperD; g.lineWidth = 1.5; g.beginPath(); g.moveTo(2, 15); g.quadraticCurveTo(2, 4, 9, 4); g.stroke();
+      g.strokeStyle = C.bronzeL; g.lineWidth = 2; g.beginPath(); g.moveTo(9, 3); g.lineTo(12, 3); g.arc(12, 6, 3, -Math.PI / 2, Math.PI / 2); g.stroke(); break;
+    case 'mirror': disc(g, 8, 7, 6, C.bronze); disc(g, 8, 7, 4.5, '#f3d9a4'); rect(g, 7, 12, 2, 4, C.wood); break;
     default: rect(g, 2, 2, 12, 12, '#f0f');
   }
   return c.toDataURL();
@@ -239,13 +310,18 @@ function render() {
     ? exp.items.map((it) => `<button data-i="${it.id}" class="${picked === it.id ? 'sel' : ''}" aria-label="${it.label}"><img src="${itemIcon(it.icon)}" alt=""><small>${it.label}</small></button>`).join('')
     : '<p class="hint">Your bag is empty. Tap things in the room to look closer.</p>';
   $('exp-bag').querySelectorAll('button').forEach((b) => {
-    b.onclick = () => {
+    b.onclick = async () => {
+      if (picked && picked !== b.dataset.i) { // use one carried thing on another
+        busy = true;
+        try { exp = await post('/api/expedition/act', { id: exp.id, prop: `bag:${b.dataset.i}`, item: picked }); } catch (err) { exp.message = err.message; }
+        busy = false; picked = null; render(); return;
+      }
       picked = picked === b.dataset.i ? null : b.dataset.i;
-      $('exp-hint').textContent = picked ? `Now tap where to use the ${exp.items.find((i) => i.id === picked).label.toLowerCase()}.` : '';
+      $('exp-hint').textContent = picked ? `Now tap where to use the ${exp.items.find((i) => i.id === picked).label.toLowerCase()}, in the room or on something in your bag.` : '';
       render();
     };
   });
-  $('exp-hint').textContent = picked ? `Now tap where to use the ${exp.items.find((i) => i.id === picked)?.label.toLowerCase()}.` : '';
+  $('exp-hint').textContent = picked ? `Now tap where to use the ${exp.items.find((i) => i.id === picked)?.label.toLowerCase()}, in the room or on something in your bag.` : '';
   $('exp-done').classList.toggle('hidden', !exp.done);
   if (exp.done && exp.fragment) {
     const r = Object.entries(exp.reward).map(([k, n]) => `${n} ${k === 'ore' ? 'orichalcum' : k}`).join(', ');
@@ -255,7 +331,8 @@ function render() {
 
 // Which thing is under a tap, front-most first.
 function hit(px, py) {
-  const front = exp.props.slice().reverse().filter((p) => !p.under).concat(exp.props.filter((p) => p.under));
+  const L = layers();
+  const front = L.filter((p) => !p.back && !p.under).reverse().concat(L.filter((p) => p.back).reverse(), L.filter((p) => p.under));
   return front.find((p) => px >= p.x && px <= p.x + p.w && py >= p.y && py <= p.y + p.h);
 }
 
