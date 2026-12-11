@@ -596,6 +596,25 @@ function show(r, replay) {
   $('raid-msg').textContent = replay ? '' : `Set the angle and power, then Fire.${portrait ? ' Turn your phone sideways for a bigger view.' : ' Keys: ↑↓ angle, ←→ power, Space fires.'}`;
   renderHud();
   requestAnimationFrame(draw);
+  if (!replay) firstRaidTips();
+}
+
+// The first time you storm anything, a short card says how it works. Once only.
+function firstRaidTips() {
+  let seen = false; try { seen = localStorage.getItem('megalithRaidTips') === '1'; } catch {}
+  if (seen) return;
+  let el = $('raid-tips');
+  if (!el) {
+    el = document.createElement('div'); el.id = 'raid-tips'; el.className = 'raid-tips';
+    el.innerHTML = '<b>How a raid works</b><ol>' +
+      '<li><b>Aim:</b> ▲▼ set the angle, − + the power. Only the angle shows; a cross marks where your last shot landed, so adjust from there.</li>' +
+      '<li><b>Pick your shot</b> from the strip: boulders smash timber, fire pots burn wooden buildings, the bolt pierces stone.</li>' +
+      '<li><b>Fire.</b> You have 5 shots. Their towers shoot back after each one, and their war engine too while their banner stands.</li>' +
+      '<li><b>Topple the banner</b> for the biggest haul, or retreat any time and keep what you knocked down.</li></ol>' +
+      '<button type="button">Got it</button>';
+    $('raid').appendChild(el);
+    el.querySelector('button').onclick = () => { el.remove(); try { localStorage.setItem('megalithRaidTips', '1'); } catch {} };
+  }
 }
 
 export async function open(raidId, icons) {

@@ -22,7 +22,9 @@ let plotTool = 'wall_stone';
 let islandImage = null;
 let waterSparks = [];
 let oreGlints = [];
-let riverPoints = []; // points along the rivers, for the current's glints // spots on orichalcum seams that flash gold now and then
+let riverPoints = [];
+let fireflyPts = []; // spots in the forests where fireflies blink at night
+const fish = []; // points along the rivers, for the current's glints // spots on orichalcum seams that flash gold now and then
 
 // Kenney sprites (CC0), loaded once.
 const SPRITES = {};
@@ -217,6 +219,14 @@ function buildIslandImage() {
     if (r() > 0.35) continue;
     const [px, py] = iso(x, y);
     waterSparks.push([px + (r() - 0.5) * TW * 0.6, py + TH / 2 + (r() - 0.5) * TH * 0.5, r() * 6.28, 0.6 + r() * 0.8]);
+  }
+  fireflyPts = [];
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+    if (world.tiles[y * n + x] !== 'forest') continue;
+    const r = tileRng(x + 211, y + 97);
+    if (r() > 0.4) continue;
+    const [px, py] = iso(x, y);
+    fireflyPts.push([px + (r() - 0.5) * TW * 0.6, py - HEIGHT.forest + TH / 2 - r() * 10, r() * 6.28, 0.6 + r()]);
   }
   // Orichalcum catches the light: two glint spots on every seam.
   oreGlints = [];
@@ -484,6 +494,20 @@ function draw() {
     ctx.fillStyle = `rgba(220,240,250,${(a - 0.55) * 1.6})`;
     ctx.fillRect(Math.round(rx - 1), Math.round(ry), 2, 1);
   }
+  // Now and then a fish leaps from the sea and drops back with a splash.
+  if (waterSparks.length && Math.random() < 0.03 && fish.length < 3) {
+    const [fx0, fy0] = waterSparks[Math.floor(Math.random() * waterSparks.length)];
+    fish.push({ x: fx0, y: fy0, t0: t, dir: Math.random() < 0.5 ? -1 : 1 });
+    mapFx.emit('splash', fx0, fy0, 4, 0.4);
+  }
+  for (let i = fish.length - 1; i >= 0; i--) {
+    const f = fish[i], k = (t - f.t0) / 650;
+    if (k > 1) { mapFx.emit('splash', f.x + f.dir * 7, f.y, 5, 0.45); fish.splice(i, 1); continue; }
+    const fx1 = f.x + f.dir * 7 * k, fy1 = f.y - Math.sin(k * Math.PI) * 7;
+    ctx.save(); ctx.translate(fx1, fy1); ctx.rotate(f.dir * (k - 0.5) * 2.2);
+    ctx.fillStyle = '#b8cfd8'; ctx.fillRect(-1.5, -0.5, 3, 1); ctx.fillStyle = '#7f98a3'; ctx.fillRect(f.dir > 0 ? -2.5 : 1.5, -1, 1, 2);
+    ctx.restore();
+  }
   // Gold glints on the orichalcum seams: a brief four-point twinkle.
   for (const [gx, gy, ph, sp] of oreGlints) {
     const a = Math.sin(t / 1100 * sp + ph);
@@ -685,6 +709,18 @@ function draw() {
     const p = world.plots[Math.floor(Math.random() * world.plots.length)];
     if (p) { const [cx, cy] = tileTop(p.x, p.y); mapFx.emit('smoke', cx + 3, cy - 6, 1, 0.5); }
   }
+  // Fireflies over the forests after dark.
+  if (light.night > 0.3) {
+    for (const [ffx, ffy, ph, sp] of fireflyPts) {
+      const a = Math.sin(t / 500 * sp + ph);
+      if (a < 0.4) continue;
+      const k = (a - 0.4) / 0.6 * light.night;
+      ctx.fillStyle = `rgba(220,255,120,${k})`;
+      ctx.fillRect(Math.round(ffx + Math.sin(t / 900 + ph) * 3), Math.round(ffy + Math.cos(t / 1100 + ph) * 2), 1, 1);
+      ctx.fillStyle = `rgba(200,255,100,${k * 0.25})`;
+      ctx.fillRect(Math.round(ffx + Math.sin(t / 900 + ph) * 3) - 1, Math.round(ffy + Math.cos(t / 1100 + ph) * 2) - 1, 3, 3);
+    }
+  }
   drawOthers(t);
   mapFx.draw(ctx);
   if (mapFx.list.some((q) => q.p.gravity > 0 || q.p.additive) && !fxFrame) fxFrame = requestAnimationFrame(() => { fxFrame = 0; draw(); });
@@ -721,6 +757,7 @@ function draw() {
     for (const [dx, dy] of [[0, -1], [TW / 2 + 1, TH / 2], [0, TH + 1], [-TW / 2 - 1, TH / 2]]) ctx.fillRect(Math.round(cx + dx) - 1, Math.round(cy + dy) - 1, 3, 3);
   }
   ctx.restore();
+  drawMini();
 }
 
 // A gentle animation tick: about 15 frames a second, only while the map is what you're looking at.
@@ -1001,8 +1038,10 @@ function renderNext() {
 }
 
 function openToday() {
-  const list = todayList();
-  $('today-sub').textContent = `${me.movesLeft} of ${me.movesPerDay} moves left today. Crews keep working while you're away.`;
+  // What's left first; what's done sinks to the bottom.
+  const list = todayList().map((it, i) => ({ ...it, i })).sort((a, b) => (a.done - b.done) || (b.can - a.can) || (a.i - b.i));
+  const done = list.filter((it) => it.done).length;
+  $('today-sub').textContent = `${me.movesLeft} of ${me.movesPerDay} moves left today · ${done} of ${list.length} done. Crews keep working while you're away.`;
   $('streak').innerHTML = me.streak ? `<b>${me.streak}</b> ${me.streak === 1 ? 'day' : 'days in a row'}` +
     (me.nextGift ? ` · the Keepers send a gift at ${me.nextGift}` : ' · the Keepers are proud of you') : '';
   $('today-list').innerHTML = list.map((it, i) =>
@@ -1052,6 +1091,7 @@ function renderDragon() {
   const d = me.dragon, el = $('dragon');
   if (!d) { el.classList.add('hidden'); return; }
   el.classList.remove('hidden');
+  el.style.setProperty('--season', `${Math.round(100 * d.day / d.days)}%`); // a thin line along the bottom: how far into the season
   if (!d.next) {
     el.innerHTML = `☄ <b>Day ${d.day} of ${d.days}</b> · <b>The Great Flood</b> ${d.floodIn === 1 ? 'comes at dawn' : `in ${d.floodIn} days`} · shelter, walls and your megalith decide who comes through`;
     el.classList.add('near');
@@ -1079,8 +1119,15 @@ function renderDragon() {
       (safe ? `your sea wall of ${walls} is enough` : `needs a sea wall of ${d.next.wallsNeeded}, you have <b>${walls}</b>`);
   }
   el.classList.toggle('near', d.next.inDays <= 2 && !safe);
+  // The day before it strikes, short of walls: the bar pulses and a tap goes straight to raising the wall.
+  const urgent = d.next.inDays === 1 && !safe;
+  el.classList.toggle('urgent', urgent);
+  if (urgent) el.innerHTML += me.movesLeft > 0 && me.resources.stone >= 3 ? ' · <u>tap to raise it</u>' : me.resources.stone < 3 ? ' · <u>gather stone</u>' : '';
 }
-$('dragon').onclick = () => { codexPage = 0; renderCodex(); $('codex').classList.remove('hidden'); };
+$('dragon').onclick = () => {
+  if ($('dragon').classList.contains('urgent')) return doNext(me.resources.stone >= 3 ? 'fortify' : 'gather');
+  codexPage = 0; renderCodex(); $('codex').classList.remove('hidden');
+};
 
 function renderPanel() {
   const info = $('tile-info'), acts = $('tile-actions');
@@ -1130,6 +1177,22 @@ function renderPanel() {
     };
     acts.innerHTML = crewSummary() + (wk ? `<button class="crew-link" data-x="${wk.x}" data-y="${wk.y}">Your House's megalith: ${wk.stones} stones <small>${wk.next ? wk.next.name : 'finished'} →</small></button>` : '') +
       exs.map(exLink).join('');
+    wireCrewLinks();
+    return;
+  }
+  if (terrain.yields && region.id !== me.house && me.house) {
+    // Someone else's land: say so, and offer the nearest square of the same kind at home.
+    const n = world.size, home = world.plots.find((p) => p.id === me.id) || { x: selected.x, y: selected.y };
+    let best = null;
+    for (let i = 0; i < n * n; i++) {
+      const x = i % n, y = (i / n) | 0;
+      if (world.tiles[i] !== world.tiles[selected.y * n + selected.x] || regionOf(x, y) !== me.house) continue;
+      const d = Math.hypot(x - home.x, y - home.y);
+      if (!best || d < best.d) best = { x, y, d };
+    }
+    const mine = world.houses.find((h) => h.id === me.house);
+    acts.innerHTML = `<p class="hint">This is ${region.name} land. Crews can only work in your own House's lands (${mine.name}).</p>` +
+      (best ? `<button class="crew-link" data-x="${best.x}" data-y="${best.y}">The nearest ${terrain.label.toLowerCase()} in your lands <small>→</small></button>` : '');
     wireCrewLinks();
     return;
   }
@@ -1226,6 +1289,16 @@ function renderWorkPanel(wk) {
     };
     const pc = me.partyCost, r = me.resources;
     $('party').disabled = !me.partyReady || r.stone < pc.stone || r.timber < pc.timber || r.food < pc.food;
+    // Say what's missing rather than leaving a grey button to puzzle over.
+    const short = (cost) => Object.entries(cost).filter(([k, n]) => (r[k] || 0) < n).map(([k, n]) => `${n - Math.floor(r[k] || 0)} more ${RES_LABEL[k].toLowerCase()}`);
+    const why = (btn, cost, needsMove) => {
+      if (!btn.disabled) return;
+      const miss = short(cost);
+      const text = needsMove && me.movesLeft < 1 ? 'No moves left today; they come back at 6 AM.' : miss.length ? `Needs ${miss.join(' and ')}.` : '';
+      if (text) btn.insertAdjacentHTML('afterend', `<p class="hint why">${text}</p>`);
+    };
+    why($('haul'), me.haulCost, true);
+    if (me.partyReady) why($('party'), pc, false);
     $('party').onclick = async () => {
       await act('/api/haul/party', {}, 'A work party of your people, fed and equipped from your stores, hauls a great stone to the site.');
       await refreshWorld();
@@ -1417,6 +1490,7 @@ function renderPlot() {
   if (teach && plotTool === 'wall_stone') $('build-info').innerHTML = '<b class="keeper-inline">Ena:</b> Tap a glowing square on the bottom row to raise your stone wall.';
   const at = Object.fromEntries(me.blocks.map((b) => [`${b.bx},${b.by}`, b.kind]));
   const grid = $('plot-grid');
+  { const l = daylight(); grid.classList.remove('day', 'dusk', 'night'); grid.classList.add(l.night > 0.5 ? 'night' : l.warm > 0.3 || l.night > 0 ? 'dusk' : 'day'); }
   grid.innerHTML = '';
   for (let by = world.plotH - 1; by >= 0; by--) { // top row first, the ground last
     for (let bx = 0; bx < world.plotW; bx++) {
@@ -1556,6 +1630,8 @@ function enterGame() {
   $('hud').classList.remove('hidden');
   $('panel').classList.remove('hidden');
   $('mapctl').classList.remove('hidden');
+  { let saved = null; try { saved = localStorage.getItem('megalithMini'); } catch {}
+    setMini(saved ? saved === '1' : innerWidth >= 900); }
   if (me.plot) {
     centreOn(me.plot.x, me.plot.y);
     cam.zoom = 2;
@@ -1849,7 +1925,7 @@ const CODEX = [
   ['The Dragon', 'A great comet returns about every 13,000 years. When it strikes, fire falls, the seas rise and the land shifts. The old peoples hid the warning in their stories, carvings and star alignments. This season lasts 84 days and ends with the Great Flood. Watch it grow in the sky.<br><br>' +
     '<b>Every seventh dawn a disaster strikes</b>: an earthquake, fire rain or a storm surge. Each one falls on the lands of two Houses. The red bar at the top counts down to the next one and shows how many walls you need: 3 for the first, 6 for the second, and so on. With enough walls you lose nothing. Without them you lose buildings and some of your stores (fire rain burns timber buildings and timber, quakes cost stone, surges spoil food). Your shelter, seed vault and banner always survive.<br><br>' +
     '<b>Where will it strike?</b> Only someone with an observatory in their settlement can read the omens. Build one and the bar shows which Houses are in danger.'],
-  ['Every day', 'A good day takes five minutes. (At a computer: G gathers, S opens your settlement, W raises the sea wall, M the myth, R storms a stronghold, T today\'s list, H takes you home, Esc closes things.)<br><br> Read the myth (✶ at the top). Spend your 3 moves: the bar at the top always suggests the next one. Put idle villagers to work in Gather supplies. Build with what you have; building never costs a move. Send your work party if your stores are full.<br><br>' +
+  ['Every day', 'A good day takes five minutes. (At a computer: G gathers, S opens your settlement, W raises the sea wall, M the myth, R storms a stronghold, T today\'s list, H takes you home, N shows the whole island, Esc closes things. The ◈ button by the zoom buttons shows the whole island too; tap it to go anywhere.)<br><br> Read the myth (✶ at the top). Spend your 3 moves: the bar at the top always suggests the next one. Put idle villagers to work in Gather supplies. Build with what you have; building never costs a move. Send your work party if your stores are full.<br><br>' +
     '<b>Streak:</b> come back the next day and your streak grows. The Keepers send gifts at 3, 7, 14 and 28 days in a row. Tap the bar at the top to see it.<br><br>' +
     '<b>The island keeps time:</b> it follows the clock in Mountain time. Night falls, windows light up, and dawn at 6 AM brings new moves and a new myth. In the last two weeks before the Flood, watch the sea creep over the beaches.'],
   ['The land', 'What the squares on the island are. Tap any square to see its name.<br><br>' +
@@ -2129,6 +2205,55 @@ const zoomBy = (f) => { cam.zoom = Math.min(4, Math.max(0.5, cam.zoom * f)); req
 $('zoom-in').onclick = () => zoomBy(1.25);
 $('zoom-out').onclick = () => zoomBy(0.8);
 $('go-home').onclick = () => { if (me && me.plot) jumpTo(me.plot.x, me.plot.y); };
+
+// The whole island at a glance: each House's lands tinted, every settlement a dot (yours white, strongholds red),
+// and a box for what you're looking at. Tap it to go there. Remembered between visits.
+let miniBase = null;
+function buildMini() {
+  const n = world.size, c = document.createElement('canvas');
+  c.width = 160; c.height = 96;
+  const g = c.getContext('2d'), sx = 160 / (2 * n), sy = 96 / (2 * n);
+  const tint = Object.fromEntries(world.houses.map((h) => [h.id, h.color]));
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+    const t = world.tiles[y * n + x], [px, py] = [(x - y + n) * sx, (x + y) * sy];
+    g.fillStyle = t === 'water' ? '#1d4258' : COLORS[t][0];
+    g.fillRect(px, py, sx * 2 + 0.5, sy * 2 + 0.5);
+    if (t !== 'water') { g.globalAlpha = 0.18; g.fillStyle = tint[regionOf(x, y)]; g.fillRect(px, py, sx * 2 + 0.5, sy * 2 + 0.5); g.globalAlpha = 1; }
+  }
+  for (const r of world.rivers || []) { g.fillStyle = '#3f86a8'; for (const [x, y] of r) g.fillRect((x - y + n) * sx + sx * 0.6, (x + y) * sy + sy * 0.6, sx, sy); }
+  miniBase = c;
+}
+function drawMini() {
+  const m = $('minimap'); if (m.classList.contains('hidden') || !world) return;
+  if (!miniBase) buildMini();
+  const g = m.getContext('2d'), n = world.size, sx = 160 / (2 * n), sy = 96 / (2 * n);
+  g.clearRect(0, 0, 160, 96); g.drawImage(miniBase, 0, 0);
+  for (const p of world.plots) {
+    g.fillStyle = p.npc ? '#d9534f' : me && p.id === me.id ? '#ffffff' : '#f2d28a';
+    const s = me && p.id === me.id ? 3 : 2;
+    g.fillRect((p.x - p.y + n) * sx + sx - s / 2, (p.x + p.y) * sy + sy - s / 2, s, s);
+  }
+  for (const o of others.values()) { g.fillStyle = houseHex(o.house); g.fillRect((o.x - o.y + n) * sx + sx - 1, (o.x + o.y) * sy + sy - 1, 2, 2); }
+  // The view: the map's screen rectangle in island coordinates.
+  const w = canvas.clientWidth / cam.zoom, h = canvas.clientHeight / cam.zoom;
+  const toMini = (wx, wy) => [(wx / (TW / 2) + n) * sx, (wy / (TH / 2)) * sy];
+  const [ax, ay] = toMini(cam.x - w / 2, cam.y - h / 2), [bx, by] = toMini(cam.x + w / 2, cam.y + h / 2);
+  g.strokeStyle = 'rgba(255,240,200,.9)'; g.lineWidth = 1; g.strokeRect(Math.round(ax) + 0.5, Math.round(ay) + 0.5, Math.round(bx - ax), Math.round(by - ay));
+}
+function setMini(on) {
+  $('minimap').classList.toggle('hidden', !on);
+  $('btn-mini').classList.toggle('on', on);
+  try { localStorage.setItem('megalithMini', on ? '1' : '0'); } catch {}
+  drawMini();
+}
+$('btn-mini').onclick = () => setMini($('minimap').classList.contains('hidden'));
+$('minimap').addEventListener('click', (e) => {
+  const r = e.target.getBoundingClientRect(), n = world.size;
+  const mx = (e.clientX - r.left) / r.width * 160, my = (e.clientY - r.top) / r.height * 96;
+  const sx = 160 / (2 * n), sy = 96 / (2 * n);
+  cam.x = (mx / sx - n) * (TW / 2); cam.y = (my / sy) * (TH / 2);
+  requestAnimationFrame(draw);
+});
 // ⚔: straight to the nearest stronghold you can storm today (or a rival's hut, if you pick one on the map).
 $('btn-raid').onclick = () => {
   if (!me || !me.house) return;
@@ -2146,7 +2271,7 @@ if (location.hostname === 'localhost') {
 }
 
 // Keyboard, for players at a computer: Esc closes whatever sheet is open; letters open the main screens.
-//   G gather · S settlement · W sea wall · M myth · R storm a stronghold · T today · H home · ? Codex · + − zoom
+//   G gather · S settlement · W sea wall · M myth · R storm a stronghold · T today · H home · N minimap · ? Codex · + − zoom
 window.addEventListener('keydown', (e) => {
   if (e.target.matches('input, textarea') || e.ctrlKey || e.metaKey || e.altKey) return;
   if (!$('raid').classList.contains('hidden') || !$('exp').classList.contains('hidden')) {
@@ -2159,7 +2284,7 @@ window.addEventListener('keydown', (e) => {
     return;
   }
   if (!me || !me.house || [...document.querySelectorAll('section.screen')].some((s) => !s.classList.contains('hidden'))) return;
-  const keys = { g: 'btn-gather', s: 'btn-plot', w: 'btn-fortify', m: 'btn-myth', r: 'btn-raid', h: 'go-home', '?': 'btn-help', '+': 'zoom-in', '=': 'zoom-in', '-': 'zoom-out', t: 'next-text' };
+  const keys = { g: 'btn-gather', s: 'btn-plot', w: 'btn-fortify', m: 'btn-myth', r: 'btn-raid', h: 'go-home', n: 'btn-mini', '?': 'btn-help', '+': 'zoom-in', '=': 'zoom-in', '-': 'zoom-out', t: 'next-text' };
   const id = keys[e.key.toLowerCase()];
   if (id && $(id)) { e.preventDefault(); $(id).click(); }
 });

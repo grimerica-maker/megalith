@@ -430,3 +430,28 @@ button.dim { opacity: .6; }
 .exp-stage { position: relative; width: 100%; max-width: 900px; margin: 0 auto; }
 .exp-stage #exp-canvas { display: block; }
 .exp-label { position: absolute; left: 8px; top: 6px; font-size: 13px; color: #f3e6cf; text-shadow: 0 1px 2px #000, 0 0 4px #000; pointer-events: none; }
+.minimap { position: fixed; left: 60px; top: 46%; z-index: 4; width: 160px; height: 96px; border: 1px solid var(--line); border-radius: 8px;
+  background: rgba(10,20,30,.85); box-shadow: 0 4px 14px #0008; cursor: crosshair; image-rendering: pixelated; }
+.minimap.hidden { display: none; }
+@media (min-width: 800px) { .minimap { top: 50%; width: 200px; height: 120px; } }
+.mapctl button.on { border-color: var(--gold); color: var(--gold); }
+.dragon.urgent { animation: urgentPulse 1.6s ease-in-out infinite; cursor: pointer; }
+@keyframes urgentPulse { 50% { box-shadow: 0 0 18px rgba(255, 110, 60, .85); background-color: rgba(110, 30, 20, .92); } }
+@media (max-width: 799px) {
+  .mapctl { top: 25%; gap: 5px; }
+  .mapctl button { width: 38px; height: 38px; font-size: 18px; }
+  .minimap { top: 25%; left: 54px; }
+}
+.raid-tips { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -55%); z-index: 20; width: min(92vw, 460px);
+  background: #1d1a14f5; border: 1px solid #8a7440; border-radius: 12px; padding: 14px 16px; color: #eadfc4; box-shadow: 0 10px 40px #000c; font-size: 14px; line-height: 1.4; }
+.raid-tips b:first-child { color: #f2c66a; font-size: 16px; }
+.raid-tips ol { margin: 8px 0 12px; padding-left: 20px; } .raid-tips li { margin: 4px 0; }
+.raid-tips button { width: 100%; }
+.hint.why { margin: -4px 0 8px; color: #e8b070; font-size: 12px; }
+.dragon { position: relative; overflow: hidden; }
+.dragon::after { content: ''; position: absolute; left: 0; bottom: 0; height: 2px; width: var(--season, 0%); background: linear-gradient(90deg, #ffcf7a, #ff7a4a); opacity: .8; }
+/* The settlement's sky follows the island clock. */
+.plot-grid.day { background: linear-gradient(#4f78a3, #9dbad0 55%, #d9c99a); }
+.plot-grid.night { background: radial-gradient(1px 1px at 12% 18%, #fff8 50%, transparent), radial-gradient(1px 1px at 37% 9%, #fff6 50%, transparent),
+  radial-gradient(1px 1px at 64% 22%, #fff8 50%, transparent), radial-gradient(1px 1px at 83% 12%, #fff6 50%, transparent),
+  radial-gradient(1.5px 1.5px at 52% 30%, #fffa 50%, transparent), linear-gradient(#05081a, #18213c 70%); }
