@@ -86,25 +86,41 @@ export function skip(db, playerId) {
 
 // First-week goals: something to aim for, each with a small reward.
 export const GOALS = [
-  { id: 'stone25', label: 'Stockpile 25 stone', reward: { food: 10 }, test: (p) => p.stone >= 25 },
-  { id: 'villagers5', label: 'Grow your crew to 5 villagers', reward: { stone: 10 }, test: (p) => p.villagers >= 5 },
-  { id: 'fortify1', label: 'Fortify your sea wall once', reward: { timber: 8 }, test: (p) => p.fortify >= 1 },
-  { id: 'blocks6', label: 'Raise 6 buildings in your settlement', reward: { food: 10 }, test: (p, s) => s.blocks >= 6 },
-  { id: 'home', label: 'Build a home', reward: { stone: 8, timber: 4 }, test: (p, s) => s.homes >= 1 },
-  { id: 'tower', label: 'Build a tower to guard your settlement', reward: { timber: 6 }, test: (p, s) => s.towers >= 1 },
-  { id: 'haul1', label: 'Haul a great stone to your House\'s megalith', reward: { stone: 10, food: 10 }, test: (p) => p.hauled >= 1 },
+  { id: 'stone25', label: 'Stockpile 25 stone', reward: { food: 10 }, test: (p) => p.stone >= 25, have: (p) => [Math.floor(p.stone), 25] },
+  { id: 'villagers5', label: 'Grow your crew to 5 villagers', reward: { stone: 10 }, test: (p) => p.villagers >= 5, have: (p) => [p.villagers, 5] },
+  { id: 'fortify1', label: 'Fortify your sea wall once', reward: { timber: 8 }, test: (p) => p.fortify >= 1, have: (p) => [p.fortify, 1] },
+  { id: 'blocks6', label: 'Raise 6 buildings in your settlement', reward: { food: 10 }, test: (p, s) => s.blocks >= 6, have: (p, s) => [s.blocks, 6] },
+  { id: 'home', label: 'Build a home', reward: { stone: 8, timber: 4 }, test: (p, s) => s.homes >= 1, have: (p, s) => [s.homes, 1] },
+  { id: 'tower', label: 'Build a tower to guard your settlement', reward: { timber: 6 }, test: (p, s) => s.towers >= 1, have: (p, s) => [s.towers, 1] },
+  { id: 'haul1', label: 'Haul a great stone to your House\'s megalith', reward: { stone: 10, food: 10 }, test: (p) => p.hauled >= 1, have: (p) => [p.hauled, 1] },
+  // Later goals, for the weeks after the first: bigger aims that prepare for the Flood.
+  { id: 'villagers10', label: 'Grow your people to 10', reward: { food: 30, timber: 10 }, later: true, test: (p) => p.villagers >= 10, have: (p) => [p.villagers, 10] },
+  { id: 'fortify6', label: 'Raise your sea wall to 6', reward: { stone: 20 }, later: true, test: (p) => p.fortify >= 6, have: (p) => [p.fortify, 6] },
+  { id: 'shelter', label: 'Build a shelter for the Flood', reward: { food: 20, timber: 10 }, later: true, test: (p, s) => s.shelters >= 1, have: (p, s) => [s.shelters, 1] },
+  { id: 'vault', label: 'Build a seed vault', reward: { stone: 15, ore: 1 }, later: true, test: (p, s) => s.vaults >= 1, have: (p, s) => [s.vaults, 1] },
+  { id: 'haul5', label: 'Haul 5 great stones', reward: { stone: 25, food: 20 }, later: true, test: (p) => p.hauled >= 5, have: (p) => [p.hauled, 5] },
+  { id: 'lore5', label: 'Collect 5 fragments (myths, expeditions, secrets)', reward: { ore: 2, food: 10 }, later: true, test: (p, s) => s.lore >= 5, have: (p, s) => [s.lore, 5] },
+  { id: 'secret1', label: 'Topple a Priesthood banner and find their secret', reward: { stone: 15, timber: 15 }, later: true, test: (p) => (p.secrets || 0) >= 1, have: (p) => [p.secrets || 0, 1] },
+  { id: 'blocks15', label: 'Raise 15 buildings in your settlement', reward: { stone: 20, timber: 10 }, later: true, test: (p, s) => s.blocks >= 15, have: (p, s) => [s.blocks, 15] },
 ];
 
 function stats(db, playerId) {
-  const r = db.prepare(`SELECT SUM(kind != 'banner') AS blocks, SUM(kind = 'home') AS homes, SUM(kind = 'tower') AS towers
-    FROM plot_blocks WHERE player_id = ?`).get(playerId);
-  return { blocks: r.blocks || 0, homes: r.homes || 0, towers: r.towers || 0 };
+  const r = db.prepare(`SELECT SUM(kind != 'banner') AS blocks, SUM(kind = 'home') AS homes, SUM(kind = 'tower') AS towers,
+    SUM(kind = 'shelter') AS shelters, SUM(kind = 'vault') AS vaults FROM plot_blocks WHERE player_id = ?`).get(playerId);
+  const lore = db.prepare('SELECT COUNT(*) AS n FROM lore WHERE player_id = ?').get(playerId).n;
+  return { blocks: r.blocks || 0, homes: r.homes || 0, towers: r.towers || 0, shelters: r.shelters || 0, vaults: r.vaults || 0, lore };
 }
 
 export function goalsView(db, p) {
   const claimed = new Set(db.prepare('SELECT goal FROM goal_claims WHERE player_id = ?').all(p.id).map((r) => r.goal));
   const s = stats(db, p.id);
-  return GOALS.map((g) => ({ id: g.id, label: g.label, reward: g.reward, done: claimed.has(g.id) || g.test(p, s), claimed: claimed.has(g.id) }));
+  // The later goals appear once the first week's are all claimed.
+  const firstDone = GOALS.filter((g) => !g.later).every((g) => claimed.has(g.id));
+  return GOALS.filter((g) => !g.later || firstDone).map((g) => {
+    const [have, need] = g.have ? g.have(p, s) : [0, 1];
+    return { id: g.id, label: g.label, reward: g.reward, done: claimed.has(g.id) || g.test(p, s), claimed: claimed.has(g.id),
+      have: Math.min(have, need), need, later: !!g.later };
+  });
 }
 
 export function claimGoal(db, playerId, goalId) {
