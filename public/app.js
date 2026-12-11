@@ -20,6 +20,7 @@ let crewSize = null; // defaults to all your villagers
 let plotTool = 'wall_stone';
 let islandImage = null;
 let waterSparks = [];
+let oreGlints = []; // spots on orichalcum seams that flash gold now and then
 
 // Kenney sprites (CC0), loaded once.
 const SPRITES = {};
@@ -158,6 +159,14 @@ function buildIslandImage() {
     if (r() > 0.35) continue;
     const [px, py] = iso(x, y);
     waterSparks.push([px + (r() - 0.5) * TW * 0.6, py + TH / 2 + (r() - 0.5) * TH * 0.5, r() * 6.28, 0.6 + r() * 0.8]);
+  }
+  // Orichalcum catches the light: two glint spots on every seam.
+  oreGlints = [];
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+    if (world.tiles[y * n + x] !== 'ore') continue;
+    const r = tileRng(x + 53, y + 911);
+    const [px, py] = iso(x, y);
+    for (let k = 0; k < 2; k++) oreGlints.push([px + (r() - 0.5) * TW * 0.5, py - HEIGHT.ore + TH / 2 + (r() - 0.5) * TH * 0.45, r() * 6.28, 0.5 + r() * 0.6]);
   }
   // The shore, ring by ring, for the sea that creeps in before the Flood: beaches first, then low land beside them.
   const t = (x, y) => (x < 0 || y < 0 || x >= n || y >= n ? 'water' : world.tiles[y * n + x]);
@@ -384,6 +393,15 @@ function draw() {
     if (a < 0.6) continue;
     ctx.fillStyle = `rgba(210,235,245,${(a - 0.6) * 2})`;
     ctx.fillRect(Math.round(sx), Math.round(sy), 2, 1);
+  }
+  // Gold glints on the orichalcum seams: a brief four-point twinkle.
+  for (const [gx, gy, ph, sp] of oreGlints) {
+    const a = Math.sin(t / 1100 * sp + ph);
+    if (a < 0.82) continue;
+    const k = (a - 0.82) / 0.18, X = Math.round(gx), Y = Math.round(gy);
+    ctx.fillStyle = `rgba(255,226,130,${k})`;
+    ctx.fillRect(X, Y, 1, 1);
+    if (k > 0.4) { ctx.fillStyle = `rgba(255,214,110,${(k - 0.4) * 1.4})`; ctx.fillRect(X - 2, Y, 5, 1); ctx.fillRect(X, Y - 2, 1, 5); }
   }
   // Surf breaking along the shore, a few pixels at a time.
   for (const [sx, sy, ph] of surf) {
@@ -741,19 +759,28 @@ const RES_TIP = {
   walls: ['Sea wall', 'Protects your stores and buildings from the weekly disaster and counts at the Great Flood.', 'Raise it for 3 stone and a move.', 'fortify'],
 };
 function showResTip(k, anchor) {
-  const t = RES_TIP[k]; if (!t) return;
   let el = $('res-tip');
   if (!el) { el = document.createElement('div'); el.id = 'res-tip'; document.body.appendChild(el); }
-  const full = me.storeCap && me.resources[k] >= me.storeCap ? `<p class="warn">Your stores are full (${me.storeCap}). Build a granary to hold more.</p>` : '';
-  const rate = me.income && me.income[k] ? `<p>Coming in: <b>+${me.income[k]} an hour</b></p>` : '';
-  el.innerHTML = `<b>${t[0]}</b><p>${t[1]}</p><p><i>Where:</i> ${t[2]}</p>${rate}${full}<button type="button">${t[3] === 'fortify' ? 'Raise the sea wall' : 'Gather supplies'}</button>`;
+  if (k === 'moves') {
+    const left = me.movesLeft;
+    el.innerHTML = `<b>Moves: ${left} of ${me.movesPerDay} left</b><p>Moves change the island: a new crew, a sea wall, hauling a great stone, an expedition, a raid.</p>` +
+      `<p>Free, any time: building in your settlement, recruiting, moving villagers between crews, chat, myths.</p>` +
+      `<p><i>Back at</i> 6 AM Mountain time, all ${me.movesPerDay} at once. Unused moves don't carry over.</p><button type="button">What's worth a move today?</button>`;
+  } else {
+    const t = RES_TIP[k]; if (!t) return;
+    const full = me.storeCap && me.resources[k] >= me.storeCap ? `<p class="warn">Your stores are full (${me.storeCap}). Build a granary to hold more.</p>` : '';
+    const rate = me.income && me.income[k] ? `<p>Coming in: <b>+${me.income[k]} an hour</b></p>` : '';
+    el.innerHTML = `<b>${t[0]}</b><p>${t[1]}</p><p><i>Where:</i> ${t[2]}</p>${rate}${full}<button type="button">${t[3] === 'fortify' ? 'Raise the sea wall' : 'Gather supplies'}</button>`;
+  }
   const r = anchor.getBoundingClientRect();
   el.style.left = Math.max(8, Math.min(innerWidth - 268, r.left)) + 'px';
   el.style.top = (r.bottom + 6) + 'px';
   el.classList.add('on');
-  el.querySelector('button').onclick = () => { el.classList.remove('on'); doNext(t[3]); };
+  el.querySelector('button').onclick = () => { el.classList.remove('on'); if (k === 'moves') openToday(); else doNext(RES_TIP[k][3]); };
 }
-$('res').addEventListener('click', (e) => {
+$('moves').dataset.tip = 'moves';
+$('moves').removeAttribute('title');
+for (const box of [$('res'), $('moves')]) box.addEventListener('click', (e) => {
   const sp = e.target.closest('[data-tip]'); if (!sp) return;
   e.stopPropagation();
   const el = $('res-tip');
@@ -1514,11 +1541,13 @@ function renderKeeper() {
   $('keeper-step').textContent = `· ${t.index + 1} of ${t.total}`;
   say($('keeper-msg'), '');
   const next = $('keeper-next');
-  next.classList.toggle('hidden', !k.button);
-  next.textContent = k.button || '';
-  $('keeper-skip').classList.toggle('hidden', t.index !== 0 && !me.admin);
-  // Ring the button the Keeper is talking about.
+  // Ring the button the Keeper is talking about, and offer a "take me there" in the bubble itself.
   const beckon = { build: 'btn-plot', recruit: 'btn-recruit' }[t.step] || (t.step === 'gather' && !k.button ? 'btn-gather' : null);
+  const goLabel = beckon && !k.button ? { 'btn-plot': 'Open my settlement', 'btn-recruit': 'Recruit a villager', 'btn-gather': 'Open Gather supplies' }[beckon] : '';
+  next.dataset.go = goLabel ? beckon : '';
+  next.classList.toggle('hidden', !k.button && !goLabel);
+  next.textContent = k.button || (goLabel ? `${goLabel} →` : '');
+  $('keeper-skip').classList.toggle('hidden', t.index !== 0 && !me.admin);
   document.querySelectorAll('.beckon').forEach((el) => el.classList.remove('beckon'));
   if (beckon) $(beckon).classList.add('beckon');
   if (t.target) {
@@ -1537,6 +1566,7 @@ function startPulse() {
 }
 
 $('keeper-next').onclick = async () => {
+  if ($('keeper-next').dataset.go) return $($('keeper-next').dataset.go).click();
   if (me.tutorial.step === 'decode') return openTablet();
   try {
     me = await api('/api/tutorial', {});

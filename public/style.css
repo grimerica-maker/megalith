@@ -415,3 +415,4 @@ button.dim { opacity: .6; }
 #plot-undo { display: block; margin: 6px auto 0; padding: 7px 14px; border-radius: 8px; border: 1px solid #8a7440;
   background: #2e2619; color: #f2e2b8; font: inherit; font-size: 13px; }
 #plot-undo.hidden { display: none; }
+#moves { pointer-events: auto; cursor: pointer; padding: 6px 4px; margin: -6px -4px; }
