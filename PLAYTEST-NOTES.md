@@ -340,3 +340,13 @@ A bot plays a whole 84-day season three ways (every day, every other day, once a
   pennant by the catapult that streams with the wind, longer when it's stronger.
 - 45. Raids end on a result card: "Banner toppled!" / "A heavy blow" / "Some damage" / "They held", buildings down, the
   loot as chips, any Priesthood secret found. Retreating early now says so instead of "All shots fired".
+
+## Cycles 46–50
+- 46. Keyboard at a computer: G gather, S settlement, W sea wall, M myth, R storm a stronghold, T today's list, H home,
+  ? Codex, + − zoom, and Esc closes whatever sheet is open (or leaves an expedition). Listed in the Codex.
+- 47. The settlement shows how a raider would find it: "Well defended · 2 towers shoot back · 3 stone walls · 8 timber",
+  from "Open to raiders" up to "A fortress", with a tip to build a tower if you have none.
+- 48. Expeditions: something new in your bag pops in with a gold glow, so you notice what you just picked up.
+- 49. The map's sea has a faint swell rolling across it.
+- 50. Monkey test again (300 taps): clean, except Send in House chat could be pressed with nothing typed. It's now dimmed
+  until you write something.
