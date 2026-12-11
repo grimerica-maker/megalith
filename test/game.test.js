@@ -526,3 +526,24 @@ test('the Scribe\'s Cave: combine items, read the ceiling, press the stars in or
   assert.ok(daily.loreOf(db, pid).some((l) => l.title === 'The Scribe\'s Book'));
   assert.equal(game.playerView(db, pid, now).movesLeft, 2, 'only setting out cost a move');
 });
+
+test('the Gather sheet: pick a resource and a number, no map hunting', () => {
+  const db = openDb(':memory:');
+  const now = Date.parse('2026-12-11T18:00:00Z');
+  const pid = newPlayer(db, 'sheet@example.com', now);
+  game.joinHouse(db, pid, 'Sheet', 'gadeirus', now);
+  game.gatherResource(db, pid, 'stone', 2, now);
+  let v = game.playerView(db, pid, now);
+  assert.equal(v.crews.length, 1);
+  assert.equal(v.crews[0].res, 'stone');
+  assert.equal(game.island[v.crews[0].y * 64 + v.crews[0].x].region, 'gadeirus');
+  assert.equal(v.movesLeft, 2);
+  game.gatherResource(db, pid, 'stone', 3, now); // more on the same crew: free
+  game.gatherResource(db, pid, 'stone', 1, now);
+  game.gatherResource(db, pid, 'food', 2, now); // a second resource: 1 move
+  v = game.playerView(db, pid, now);
+  assert.equal(v.movesLeft, 1);
+  assert.deepEqual(v.income, { stone: 1, food: 2 });
+  game.gatherResource(db, pid, 'food', 0, now);
+  assert.equal(game.playerView(db, pid, now).crews.length, 1);
+});
