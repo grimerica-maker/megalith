@@ -56,18 +56,31 @@ function spendMove(db, p, now) {
 
 // Add up what a player's villagers gathered since we last checked.
 // Work is worked out when needed instead of on a timer, so it costs nothing while idle.
+// A player's crews, each with what it gathers.
+export function crewsOf(db, playerId) {
+  return db.prepare('SELECT x, y, villagers FROM crews WHERE player_id = ? ORDER BY rowid').all(playerId).map((c) => {
+    const tile = tileAt(island, c.x, c.y);
+    return { ...c, res: tile ? TERRAIN[tile.terrain].yields : null, label: tile ? TERRAIN[tile.terrain].label : '' };
+  });
+}
+
+// What a player's crews bring in per hour, by resource, with the workshop bonus.
+export function incomeOf(db, playerId) {
+  const bonus = 1 + town.gatherBonus(cellsOf(db, playerId));
+  const out = {};
+  for (const c of crewsOf(db, playerId)) {
+    if (c.res) out[c.res] = (out[c.res] || 0) + c.villagers * YIELD_PER_VILLAGER_HOUR * bonus;
+  }
+  return out;
+}
+
 export function settle(db, playerId, now = Date.now()) {
   const p = getPlayer(db, playerId);
   if (!p) return null;
-  const order = db.prepare('SELECT * FROM orders WHERE player_id = ?').get(playerId);
   const hours = Math.max(0, (now - p.settled_at) / HOUR);
-  if (order && hours > 0) {
-    const tile = tileAt(island, order.x, order.y);
-    const res = tile && TERRAIN[tile.terrain].yields;
-    if (res) {
-      const bonus = 1 + town.gatherBonus(cellsOf(db, playerId));
-      const amount = order.villagers * YIELD_PER_VILLAGER_HOUR * hours * bonus;
-      db.prepare(`UPDATE players SET ${res} = ${res} + ? WHERE id = ?`).run(amount, playerId);
+  if (hours > 0) {
+    for (const [res, perHour] of Object.entries(incomeOf(db, playerId))) {
+      db.prepare(`UPDATE players SET ${res} = ${res} + ? WHERE id = ?`).run(perHour * hours, playerId);
     }
   }
   db.prepare('UPDATE players SET settled_at = ? WHERE id = ?').run(now, playerId);
@@ -105,6 +118,8 @@ export function joinHouse(db, playerId, name, house, now = Date.now()) {
 }
 
 // Move: send villagers to work a tile in your House's region.
+// Move: start a work crew on a tile of your House's land. You can run several crews at once.
+// Resizing a crew you already have is free, and so is calling it home (0 villagers).
 export function gather(db, playerId, x, y, villagers, now = Date.now()) {
   const p = settle(db, playerId, now);
   if (!p.house) fail('Join a House first.');
@@ -114,13 +129,26 @@ export function gather(db, playerId, x, y, villagers, now = Date.now()) {
   if (!res) fail(`${TERRAIN[tile.terrain].label} has nothing to gather.`);
   if (tile.region !== p.house) fail('For now your villagers can only work your own House lands.');
   const n = Math.floor(Number(villagers));
-  if (!(n >= 1 && n <= p.villagers)) fail(`Send between 1 and ${p.villagers} villagers.`);
-  spendMove(db, p, now);
-  db.prepare(`INSERT INTO orders (player_id, x, y, villagers) VALUES (?, ?, ?, ?)
-              ON CONFLICT(player_id) DO UPDATE SET x = excluded.x, y = excluded.y, villagers = excluded.villagers`)
-    .run(playerId, x, y, n);
+  const here = db.prepare('SELECT villagers FROM crews WHERE player_id = ? AND x = ? AND y = ?').get(playerId, x, y);
+  if (n === 0) {
+    if (!here) fail('Nobody is working there.');
+    db.prepare('DELETE FROM crews WHERE player_id = ? AND x = ? AND y = ?').run(playerId, x, y);
+    log(db, playerId, `You called your crew home from the ${TERRAIN[tile.terrain].label.toLowerCase()} at ${x},${y}.`, now);
+    return getPlayer(db, playerId);
+  }
+  const free = p.villagers - busyVillagers(db, playerId) + (here ? here.villagers : 0);
+  if (!(n >= 1)) fail('Send at least 1 villager.');
+  if (n > free) fail(free ? `You only have ${free} free ${free === 1 ? 'villager' : 'villagers'} for this crew.` : 'All your villagers are already working. Call a crew home or recruit more.');
+  if (here && here.villagers === n) fail(`${n} ${n === 1 ? 'villager is' : 'villagers are'} already working there.`);
+  if (!here) spendMove(db, p, now);
+  db.prepare(`INSERT INTO crews (player_id, x, y, villagers) VALUES (?, ?, ?, ?)
+              ON CONFLICT(player_id, x, y) DO UPDATE SET villagers = excluded.villagers`).run(playerId, x, y, n);
   log(db, playerId, `${n} villagers set to work the ${TERRAIN[tile.terrain].label.toLowerCase()} at ${x},${y}.`, now);
   return getPlayer(db, playerId);
+}
+
+function busyVillagers(db, playerId) {
+  return db.prepare('SELECT COALESCE(SUM(villagers), 0) AS n FROM crews WHERE player_id = ?').get(playerId).n;
 }
 
 // Move: strengthen your shelter and sea wall against the coming disasters.
@@ -174,7 +202,8 @@ export function placeBlock(db, playerId, bx, by, kind, now = Date.now()) {
 // Everything the client needs about one player.
 export function playerView(db, playerId, now = Date.now()) {
   const p = settle(db, playerId, now);
-  const order = db.prepare('SELECT x, y, villagers FROM orders WHERE player_id = ?').get(playerId) || null;
+  const crews = crewsOf(db, playerId);
+  const income = Object.fromEntries(Object.entries(incomeOf(db, playerId)).map(([k, v]) => [k, Math.round(v * 10) / 10]));
   const blocks = cellsOf(db, playerId);
   const since = p.last_seen || 0;
   const report = db.prepare('SELECT at, text FROM events WHERE player_id = ? AND at > ? ORDER BY at DESC LIMIT 20')
@@ -187,14 +216,14 @@ export function playerView(db, playerId, now = Date.now()) {
     movesLeft: movesLeft(p, now), movesPerDay: MOVES_PER_DAY,
     nextRecruitCost: recruitCost(p.villagers),
     housing: town.housing(blocks), gatherBonus: town.gatherBonus(blocks), peaceful: !!p.peaceful,
-    order, blocks, report,
+    crews, idle: p.villagers - crews.reduce((a, c) => a + c.villagers, 0), income, blocks, report,
   };
 }
 
 // The shared map plus where everyone's plots and work crews are.
 export function worldView(db) {
   const plots = db.prepare(`SELECT id, name, house, plot_x AS x, plot_y AS y FROM players WHERE plot_x IS NOT NULL`).all();
-  const crews = db.prepare(`SELECT o.x, o.y, SUM(o.villagers) AS villagers FROM orders o GROUP BY o.x, o.y`).all();
+  const crews = db.prepare(`SELECT o.x, o.y, SUM(o.villagers) AS villagers FROM crews o GROUP BY o.x, o.y`).all();
   return {
     size: SIZE,
     houses: HOUSES,

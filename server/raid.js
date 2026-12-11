@@ -314,7 +314,7 @@ export function finish(db, raidId, attackerId, now = Date.now()) {
       SELECT 1 FROM plot_blocks u WHERE u.player_id = plot_blocks.player_id AND u.bx = plot_blocks.bx AND u.by = plot_blocks.by - 1)`).run(raid.defender_id);
     changed = r.changes > 0;
   }
-  if (bannerDown) db.prepare('DELETE FROM orders WHERE player_id = ?').run(raid.defender_id);
+  if (bannerDown) db.prepare('DELETE FROM crews WHERE player_id = ?').run(raid.defender_id);
 
   const attacker = getPlayer(db, attackerId);
   const lootText = Object.entries(loot).filter(([, n]) => n > 0).map(([k, n]) => `${n} ${k === 'ore' ? 'orichalcum' : k}`).join(', ') || 'nothing';

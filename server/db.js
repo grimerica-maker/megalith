@@ -39,10 +39,12 @@ export function openDb(file = process.env.DB_FILE || 'megalith.db') {
     );
 
     -- Where a player's villagers are working. One order per player for now.
-    CREATE TABLE IF NOT EXISTS orders (
-      player_id INTEGER PRIMARY KEY REFERENCES players(id) ON DELETE CASCADE,
+    -- Work crews: villagers set to gather on one tile. A player can run several.
+    CREATE TABLE IF NOT EXISTS crews (
+      player_id INTEGER NOT NULL REFERENCES players(id) ON DELETE CASCADE,
       x INTEGER NOT NULL, y INTEGER NOT NULL,
-      villagers INTEGER NOT NULL
+      villagers INTEGER NOT NULL,
+      PRIMARY KEY (player_id, x, y)
     );
 
     -- Blocks a player has placed on their own plot (free building).
@@ -82,6 +84,12 @@ export function openDb(file = process.env.DB_FILE || 'megalith.db') {
       text TEXT NOT NULL
     );
   `);
+  migrate(db);
+  return db;
+}
+
+// Bring a database from an older build up to date. Safe to run more than once.
+export function migrate(db) {
   // Columns added after the first release. Adding one that exists throws, which is fine.
   for (const sql of [
     'ALTER TABLE players ADD COLUMN tutorial_step INTEGER NOT NULL DEFAULT 0',
@@ -89,11 +97,16 @@ export function openDb(file = process.env.DB_FILE || 'megalith.db') {
   ]) {
     try { db.exec(sql); } catch { /* already there */ }
   }
+  // The first builds allowed one gather order per player, in an "orders" table. Move those into crews.
+  const old = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'orders'").get();
+  if (old) {
+    db.exec(`INSERT OR IGNORE INTO crews (player_id, x, y, villagers) SELECT player_id, x, y, villagers FROM orders;
+             DROP TABLE orders;`);
+  }
   // Plots from the first build used flat blocks. Map them onto settlement buildings.
   db.exec(`UPDATE OR IGNORE plot_blocks SET kind = 'wall_stone' WHERE kind = 'stone';
            UPDATE OR IGNORE plot_blocks SET kind = 'wall_timber' WHERE kind = 'timber';
            DELETE FROM plot_blocks WHERE kind NOT IN ('wall_stone','wall_timber','home','granary','workshop','tower',
              'temple','observatory','shelter','vault','banner');
            DELETE FROM plot_blocks WHERE bx >= 12 OR by >= 8;`);
-  return db;
 }

@@ -46,8 +46,8 @@ export function tutorialQuarry(p) {
 function done(db, p, step) {
   switch (step.id) {
     case 'gather': {
-      const o = db.prepare('SELECT x, y FROM orders WHERE player_id = ?').get(p.id);
-      return !!o && TERRAIN[island[o.y * SIZE + o.x].terrain].yields === 'stone';
+      const crews = db.prepare('SELECT x, y FROM crews WHERE player_id = ?').all(p.id);
+      return crews.some((o) => TERRAIN[island[o.y * SIZE + o.x].terrain].yields === 'stone');
     }
     case 'build':
       return db.prepare(`SELECT COUNT(*) AS n FROM plot_blocks WHERE player_id = ? AND kind != 'banner'`).get(p.id).n > 0;
