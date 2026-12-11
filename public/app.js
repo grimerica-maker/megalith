@@ -394,6 +394,22 @@ function draw() {
     ctx.fillStyle = `rgba(210,235,245,${(a - 0.6) * 2})`;
     ctx.fillRect(Math.round(sx), Math.round(sy), 2, 1);
   }
+  // The borders between the four Houses' lands: a faint dashed line over land, brighter around your own.
+  {
+    const n = world.size, X = n / 2, land = (x, y) => world.tiles[y * n + x] !== 'water';
+    const hAt = (x, y) => HEIGHT[world.tiles[y * n + x]];
+    const lw = Math.max(1, 1.6 / cam.zoom);
+    ctx.save(); ctx.setLineDash([4 * lw, 4 * lw]); ctx.lineWidth = lw;
+    const seg = (a, b, h, own) => {
+      ctx.strokeStyle = own ? 'rgba(255,228,150,.7)' : 'rgba(255,240,210,.35)';
+      ctx.beginPath(); ctx.moveTo(a[0], a[1] - h); ctx.lineTo(b[0], b[1] - h); ctx.stroke();
+    };
+    for (let i = 0; i < n; i++) {
+      if (land(X - 1, i) && land(X, i)) seg(iso(X, i), iso(X, i + 1), Math.max(hAt(X - 1, i), hAt(X, i)), [regionOf(X - 1, i), regionOf(X, i)].includes(me && me.house));
+      if (land(i, X - 1) && land(i, X)) seg(iso(i, X), iso(i + 1, X), Math.max(hAt(i, X - 1), hAt(i, X)), [regionOf(i, X - 1), regionOf(i, X)].includes(me && me.house));
+    }
+    ctx.restore();
+  }
   // Gold glints on the orichalcum seams: a brief four-point twinkle.
   for (const [gx, gy, ph, sp] of oreGlints) {
     const a = Math.sin(t / 1100 * sp + ph);
@@ -426,15 +442,26 @@ function draw() {
     drawRing(shoreRings[0], Math.min(0.85, rise * 1.6 - 0.1 + 0.05 * lap));
     drawRing(shoreRings[1], Math.min(0.7, (rise - 0.7) * 2.3));
   }
-  for (const c of world.crews) { // work crews: little villagers swinging their tools
+  const myTiles = new Set((me && me.crews || []).filter((c) => c.villagers > 0).map((c) => `${c.x},${c.y}`));
+  const myColor = me && houseColor[me.house];
+  for (const c of world.crews) { // work crews: little villagers swinging their tools; yours wear your House's colour
     const [cx, cy] = tileTop(c.x, c.y);
     const kind = world.tiles[c.y * world.size + c.x];
     const tool = kind === 'forest' ? '#a8794a' : kind === 'farm' ? '#c9b07a' : '#9a9a9a';
+    const chip = kind === 'forest' ? '#d8b27a' : kind === 'farm' ? '#e8d890' : kind === 'ore' ? '#ffd36a' : '#d8d4cc';
+    const mine = myTiles.has(`${c.x},${c.y}`);
     for (let i = 0; i < Math.min(c.villagers, 6); i++) {
       const fx = Math.round(cx - 9 + (i % 3) * 8), fy = Math.round(cy + 3 + Math.floor(i / 3) * 5);
-      const swing = Math.sin(t / 180 + i * 1.7) > 0;
+      const phase = ((t / 180 + i * 1.7) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2);
+      const swing = Math.sin(phase) > 0;
+      if (phase > Math.PI && phase < Math.PI + 0.9) { // a chip flies off as the tool comes down
+        const k = (phase - Math.PI) / 0.9;
+        ctx.fillStyle = chip; ctx.globalAlpha = 1 - k;
+        ctx.fillRect(Math.round(fx - 2 - k * 4), Math.round(fy + 1 - Math.sin(k * Math.PI) * 4), 1, 1);
+        ctx.globalAlpha = 1;
+      }
       ctx.fillStyle = 'rgba(0,0,0,.25)'; ctx.fillRect(fx - 1, fy + 4, 5, 1);  // shadow
-      ctx.fillStyle = '#7a4f2e'; ctx.fillRect(fx, fy, 3, 4);                 // tunic
+      ctx.fillStyle = mine && myColor ? myColor : '#7a4f2e'; ctx.fillRect(fx, fy, 3, 4); // tunic
       ctx.fillStyle = '#e8c9a0'; ctx.fillRect(fx, fy - 3, 3, 3);             // head
       ctx.fillStyle = tool; ctx.fillRect(fx + (swing ? 3 : -1), fy - (swing ? 3 : 0), 1, 4); // tool
     }
@@ -745,6 +772,10 @@ function renderHud() {
   $('gather-dot').classList.toggle('hidden', !(me.idle > 0));
   $('btn-gather').innerHTML = (me.idle > 0 ? `Gather supplies <small>${me.idle} ${me.idle === 1 ? 'villager' : 'villagers'} idle</small>` : 'Gather supplies') + '<i class="dot" id="gather-dot"></i>';
   $('gather-dot').classList.toggle('hidden', !(me.idle > 0));
+  // Rewards waiting to be claimed show as a number on Goals.
+  const ready = (me.goals || []).filter((g) => g.done && !g.claimed).length;
+  $('btn-goals').innerHTML = ready ? `Goals<i class="count">${ready}</i>` : 'Goals';
+  $('btn-goals').title = ready ? `${ready} ${ready === 1 ? 'reward' : 'rewards'} ready to claim` : '';
   renderDragon();
   renderNext();
 }
@@ -754,7 +785,7 @@ const RES_TIP = {
   food: ['Food', 'Recruits villagers (each costs a bit more than the last) and feeds work parties.', 'Fields: the golden squares with furrows.', 'gather'],
   stone: ['Stone', 'Almost everything: walls, homes, towers, the sea wall, and 20 per stone hauled to the megalith.', 'Quarries: light grey squares with rock piles.', 'gather'],
   timber: ['Timber', 'Homes, granaries, workshops, timber walls, and 5 per stone hauled.', 'Forest squares.', 'gather'],
-  ore: ['Orichalcum', 'The rare metal for the temple, observatory and seed vault.', 'Orichalcum seams: the rust-brown squares high in the hills.', 'gather'],
+  ore: ['Orichalcum', 'The rare metal for the temple, observatory and seed vault.', 'Orichalcum seams: rust-brown squares flecked with gold, high in the hills.', 'gather'],
   villagers: ['Villagers', 'Each one works a crew and brings in supplies every hour. Free villagers bring in nothing.', 'Recruit with food. Each home makes room for 2 more.', 'gather'],
   walls: ['Sea wall', 'Protects your stores and buildings from the weekly disaster and counts at the Great Flood.', 'Raise it for 3 stone and a move.', 'fortify'],
 };
@@ -834,7 +865,17 @@ function todayList() {
   const ex = (me.expeditions || []).find((e) => e.status === 'active') || (me.expeditions || []).find((e) => e.status === 'new');
   if (ex) add(`${ex.status === 'active' ? 'Finish' : 'Explore'} ${ex.title}`, false, `exp:${ex.id}`, ex.status === 'active' || moves > 0);
   const npcs = (world.plots || []).filter((p) => p.npc && (me.admin || !(me.raidedToday || []).includes(p.id)));
-  if (npcs.length && (moves > 0 || me.admin)) add(me.admin ? 'Storm a Priesthood stronghold (admin practice: free)' : 'Storm a Priesthood stronghold', false, 'raid');
+  if (npcs.length && (moves > 0 || me.admin)) add(me.admin ? 'Storm a Priesthood stronghold (admin practice)' : 'Storm a Priesthood stronghold', false, 'raid');
+  // What each costs, so a day's three moves can be planned at a glance.
+  for (const it of items) {
+    if (it.done) continue;
+    if (it.go === 'fortify') it.cost = 'move';
+    else if (it.go === 'haul') it.cost = /no move/.test(it.text) ? 'free' : 'move';
+    else if (it.go.startsWith('exp:')) it.cost = ex && ex.status === 'active' ? 'free' : 'move';
+    else if (it.go === 'raid') it.cost = me.admin ? 'free' : 'move';
+    else if (it.go === 'gather') it.cost = /Start a stone crew/.test(it.text) || !me.crews.some((c) => c.villagers > 0) ? 'move' : 'free';
+    else it.cost = 'free';
+  }
   return items;
 }
 
@@ -882,7 +923,8 @@ function openToday() {
   $('streak').innerHTML = me.streak ? `<b>${me.streak}</b> ${me.streak === 1 ? 'day' : 'days in a row'}` +
     (me.nextGift ? ` · the Keepers send a gift at ${me.nextGift}` : ' · the Keepers are proud of you') : '';
   $('today-list').innerHTML = list.map((it, i) =>
-    `<li class="${it.done ? 'done' : ''}"><span class="tick">${it.done ? '✓' : '○'}</span><span class="t">${escapeHtml(it.text)}</span>` +
+    `<li class="${it.done ? 'done' : ''}"><span class="tick">${it.done ? '✓' : '○'}</span><span class="t">${escapeHtml(it.text)}` +
+    (it.cost ? ` <small class="cost ${it.cost}">${it.cost === 'move' ? '1 move' : 'free'}</small>` : '') + '</span>' +
     (it.done || !it.can ? '' : `<button data-i="${i}">Go</button>`) + '</li>').join('');
   $('today-list').querySelectorAll('button').forEach((b) => { b.onclick = () => doNext(list[Number(b.dataset.i)].go); });
   $('remind-on').checked = !!me.reminders;

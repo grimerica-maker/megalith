@@ -416,3 +416,9 @@ button.dim { opacity: .6; }
   background: #2e2619; color: #f2e2b8; font: inherit; font-size: 13px; }
 #plot-undo.hidden { display: none; }
 #moves { pointer-events: auto; cursor: pointer; padding: 6px 4px; margin: -6px -4px; }
+#btn-goals { position: relative; }
+#btn-goals .count { position: absolute; top: -7px; right: -5px; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 10px;
+  background: #d9842f; color: #1a120a; font: bold 12px/20px system-ui, sans-serif; font-style: normal; box-shadow: 0 0 0 2px #1d1a14; }
+#today-list .cost { display: inline-block; margin-left: 4px; padding: 0 6px; border-radius: 8px; font-size: 11px; line-height: 17px; vertical-align: 1px; white-space: nowrap; }
+#today-list .cost.move { background: #5a4520; color: #f2cf7a; border: 1px solid #8a6a30; }
+#today-list .cost.free { background: #2c3a22; color: #b8d890; border: 1px solid #4b6236; }
