@@ -481,3 +481,8 @@ button.dim { opacity: .6; }
 .loading-tip { margin-top: 14px; max-width: 300px; text-align: center; font-size: 13px; color: #b9a98a; font-style: italic; }
 .next-skip { float: right; margin-left: 8px; padding: 0 6px; color: #b9a98a; font-size: 15px; cursor: pointer; }
 .next-skip:hover { color: #ffd770; }
+.chat-quick { display: flex; gap: 6px; overflow-x: auto; padding: 4px 0 8px; scrollbar-width: none; }
+.chat-quick button { flex: none; width: auto; margin: 0; padding: 5px 10px; font-size: 12px; border-radius: 14px; background: #2e2619; border-color: #5d4a33; color: #e8d9c0; }
+#codex-search { width: 100%; margin: 4px 0 8px; padding: 9px 11px; border-radius: 8px; border: 1px solid #5d4a33; background: #1a1510; color: #eadfc4; font: inherit; font-size: 14px; }
+.codex-hit { display: block; width: 100%; text-align: left; margin: 0 0 6px; padding: 8px 10px; }
+.codex-hit small { display: block; color: var(--muted); font-size: 12px; margin-top: 3px; }

@@ -104,7 +104,7 @@
       <div id="palette" class="palette"></div>
       <p id="town-defence" class="town-defence"></p>
       <p id="town-stats" class="hint"></p>
-      <p class="hint">Build up from the ground; it costs materials, never moves. This is what raiders fire at: walls soak up shots, towers shoot back. Your sea wall against the disasters is separate.</p>
+      <p class="hint">Build up from the ground; it costs materials, never moves. Drag sideways along the ground to build a row. This is what raiders fire at: walls soak up shots, towers shoot back. Your sea wall against the disasters is separate.</p>
       <button id="plot-close" class="secondary">Back to the island</button>
     </div>
   </section>
@@ -151,6 +151,7 @@
     <header class="exp-head"><b id="chat-title">House chat</b><button id="chat-close" class="link">Close</button></header>
     <p class="hint" id="chat-sub">Only people in your House can read this. Be decent: three reports hide a message.</p>
     <div id="chat-log" class="chat-log"></div>
+    <div id="chat-quick" class="chat-quick"></div>
     <form id="chat-form" class="chat-form">
       <input id="chat-input" maxlength="280" autocomplete="off" placeholder="Say something to your House">
       <button id="chat-send">Send</button>
@@ -228,6 +229,7 @@
   <section id="codex" class="screen hidden">
     <div class="card wide">
       <h2>The Keeper's Codex</h2>
+      <input id="codex-search" type="search" placeholder="Search the Codex (walls, raid, river…)" autocomplete="off">
       <div id="codex-tabs" class="palette"></div>
       <div id="codex-page" class="codex-page"></div>
       <button id="codex-close" class="secondary">Close</button>

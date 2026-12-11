@@ -623,9 +623,17 @@ function draw() {
     if (p.npc) {
       if (SPRITES.castle) ctx.drawImage(SPRITES.castle, cx - 16, cy - 8, 32, 20.5); // Kenney's castle (CC0)
       else if (SPRITES.tower) ctx.drawImage(SPRITES.tower, cx - 12, cy - 14, 24, 24);
+      const stormed = me && (me.raidedToday || []).includes(p.id);
       ctx.fillStyle = '#7a1f2b';
       ctx.fillRect(cx + 9, cy - 20, 1, 12);
-      ctx.beginPath(); ctx.moveTo(cx + 10, cy - 20); ctx.lineTo(cx + 16, cy - 17); ctx.lineTo(cx + 10, cy - 14); ctx.fill();
+      if (stormed) { // you stormed it today: its flag hangs at half-mast and smoke rises until it's rebuilt at dawn
+        ctx.fillStyle = '#5a3a3a'; ctx.beginPath(); ctx.moveTo(cx + 10, cy - 14); ctx.lineTo(cx + 13, cy - 9); ctx.lineTo(cx + 10, cy - 10); ctx.fill();
+        for (let k = 0; k < 3; k++) {
+          const life = ((t / 2200 + k / 3 + p.id * 0.13) % 1);
+          ctx.fillStyle = `rgba(70,62,58,${0.5 * (1 - life)})`;
+          ctx.beginPath(); ctx.arc(cx - 4 + k * 5 + Math.sin(life * 5 + k) * 2, cy - 6 - life * 18, 1.5 + life * 3, 0, Math.PI * 2); ctx.fill();
+        }
+      } else { ctx.beginPath(); ctx.moveTo(cx + 10, cy - 20); ctx.lineTo(cx + 16, cy - 17); ctx.lineTo(cx + 10, cy - 14); ctx.fill(); }
       continue;
     }
     drawSettlement(p.look, cx, cy, houseColor[p.house]);
@@ -1447,7 +1455,11 @@ const STEP_FOR_ACTION = { '/api/gather': 'gather', '/api/block': 'build', '/api/
 
 async function act(path, data, okText) {
   try {
+    const movesBefore = me ? me.movesLeft : 0;
     me = await api(path, data || {});
+    if (movesBefore > 0 && me.movesLeft === 0 && !me.tutorial) {
+      setTimeout(() => toast('A full day\'s work', 'All three moves spent. Your crews work on overnight, and building is still free. New moves at 6 AM.'), 900);
+    }
     play({ '/api/block': 'build', '/api/fortify': 'splash', '/api/haul': 'haul', '/api/haul/party': 'haul', '/api/gather': 'knock', '/api/recruit': 'recruit' }[path] || 'ui');
     say($('panel-msg'), okText);
     say($('plot-msg'), '');
@@ -1625,6 +1637,7 @@ function renderPlot() {
       if (open && teach && by === 0) d.classList.add('beckon-cell');
       if (k) { d.dataset.k = k; d.style.backgroundImage = `url(/assets/${k}.png)`; }
       d.title = k ? world.buildings[k].label : 'Empty';
+      d.dataset.cell = `${bx},${by}`;
       d.onclick = () => {
         if (k && plotTool !== 'clear') { say($('plot-msg'), `${world.buildings[k].label}: ${world.buildings[k].job}`); return; }
         if (!k && plotTool === 'clear') { say($('plot-msg'), 'Nothing here to clear. Pick a building to place.'); return; }
@@ -1636,7 +1649,9 @@ function renderPlot() {
         if (b && b.ground && by > 0) { say($('plot-msg'), `The ${b.label.toLowerCase()} has to sit on the ground row.`, true); return; }
         const short = b && Object.entries(b.cost).filter(([r, n]) => (me.resources[r] || 0) < n);
         if (short && short.length) { say($('plot-msg'), `Not enough for a ${b.label.toLowerCase()}: need ${short.map(([r, n]) => `${n} ${RES_LABEL[r].toLowerCase()}`).join(' and ')}.`, true); return; }
+        plotBusy = true;
         act('/api/block', { bx, by, kind: plotTool }, '').then(() => {
+          plotBusy = false;
           if (plotTool !== 'clear' && me.blocks.some((c) => c.bx === bx && c.by === by && c.kind === plotTool)) offerUndo(bx, by, plotTool);
           else if (plotTool === 'clear' && lastPlaced && lastPlaced.bx === bx && lastPlaced.by === by) { lastPlaced = null; renderUndo(); }
         });
@@ -1645,6 +1660,21 @@ function renderPlot() {
     }
   }
 }
+
+// Drag across the settlement to build a row (or clear several) in one go: each square under your finger is
+// tapped in turn, one at a time, as the last one finishes.
+let plotBusy = false, painting = null;
+$('plot-grid').addEventListener('pointerdown', (e) => { const c = e.target.closest('[data-cell]'); painting = c ? { last: c.dataset.cell } : null; });
+$('plot-grid').addEventListener('pointermove', (e) => {
+  if (!painting || plotBusy) return;
+  const el = document.elementFromPoint(e.clientX, e.clientY), c = el && el.closest && el.closest('#plot-grid [data-cell]');
+  if (!c || c.dataset.cell === painting.last) return;
+  painting.last = c.dataset.cell;
+  const want = plotTool === 'clear' ? !!c.dataset.k : c.classList.contains('ground');
+  if (want) c.click();
+});
+window.addEventListener('pointerup', () => { painting = null; });
+$('plot-grid').style.touchAction = 'pan-y'; // sideways drags build a row; up and down still scroll the sheet
 
 // Put something in the wrong spot? Undo gives it all back for a few minutes.
 let lastPlaced = null, undoTimer = null;
@@ -1805,6 +1835,13 @@ function chatTime(at) {
   const d = new Date(at), mins = Math.round((Date.now() - at) / 60000);
   return mins < 1 ? 'now' : mins < 60 ? `${mins}m` : mins < 1440 ? `${Math.round(mins / 60)}h` : d.toLocaleDateString();
 }
+// One-tap phrases for chat on a phone: the things a House most often needs to say.
+const QUICK = ['Wall up: the storm is coming!', 'Haul with me today?', 'Who has spare stone?', 'Raiding the Priesthood now.', 'Good night, keepers.'];
+$('chat-quick').innerHTML = QUICK.map((q, i) => `<button type="button" data-q="${i}">${q}</button>`).join('');
+$('chat-quick').querySelectorAll('button').forEach((b) => {
+  b.onclick = () => { $('chat-input').value = QUICK[Number(b.dataset.q)]; chatReady(); $('chat-input').focus(); };
+});
+
 function renderChat() {
   const list = chatLog.filter((m) => !hidden.has(m.pid));
   $('chat-log').innerHTML = list.length ? list.map((m) => `<div class="m ${m.pid === me.id ? 'mine' : ''}">` +
@@ -2126,6 +2163,21 @@ const CODEX = [
 ];
 let codexPage = 0;
 
+// Search: pages whose title or text mention every word typed, with a line of context around the first hit.
+$('codex-search').addEventListener('input', () => {
+  const q = $('codex-search').value.trim().toLowerCase();
+  if (!q) { renderCodex(); return; }
+  const words = q.split(/\s+/);
+  const plain = (h) => h.replace(/<[^>]+>/g, ' ').replace(/&[a-z]+;/g, ' ').replace(/\s+/g, ' ');
+  const hits = CODEX.map(([t, x], i) => ({ i, t, p: plain(`${t} ${x}`) })).filter((c) => words.every((w) => c.p.toLowerCase().includes(w)));
+  $('codex-page').innerHTML = hits.length ? hits.map((c) => {
+    const at = c.p.toLowerCase().indexOf(words[0]), from = Math.max(0, at - 50);
+    const snip = (from ? '…' : '') + escapeHtml(c.p.slice(from, at + 90)) + '…';
+    return `<button class="codex-hit" data-i="${c.i}"><b>${c.t}</b><small>${snip}</small></button>`;
+  }).join('') : '<p class="hint">Nothing in the Codex mentions that. Try a single word.</p>';
+  $('codex-page').querySelectorAll('.codex-hit').forEach((b) => { b.onclick = () => { codexPage = Number(b.dataset.i); $('codex-search').value = ''; renderCodex(); }; });
+});
+
 function renderCodex() {
   $('codex-tabs').innerHTML = CODEX.map(([t], i) => `<button data-i="${i}" class="${i === codexPage ? 'sel' : ''}">${t}</button>`).join('');
   $('codex-tabs').querySelectorAll('button').forEach((b) => { b.onclick = () => { codexPage = Number(b.dataset.i); renderCodex(); }; });
@@ -2441,7 +2493,8 @@ if (location.hostname === 'localhost') {
 // Keyboard, for players at a computer: Esc closes whatever sheet is open; letters open the main screens.
 //   G gather · S settlement · W sea wall · M myth · R storm a stronghold · T today · H home · N minimap · ? Codex · + − zoom · arrows pan
 window.addEventListener('keydown', (e) => {
-  if (e.target.matches('input, textarea') || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.target.matches('input, textarea')) { if (e.key !== 'Escape') return; e.target.blur(); } // Esc still closes the sheet you're typing in
   if (!$('raid').classList.contains('hidden') || !$('exp').classList.contains('hidden')) {
     if (e.key === 'Escape' && !$('exp').classList.contains('hidden')) $('exp-leave').click();
     return;
