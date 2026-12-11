@@ -703,3 +703,33 @@ test('the Watchers\' Hill: night sighting, digging, and four measures of water',
   assert.equal(v.done, true);
   assert.ok(daily.loreOf(db, pid).some((l) => l.title === 'The Star Stone'));
 });
+
+import * as reminders from '../server/reminders.js';
+
+test('daily reminders: opt-in, once a day after the reset, never if already played, unsubscribe works', async () => {
+  const db = openDb(':memory:');
+  const now = Date.parse('2026-12-11T18:00:00Z');
+  const a = newPlayer(db, 'remind@example.com', now);
+  const b = newPlayer(db, 'quiet@example.com', now);
+  game.joinHouse(db, a, 'Reminded', 'atlas', now);
+  game.joinHouse(db, b, 'Quiet', 'azaes', now);
+  assert.equal(reminders.due(db, now).length, 0, 'nobody is emailed unless they ask');
+  reminders.setReminders(db, a, true);
+  const nextMorning = Date.parse('2026-12-12T13:30:00Z'); // 6:30 AM Mountain
+  assert.deepEqual(reminders.due(db, nextMorning).map((p) => p.id), [a]);
+  const mail = reminders.compose(db, a, 'https://example.test', nextMorning);
+  assert.match(mail.text, /3 fresh moves/);
+  assert.match(mail.text, /unsubscribe\?t=/);
+  assert.equal(mail.to, 'remind@example.com');
+  const log = console.log; console.log = () => {};
+  await reminders.run(db, 'https://example.test', nextMorning);
+  console.log = log;
+  assert.equal(reminders.due(db, nextMorning + 3600000).length, 0, 'only once a day');
+  // Someone who already played today isn't emailed.
+  db.prepare('UPDATE players SET last_seen = ? WHERE id = ?').run(Date.parse('2026-12-13T13:10:00Z'), a);
+  assert.equal(reminders.due(db, Date.parse('2026-12-13T13:30:00Z')).length, 0);
+  const token = db.prepare('SELECT remind_token FROM players WHERE id = ?').get(a).remind_token;
+  assert.equal(reminders.unsubscribe(db, token), true);
+  assert.equal(reminders.due(db, Date.parse('2026-12-14T13:30:00Z')).length, 0);
+  assert.equal(reminders.unsubscribe(db, 'nope'), false);
+});
