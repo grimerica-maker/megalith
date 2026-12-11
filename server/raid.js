@@ -13,8 +13,9 @@ export const AMMO = {
   firepot: { label: 'Fire pot', radius: 0.3, density: 1.5, note: 'Sets wooden buildings alight.' },
   bolt: { label: 'Orichalcum bolt', w: 0.8, h: 0.16, density: 12, note: 'Pierces stone.' },
 };
-export const CATAPULT = { x: -16, y: 1.6, hp: 10 };
-export const TOWER_DAMAGE = 2;
+export const CATAPULT = { x: -16, y: 1.6, hp: 12 };
+export const TOWER_DAMAGE = 1;      // each standing tower's arrows, every shot
+export const ENGINE = { hit: 0.4, damage: 3 }; // the defenders' war engine lobs a stone back: sometimes it hits
 const shieldDays = () => Number(process.env.NEW_PLAYER_SHIELD_DAYS ?? 14);
 const STEP = 1 / 60;
 const MAX_STEPS = 60 * 7;
@@ -176,15 +177,21 @@ export function simulate(level, shots, seed, recordAll = false) {
   const wind = (rng(seed)() - 0.5) * 6;
   const records = [];
   let catapultHp = CATAPULT.hp;
+  const luck = rng(seed + 7);
   shots.forEach((shot, i) => {
     state.firedFrom = false;
     state.burning = new Set();
     const record = recordAll || i === shots.length - 1 ? { shot, events: [] } : null;
     simulateShot(level, state, shot, wind, record);
-    // The defender's towers fire back after every shot.
+    // The defenders fight back after every shot: arrows from each standing tower, and a stone from their war engine,
+    // which only throws while their banner stands, and hits less often the more of the settlement lies in ruins.
     const towers = level.cells.filter((c) => c.kind === 'tower' && !state.destroyed.has(c.id)).length;
-    catapultHp -= towers * TOWER_DAMAGE;
-    if (record) { record.towersFiring = towers; record.catapultHp = Math.max(0, catapultHp); records.push(record); }
+    const bannerUp = level.cells.some((c) => c.kind === 'banner' && !state.destroyed.has(c.id));
+    const standing = level.cells.filter((c) => !state.destroyed.has(c.id)).length / level.cells.length;
+    const roll = luck();
+    const engine = bannerUp ? (roll < ENGINE.hit * (0.5 + 0.5 * standing) ? 'hit' : 'miss') : null;
+    catapultHp -= towers * TOWER_DAMAGE + (engine === 'hit' ? ENGINE.damage : 0);
+    if (record) { record.towersFiring = towers; record.engine = engine; record.catapultHp = Math.max(0, catapultHp); records.push(record); }
   });
   const poses = Object.fromEntries([...state.poses].map(([id, p]) => [id, [Math.round(p.x * 100) / 100, Math.round(p.y * 100) / 100, Math.round(p.a * 100) / 100]]));
   return { destroyed: [...state.destroyed], catapultHp: Math.max(0, catapultHp), wind, records, poses };
