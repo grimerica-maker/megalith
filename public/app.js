@@ -452,6 +452,8 @@ function openToday() {
     `<li class="${it.done ? 'done' : ''}"><span class="tick">${it.done ? '✓' : '○'}</span><span class="t">${escapeHtml(it.text)}</span>` +
     (it.done || !it.can ? '' : `<button data-i="${i}">Go</button>`) + '</li>').join('');
   $('today-list').querySelectorAll('button').forEach((b) => { b.onclick = () => doNext(list[Number(b.dataset.i)].go); });
+  $('remind-on').checked = !!me.reminders;
+  $('remind-note').textContent = me.reminders ? 'One email a day at most, only if you haven\'t played yet that morning. Every email has an unsubscribe link.' : '';
   $('today').classList.remove('hidden');
 }
 $('next-text').onclick = openToday;
@@ -482,6 +484,10 @@ $('flood-go').onclick = async () => {
   renderHud(); renderPanel(); showReport();
 };
 $('today-close').onclick = () => $('today').classList.add('hidden');
+$('remind-on').onchange = async () => {
+  try { me = await api('/api/reminders', { on: $('remind-on').checked }); } catch (e) { $('remind-on').checked = !$('remind-on').checked; }
+  $('remind-note').textContent = me.reminders ? 'One email a day at most, only if you haven\'t played yet that morning. Every email has an unsubscribe link.' : 'No emails.';
+};
 
 const HOUSE_SHORT = { atlas: 'Atlas', gadeirus: 'Gadeirus', mneseus: 'Mneseus', azaes: 'Azaes' };
 function renderDragon() {

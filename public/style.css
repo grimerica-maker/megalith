@@ -229,3 +229,6 @@ button.icon { position: relative; }
 .chat-form button { width: auto; margin: 0; padding: 0 16px; }
 
 #btn-sound.off { opacity: .45; text-decoration: line-through; }
+
+.remind { display: flex; gap: 10px; align-items: flex-start; font-size: 14px; margin: 12px 0 2px; }
+.remind input { width: 20px; height: 20px; margin: 1px 0 0; flex: none; }
