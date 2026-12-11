@@ -185,3 +185,17 @@ button.icon { position: relative; }
 .supply .ctl .start { width: auto; padding: 8px 10px; font-size: 14px; }
 .supply .ctl .n { min-width: 22px; text-align: center; font-size: 18px; font-weight: bold; }
 .supply .rate { grid-column: 1 / -1; font-size: 13px; color: var(--gold); }
+
+/* Next step bar and Today list */
+.nextbar { pointer-events: auto; flex-basis: 100%; display: flex; gap: 6px; margin-top: 4px; }
+.nextbar .next-text { flex: 1; margin: 0; text-align: left; font-size: 13px; padding: 7px 10px; background: rgba(42,33,27,.9); border-color: var(--gold); }
+.nextbar .next-text b { color: var(--gold); }
+.nextbar #next-go { width: auto; margin: 0; padding: 7px 16px; font-size: 14px; background: #7a6326; border-color: var(--gold); }
+#res small.inc { color: #9fc06a; font-size: 11px; margin-left: 2px; }
+.today { list-style: none; padding: 0; margin: 8px 0; }
+.today li { display: flex; align-items: center; gap: 10px; padding: 9px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
+.today li .tick { width: 20px; text-align: center; color: var(--muted); }
+.today li.done { color: var(--muted); }
+.today li.done .tick { color: var(--gold); }
+.today li span.t { flex: 1; }
+.today li button { width: auto; margin: 0; padding: 6px 12px; font-size: 13px; }

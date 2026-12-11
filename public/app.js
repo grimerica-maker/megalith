@@ -339,7 +339,7 @@ const RES_LABEL = { food: 'Food', stone: 'Stone', timber: 'Timber', ore: 'Oricha
 
 function renderHud() {
   $('res').innerHTML = Object.entries(me.resources)
-    .map(([k, v]) => `<span>${RES_LABEL[k]} <b>${v}</b></span>`).join('') +
+    .map(([k, v]) => `<span>${RES_LABEL[k]} <b>${v}</b>${me.income && me.income[k] ? `<small class="inc">+${me.income[k]}/hr</small>` : ''}</span>`).join('') +
     `<span>Villagers <b>${me.villagers}</b>${me.idle ? ` <small>(${me.idle} free)</small>` : ''}</span><span>Walls <b>${me.fortify}</b></span>`;
   $('moves').innerHTML = Array.from({ length: me.movesPerDay }, (_, i) =>
     `<i class="${i < me.movesLeft ? 'on' : ''}"></i>`).join('');
@@ -349,7 +349,97 @@ function renderHud() {
   $('btn-gather').innerHTML = (me.idle > 0 ? `Gather supplies <small>${me.idle} ${me.idle === 1 ? 'villager' : 'villagers'} idle</small>` : 'Gather supplies') + '<i class="dot" id="gather-dot"></i>';
   $('gather-dot').classList.toggle('hidden', !(me.idle > 0));
   renderDragon();
+  renderNext();
 }
+
+// ---------- what to do next, and today's list ----------
+function jumpTo(x, y) {
+  selected = { x, y };
+  const [cx, cy] = iso(x, y);
+  cam.x = cx; cam.y = cy + ($('panel').offsetHeight * 0.45) / cam.zoom;
+  $('panel').classList.remove('hidden');
+  draw(); renderPanel();
+}
+
+function todayList() {
+  if (!me || !me.house) return [];
+  const items = [];
+  const add = (text, done, go, can = true) => items.push({ text, done, go, can });
+  const r = me.resources, moves = me.movesLeft;
+  add(me.idle > 0 ? `Put your ${me.idle} idle ${me.idle === 1 ? 'villager' : 'villagers'} to work` : 'Every villager is working', me.idle === 0, 'gather');
+  if (!me.crews.some((c) => c.res === 'stone')) add('Start a stone crew: nearly everything needs stone', false, 'gather');
+  if (me.myth) add(me.myth.done ? 'Today\'s myth read' : 'Read today\'s myth (✶ at the top)', me.myth.done, 'myth');
+  const d = me.dragon && me.dragon.next;
+  if (d) {
+    const walls = me.fortify + (me.wallsBonus || 0);
+    const ready = walls >= d.wallsNeeded;
+    const when = d.inDays === 1 ? 'tomorrow' : `in ${d.inDays} days`;
+    if (ready) add(`Walls ready for the ${d.label.toLowerCase()} (${walls} of ${d.wallsNeeded})`, true, 'fortify');
+    else if (r.stone >= 3) add(`Fortify: ${d.label.toLowerCase()} ${when} needs ${d.wallsNeeded} walls, you have ${walls}`, false, 'fortify', moves > 0);
+    else add(`Gather stone for walls: ${d.label.toLowerCase()} ${when} needs ${d.wallsNeeded}`, false, 'gather');
+  }
+  const claimable = (me.goals || []).filter((g) => g.done && !g.claimed);
+  if (claimable.length) add(`Claim ${claimable.length === 1 ? 'a finished goal' : `${claimable.length} finished goals`}`, false, 'goals');
+  const built = (me.blocks || []).filter((b) => b.kind !== 'banner').length;
+  if (built < 4) add(built ? 'Build more in your settlement' : 'Build your first walls and homes', false, 'settlement', r.timber >= 2 || r.stone >= 3);
+  if (me.housing > me.villagers && r.food >= me.nextRecruitCost) add(`Recruit a villager (${me.nextRecruitCost} food)`, false, 'recruit');
+  if (me.work && me.haulCost && r.stone >= me.haulCost.stone && r.timber >= me.haulCost.timber) add('Haul a great stone to your megalith', false, 'haul', moves > 0);
+  const ex = (me.expeditions || []).find((e) => e.status === 'active') || (me.expeditions || []).find((e) => e.status === 'new');
+  if (ex) add(`${ex.status === 'active' ? 'Finish' : 'Explore'} ${ex.title}`, false, `exp:${ex.id}`, ex.status === 'active' || moves > 0);
+  const npcs = (world.plots || []).filter((p) => p.npc && !(me.raidedToday || []).includes(p.id));
+  if (npcs.length && moves > 0) add('Storm a Priesthood stronghold', false, 'raid');
+  return items;
+}
+
+function doNext(go) {
+  $('today').classList.add('hidden');
+  if (go === 'gather') return $('btn-gather').click();
+  if (go === 'myth') return openMyth();
+  if (go === 'fortify') return $('btn-fortify').click();
+  if (go === 'goals') return openGoals();
+  if (go === 'settlement') return $('btn-plot').click();
+  if (go === 'recruit') return $('btn-recruit').click();
+  if (go === 'haul' && me.work) return jumpTo(me.work.x, me.work.y);
+  if (go.startsWith('exp:')) {
+    const site = (world.expeditions || []).find((e) => e.id === go.slice(4) && e.house === me.house);
+    if (site) return jumpTo(site.x, site.y);
+  }
+  if (go === 'raid') {
+    const home = world.plots.find((p) => p.id === me.id);
+    const npcs = world.plots.filter((p) => p.npc && !(me.raidedToday || []).includes(p.id))
+      .sort((a, b) => Math.hypot(a.x - home.x, a.y - home.y) - Math.hypot(b.x - home.x, b.y - home.y));
+    if (npcs[0]) return jumpTo(npcs[0].x, npcs[0].y);
+  }
+}
+
+function renderNext() {
+  const bar = $('nextbar');
+  const keeperOn = me.tutorial && !$('keeper').classList.contains('hidden');
+  if (!me.house || keeperOn) { bar.classList.add('hidden'); return; }
+  const list = todayList();
+  const next = list.find((i) => !i.done && i.can);
+  bar.classList.remove('hidden');
+  if (next) {
+    $('next-text').innerHTML = `<b>Next:</b> ${escapeHtml(next.text)}`;
+    $('next-go').classList.remove('hidden');
+    $('next-go').onclick = () => doNext(next.go);
+  } else {
+    $('next-text').innerHTML = me.movesLeft ? '<b>All caught up.</b> Tap for today\'s list.' : '<b>Done for today.</b> Crews keep working. New moves at 6 AM.';
+    $('next-go').classList.add('hidden');
+  }
+}
+
+function openToday() {
+  const list = todayList();
+  $('today-sub').textContent = `${me.movesLeft} of ${me.movesPerDay} moves left today. Crews keep working while you're away.`;
+  $('today-list').innerHTML = list.map((it, i) =>
+    `<li class="${it.done ? 'done' : ''}"><span class="tick">${it.done ? '✓' : '○'}</span><span class="t">${escapeHtml(it.text)}</span>` +
+    (it.done || !it.can ? '' : `<button data-i="${i}">Go</button>`) + '</li>').join('');
+  $('today-list').querySelectorAll('button').forEach((b) => { b.onclick = () => doNext(list[Number(b.dataset.i)].go); });
+  $('today').classList.remove('hidden');
+}
+$('next-text').onclick = openToday;
+$('today-close').onclick = () => $('today').classList.add('hidden');
 
 const HOUSE_SHORT = { atlas: 'Atlas', gadeirus: 'Gadeirus', mneseus: 'Mneseus', azaes: 'Azaes' };
 function renderDragon() {
@@ -522,13 +612,7 @@ function crewSummary() {
 }
 function wireCrewLinks() {
   document.querySelectorAll('.crew-link').forEach((b) => {
-    b.onclick = () => {
-      selected = { x: Number(b.dataset.x), y: Number(b.dataset.y) };
-      const [cx, cy] = iso(selected.x, selected.y);
-      // Put the place in the upper part of the screen, clear of the panel.
-      cam.x = cx; cam.y = cy + ($('panel').offsetHeight * 0.45) / cam.zoom;
-      draw(); renderPanel();
-    };
+    b.onclick = () => jumpTo(Number(b.dataset.x), Number(b.dataset.y));
   });
 }
 
@@ -709,10 +793,11 @@ const KEEPER = {
     button: 'I see it',
   },
   gather: {
-    text: 'First, stone. Everything we raise begins with stone. I have marked the nearest quarry in orange. Tap it and press Start crew. Or tap Gather supplies at the bottom and start a stone crew there: it finds the quarry for you.',
+    text: 'Your three villagers are already at work: two in the quarry for stone, one in the fields for food. Each brings in one an hour, even while you sleep. Tap Gather supplies at the bottom whenever you want to change who does what.',
+    button: 'Good',
   },
   moves: {
-    text: 'That was one of your three moves. Every dawn, 6 AM Mountain time, you get three again. Moves change the island: starting a crew, fortifying, hauling the great stones. Crews keep working while you sleep, and you can run several at once: stone here, food there.',
+    text: 'You get three moves a day, new every dawn at 6 AM Mountain time. Moves change the island: starting a new crew, fortifying, hauling the great stones, setting out to explore. Not sure what to do? The bar at the top always shows your next step.',
     button: 'Understood',
   },
   build: {
@@ -732,10 +817,15 @@ const KEEPER = {
 };
 
 function renderKeeper() {
+  setTimeout(() => me && renderNext(), 0);
   const t = me && me.tutorial;
   $('keeper').classList.toggle('hidden', !t);
   if (!t) return;
-  const k = KEEPER[t.step];
+  let k = KEEPER[t.step];
+  // Players from before starter crews may have no stone crew yet: send them to the Gather sheet.
+  if (t.step === 'gather' && !me.crews.some((c) => c.res === 'stone')) {
+    k = { text: 'First, stone. Everything we raise begins with it. Tap Gather supplies at the bottom, then Start on Stone. Put two or three villagers on it.' };
+  }
   $('keeper-text').textContent = k.text;
   $('keeper-step').textContent = `· ${t.index + 1} of ${t.total}`;
   say($('keeper-msg'), '');
@@ -909,7 +999,9 @@ function renderSupplies() {
     b.onclick = async () => {
       try {
         me = await api('/api/gather/resource', { res: b.dataset.r, villagers: Number(b.dataset.n) });
+        if (me.tutorial && me.tutorial.step === 'gather' && me.crews.some((c) => c.res === 'stone')) me = await api('/api/tutorial', {});
         say($('supplies-msg'), '');
+        renderKeeper();
         renderSupplies(); renderHud(); refreshWorld();
       } catch (e) { say($('supplies-msg'), e.message, true); }
     };
