@@ -562,7 +562,8 @@ test('the Gather sheet: pick a resource and a number, no map hunting', () => {
   game.gatherResource(db, pid, 'food', 2, now); // a second resource: 1 move
   v = game.playerView(db, pid, now);
   assert.equal(v.movesLeft, 1);
-  assert.deepEqual(v.income, { stone: 1, food: 2 });
+  assert.deepEqual(v.income, { stone: 1, food: 3 }); // a new food crew goes to riverside fields: 2 villagers × 1.5
+  assert.ok(v.crews.find((c) => c.res === 'food').river);
   game.gatherResource(db, pid, 'food', 0, now);
   assert.equal(game.playerView(db, pid, now).crews.filter((c) => c.villagers > 0).length, 1);
   // The emptied site stays: sending people back is free, even with no moves left.
@@ -570,7 +571,7 @@ test('the Gather sheet: pick a resource and a number, no map hunting', () => {
   assert.equal(game.playerView(db, pid, now).movesLeft, 0);
   game.gatherResource(db, pid, 'timber', 0, now);
   game.gatherResource(db, pid, 'food', 2, now);
-  assert.deepEqual(game.playerView(db, pid, now).income, { stone: 1, food: 2 });
+  assert.deepEqual(game.playerView(db, pid, now).income, { stone: 1, food: 3 });
 });
 
 test('new players start with stone and food crews, free', () => {
@@ -581,7 +582,7 @@ test('new players start with stone and food crews, free', () => {
   game.starterCrews(db, pid, now);
   const v = game.playerView(db, pid, now);
   assert.equal(v.idle, 0);
-  assert.deepEqual(v.income, { stone: 2, food: 1 });
+  assert.deepEqual(v.income, { stone: 2, food: 1.5 }); // the starter field is beside a river
   assert.equal(v.movesLeft, 3);
   game.starterCrews(db, pid, now); // never twice
   assert.equal(game.playerView(db, pid, now).crews.length, 2);
