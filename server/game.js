@@ -35,9 +35,9 @@ export function gameDay(now = Date.now()) {
   }).format(shifted);
 }
 
-// Food cost of the next villager: each one costs more than the last (soft cap).
+// Food cost of the next villager: each one costs more than the last (a gentle climb: 10, 13, 17, 22 ...).
 export function recruitCost(villagers) {
-  return Math.round(10 * Math.pow(1.5, Math.max(0, villagers - START_VILLAGERS)));
+  return Math.round(10 * Math.pow(1.3, Math.max(0, villagers - START_VILLAGERS)));
 }
 
 // Moves: 3 new every dawn. Unused ones are saved, up to 6, so missing a day costs nothing.
@@ -533,6 +533,8 @@ export function recruit(db, playerId, now = Date.now()) {
   if (!p.house) fail('Join a House first.');
   if (p.villagers >= town.housing(cellsOf(db, playerId))) fail('No room. Build a home on your plot to house more villagers.');
   const cost = recruitCost(p.villagers);
+  const cap = storeCapOf(db, playerId);
+  if (p.food < cost && cost > cap) fail(`The next villager needs ${cost} food, but your stores only hold ${cap}. Build a granary in your Settlement: each holds 100 more.`);
   if (p.food < cost) fail(`The next villager needs ${cost} food. You have ${Math.floor(p.food)}.`);
   db.prepare('UPDATE players SET food = food - ?, villagers = villagers + 1 WHERE id = ?').run(cost, playerId);
   log(db, playerId, `A new villager joined you for ${cost} food.`, now);
