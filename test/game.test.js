@@ -875,3 +875,33 @@ test('presence keeps who is looking where, drops the stale, and describes deeds 
   assert.equal(actEvent('POST /api/haul', p, {}, { x: 9, y: 9 }).x, 9);
   assert.equal(actEvent('POST /api/myth', p, {}), null);
 });
+
+test('the House roster lists people by stones hauled, with rough last-seen times only', () => {
+  const db = openDb(':memory:');
+  const now = Date.parse('2026-12-11T18:00:00Z');
+  const a = newPlayer(db, 'ra@example.com', now), b = newPlayer(db, 'rb@example.com', now);
+  game.joinHouse(db, a, 'Ama', 'azaes', now); game.joinHouse(db, b, 'Bel', 'azaes', now);
+  db.prepare('UPDATE players SET hauled = 3, last_seen = ? WHERE id = ?').run(now - 30 * 3600000, b);
+  db.prepare('UPDATE players SET last_seen = ? WHERE id = ?').run(now - 600000, a);
+  const r = game.houseRoster(db, 'azaes', now);
+  assert.deepEqual(r.map((m) => [m.name, m.hauled, m.seen]), [['Bel', 3, 'yesterday'], ['Ama', 0, 'within the hour']]);
+  assert.ok(!('last_seen' in r[0]));
+});
+
+import { backupNow } from '../server/backup.js';
+import { mkdtempSync as mkdtemp2, readdirSync as readdir2, rmSync as rm2 } from 'node:fs';
+import { tmpdir as tmp2 } from 'node:os';
+import { join as join2 } from 'node:path';
+test('daily backups: one copy a day that opens as a real database, only the last week kept', () => {
+  const dir = mkdtemp2(join2(tmp2(), 'mbk-'));
+  const file = join2(dir, 'm.db');
+  const db = openDb(file);
+  newPlayer(db, 'bk@example.com');
+  for (let d = 1; d <= 9; d++) backupNow(db, file, new Date(Date.UTC(2026, 11, d, 12)));
+  const kept = readdir2(join2(dir, 'backups')).sort();
+  assert.equal(kept.length, 7);
+  assert.equal(kept[0], 'megalith-2026-12-03.db');
+  const copy = openDb(join2(dir, 'backups', kept[6]));
+  assert.equal(copy.prepare('SELECT COUNT(*) AS n FROM players').get().n, 1);
+  copy.close(); db.close(); rm2(dir, { recursive: true, force: true });
+});
