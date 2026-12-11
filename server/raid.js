@@ -274,7 +274,7 @@ export function view(db, raidId, playerId, replay = false) {
     id: raid.id, status: raid.status, wind: Math.round(sim.wind * 10) / 10,
     attacker: attacker.name, defender: defender.name, defenderHouse: defender.house,
     level: publicLevel(raid.level), catapult: CATAPULT, ammo: AMMO,
-    shotsFired: raid.shots.length, nextAmmo: SHOTS[raid.shots.length] || null, shotsTotal: SHOTS.length,
+    shotsFired: raid.shots.length, nextAmmo: SHOTS[raid.shots.length] || null, shotsTotal: SHOTS.length, order: SHOTS,
     destroyed: sim.destroyed, poses: sim.poses, catapultHp: sim.catapultHp, catapultMaxHp: CATAPULT.hp,
     records: replay ? sim.records : [], result: raid.result,
   };
