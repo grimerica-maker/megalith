@@ -560,3 +560,29 @@ A bot plays a whole 84-day season three ways (every day, every other day, once a
 - Season bot (interim, before the economy work): fire rain took 13 wooden buildings from a bot that builds in a
   timber cluster; a great quake toppled its 8-high wall. The Flood (5 after the ring) left everything standing.
 - Tests: 61 pass, plus 5 new physics tests. Monkey test, phone raid and walkthrough clean.
+
+## Boards: games that players join and play out (Dec 11)
+Darren's call: instead of one never-ending island, people join a game and play it to the Flood.
+- server/boards.js: a board is the same island and rules with up to 8 players (2 per House), its own Priesthood,
+  its own calendar and its own clock. Live boards: a day every 75 seconds, 28 days, a disaster every 4th dawn, then
+  the Great Flood (about 35 minutes). Slow boards: the same, a day per real day. The island everyone already shares
+  carries on as before for the players on it.
+- The clock is a time-warp: a board's time runs at 86400/day_secs times real time from its start, so every rule
+  (moves at dawn, crews by the hour, myths, raids once a day) works unchanged on a board.
+- season.js now makes calendars (season length, disaster spacing, seed). A short season climbs the same ladder of
+  disaster strengths in fewer steps; each board's seed gives it its own run of disasters and its own daily myths.
+- Lobby: quick play (joins the fullest open game of that kind with room in your House, or starts one), open games,
+  a waiting room (live games start after 90 seconds or when full; the creator can start at once), your past games
+  and a leaderboard.
+- Computer-run players (server/bots.js) fill empty seats at the start and take one turn a day: the myth (right 60%
+  of the time), crews, the sea wall for the next wave, hauling, a shelter, vault, homes with stone roofs.
+- The end: at the Flood every settlement is struck and scored; players are ranked; ratings move (pairwise Elo,
+  computer-run players fixed at 1000); results go to everyone's history and the leaderboard.
+- Everything is scoped to a board: the map, plots, the megalith, chat, presence, live updates, raids (you can't raid
+  into another game) and the Priesthood.
+- In the game: a countdown to the next dawn in the top bar; the page catches up at dawn; a disaster or raid opens
+  the report, otherwise a short toast. Goals has a game box (leave, results, play again). On the island, Goals has
+  a way to the games.
+- Load: a whole 8-seat live board took about 6 seconds of processor time over its 35 minutes. Thirty at once would
+  use under a tenth of one core.
+- Tests: 64 pass, including 3 for boards (full game to the Flood with ratings; boards kept apart; leaving).
