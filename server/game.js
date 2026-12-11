@@ -305,6 +305,26 @@ function busyVillagers(db, playerId) {
   return db.prepare('SELECT COALESCE(SUM(villagers), 0) AS n FROM crews WHERE player_id = ?').get(playerId).n;
 }
 
+// Coming back day after day: the Keeper's favour. Each new game day you visit extends your streak; miss one and it
+// starts again. Streak milestones bring a gift from the House stores.
+export const STREAK_GIFTS = { 3: { food: 20, timber: 10 }, 7: { stone: 40, timber: 20, ore: 2 }, 14: { stone: 60, food: 40, ore: 4 }, 28: { stone: 100, timber: 60, ore: 8 } };
+export function touchStreak(db, playerId, now = Date.now()) {
+  const p = getPlayer(db, playerId);
+  if (!p || !p.house) return null;
+  const today = gameDay(now);
+  if (p.streak_day === today) return null;
+  const yesterday = gameDay(now - 86400000);
+  const streak = p.streak_day === yesterday ? p.streak + 1 : 1;
+  db.prepare('UPDATE players SET streak = ?, streak_day = ? WHERE id = ?').run(streak, today, playerId);
+  const gift = STREAK_GIFTS[streak];
+  if (gift) {
+    for (const [res, n] of Object.entries(gift)) db.prepare(`UPDATE players SET ${res} = ${res} + ? WHERE id = ?`).run(n, playerId);
+    const text = Object.entries(gift).map(([k, n]) => `${n} ${k === 'ore' ? 'orichalcum' : k}`).join(', ');
+    log(db, playerId, `${streak} days in a row. The Keepers send a gift for your steadiness: ${text}.`, now);
+  }
+  return { streak, gift };
+}
+
 // Move: strengthen your shelter and sea wall against the coming disasters.
 export function fortify(db, playerId, now = Date.now()) {
   const p = settle(db, playerId, now);
@@ -407,6 +427,8 @@ export function playerView(db, playerId, now = Date.now()) {
     wallsBonus: works.extraWalls(works.houseStage(db, p.house)),
     hauled: p.hauled, haulCost: works.HAUL_COST, storeCap: storeCapOf(db, playerId),
     partyCost: works.PARTY_COST, partyReady: p.party_day !== gameDay(now),
+    streak: p.streak_day === gameDay(now) || p.streak_day === gameDay(now - 86400000) ? p.streak : 0,
+    nextGift: Object.keys(STREAK_GIFTS).map(Number).find((d) => d > (p.streak || 0)) || null,
     crews, idle: p.villagers - crews.reduce((a, c) => a + c.villagers, 0), income, blocks, report,
   };
 }

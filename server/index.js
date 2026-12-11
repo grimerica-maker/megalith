@@ -84,6 +84,7 @@ function broadcastChat(msg) {
 // The player's view plus the prologue and first-week goals.
 function fullView(pid) {
   db.prepare('UPDATE players SET last_seen = ? WHERE id = ?').run(Date.now(), pid);
+  game.touchStreak(db, pid);
   const view = game.playerView(db, pid);
   const p = db.prepare('SELECT * FROM players WHERE id = ?').get(pid);
   const step = p.tutorial_step;
@@ -196,6 +197,7 @@ async function handleApi(req, res, url) {
   if (key === 'POST /api/chat/report') return send(res, 200, chat.report(db, pid, (await body(req)).id));
   // Expeditions answer with the room, not the player.
   if (key === 'POST /api/expedition/open') return send(res, 200, expeditions.open(db, pid, (await body(req)).id));
+  if (key === 'POST /api/expedition/hint') return send(res, 200, expeditions.hint(db, pid, (await body(req)).id));
   if (key === 'POST /api/expedition/act') {
     const b = await body(req);
     return send(res, 200, expeditions.act(db, pid, b.id, b.prop, b.item || null));

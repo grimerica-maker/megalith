@@ -582,6 +582,50 @@ export function act(db, playerId, id, propId, itemId, now = Date.now()) {
   return view(exp, s, msg);
 }
 
+// The Keeper's hints, one per step: the first step not yet done gives its hint. Gentle nudges, not answers.
+const HINTS = {
+  'drowned-temple': [
+    [(s) => !s.flags.torchTaken && !has(s, 'lit'), 'The gate room is dark. Look along the walls for something that could give light.'],
+    [(s) => !has(s, 'lit') && !s.flags.keyTaken, 'A torch with no flame gives no light. Something in this room is still warm: use the torch on it.'],
+    [(s) => !s.flags.keyTaken, 'Now that you have light, look into the alcove.'],
+    [(s) => !s.flags.jarTaken, 'The headless priest holds something in his hand. You will want it later.'],
+    [(s) => !s.flags.doorOpen, 'The door has a lock shaped like a star. Pick the star key in your bag, then tap the door.'],
+    [(s) => !s.flags.drained, 'The hall is flooded. The great wheel works the sluices, but it is rusted solid. Something from the priest\'s hand would loosen it.'],
+    [(s) => !s.flags.discTaken, 'With the water gone, look at the bottom of the hall.'],
+    [(s) => !s.flags.discIn, 'Take the stairs down. The chamber has a round socket waiting for a round thing.'],
+    [(s) => !s.flags.opened, 'The lever only works when the dial rests on the right sign. The carving shows which. Turn the dial to match, then pull the lever.'],
+    [() => true, 'Something has opened in the chamber. Go and take it.'],
+  ],
+  'scribes-cave': [
+    [(s) => !s.flags.ropeTaken && !s.flags.ladderDown, 'Someone left something useful on the ledge.'],
+    [(s) => !s.flags.hookTaken && !s.flags.ladderDown, 'Broken things can hide useful ones. Look closely at the shards.'],
+    [(s) => !s.flags.ladderDown && !has(s, 'grapnel'), 'Put the hook and the rope together: in your bag, tap one, then the other.'],
+    [(s) => !s.flags.ladderDown, 'The ladder is tied up out of reach. Pick your rope and hook, then tap the ladder.'],
+    [(s) => !s.flags.mirrorTaken, 'In the cave mouth, the dust hides something that shines.'],
+    [(s) => !s.flags.doorOpen && !s.flags.mirrorSet, 'There is a stand in the sunbeam with a slot in the top. A mirror would throw the light somewhere.'],
+    [(s) => !s.flags.doorOpen, 'The light on the ceiling shows the stars. Press the stars on the slab in the order the ceiling shows them.'],
+    [(s) => !s.flags.sealSoft && !has(s, 'mirror'), 'The last jar is sealed with pitch, hard as stone. Heat softens pitch. Take your mirror back off its stand.'],
+    [(s) => !s.flags.sealSoft, 'Sunlight comes through a crack in the library. Use the mirror on the sealed jar to bring the light to it.'],
+    [() => true, 'The pitch is soft. Open the jar.'],
+  ],
+  'watchers-hill': [
+    [(s) => !s.flags.stickTaken && !s.flags.dug, 'The cairn on the hill has something wedged between its stones.'],
+    [(s) => !s.flags.dug && !s.flags.night, 'Some things only show at night. Tap the fire to let the dark come, then look at the ring again.'],
+    [(s) => !s.flags.dug, 'At night the red star stands over one stone of the ring. Dig at the foot of that stone with your stick.'],
+    [(s) => !s.flags.jarsTaken, 'Down the steps, the well room has two jars. Take them.'],
+    [(s) => !s.flags.wellOpen, 'The basin wants exactly 4. You have a 3 and a 5. Fill one, pour it into the other, empty, pour again. Count as you go.'],
+    [() => true, 'The door beyond the basin is open. Go through and look at what lies there.'],
+  ],
+};
+
+export function hint(db, playerId, id) {
+  const s = load(db, playerId, id) || fail('Set out on the expedition first.');
+  if (s.done) return { hint: 'You have finished this expedition.' };
+  const steps = HINTS[id] || [];
+  const i = steps.findIndex(([need]) => need(s));
+  return { hint: i >= 0 ? steps[i][1] : 'Look closely at everything in the room, and try your things on what you find.', step: i };
+}
+
 export function current(db, playerId, id) {
   const exp = EXPEDITIONS[id] || fail('No such expedition.');
   const s = load(db, playerId, id) || fail('Set out on the expedition first.');
