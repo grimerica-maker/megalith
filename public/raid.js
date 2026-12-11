@@ -26,7 +26,9 @@ let proj = null;          // [x, y, angle] of the shot in flight
 let puffs = [];           // little clouds where buildings fell
 let parts = [];           // debris, embers and trail smoke: {x, y, vx, vy, life, size, color, grav}
 let shake = 0;            // screen shake, in pixels, dying away
-let lastShot = null;      // the previous throw, shown faintly so you can correct your aim
+let lastShot = null;      // the previous throw
+let lastLand = null;      // where it came down [x, y]
+let engineStone = null;   // the defenders' answering stone in flight
 let fxTimer = null;
 let arrows = [];          // tower shots flying back at the catapult
 let aim = null;           // { sx, sy, x, y } while dragging
@@ -39,16 +41,23 @@ const canvas = () => $('raid-canvas');
 export function setup(apiFn, done) {
   api = apiFn; onDone = done;
   const c = canvas();
-  c.addEventListener('pointerdown', (e) => {
-    if (busy && !replayMode && raid && raid.status === 'live') { $('raid-msg').textContent = 'Reloading… wait for the dust to settle.'; return; }
-    if (busy || replayMode || !raid || raid.status !== 'live') return;
-    c.setPointerCapture(e.pointerId);
-    aim = { sx: e.clientX, sy: e.clientY, x: e.clientX, y: e.clientY };
-    draw();
+  // Aiming: angle up and down, power up and down, then Fire. Hold a button to keep turning.
+  // On a keyboard: Up and Down for the angle, Left and Right for power, Space or Enter to fire.
+  const hold = (id, fn) => {
+    let timer = null, delay = null;
+    const stop = () => { clearTimeout(delay); clearInterval(timer); timer = delay = null; };
+    $(id).addEventListener('pointerdown', (e) => { e.preventDefault(); if (!canAim()) return nudgeBusy(); fn(); delay = setTimeout(() => { timer = setInterval(fn, 70); }, 350); });
+    for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) $(id).addEventListener(ev, stop);
+  };
+  hold('ang-up', () => turn(1, 0)); hold('ang-down', () => turn(-1, 0));
+  hold('pow-up', () => turn(0, 1)); hold('pow-down', () => turn(0, -1));
+  $('raid-fire').onclick = () => { if (!canAim()) return nudgeBusy(); fire(); };
+  window.addEventListener('keydown', (e) => {
+    if (!raid || $('raid').classList.contains('hidden')) return;
+    const k = { ArrowUp: [1, 0], ArrowDown: [-1, 0], ArrowRight: [0, 1], ArrowLeft: [0, -1] }[e.key];
+    if (k) { e.preventDefault(); if (canAim()) turn(...k); else nudgeBusy(); }
+    if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); if (canAim()) fire(); else nudgeBusy(); }
   });
-  c.addEventListener('pointermove', (e) => { if (aim) { aim.x = e.clientX; aim.y = e.clientY; draw(); } });
-  c.addEventListener('pointerup', () => { if (aim) fire(); });
-  c.addEventListener('pointercancel', () => { aim = null; draw(); });
   $('raid-retreat').onclick = retreat;
   $('raid-close').onclick = close;
   window.addEventListener('resize', () => { if (raid) draw(); });
@@ -82,14 +91,22 @@ function stepCamera() {
   return true;
 }
 
+// The throw you have set up: kept between shots, so you can adjust from your last one.
+const setting = { deg: 45, power: 70 };
+function canAim() { return raid && raid.status === 'live' && !busy && !replayMode; }
+function nudgeBusy() { if (raid && raid.status === 'live' && busy) $('raid-msg').textContent = 'Reloading… wait for the dust to settle.'; }
+function turn(dAngle, dPower) {
+  setting.deg = Math.max(5, Math.min(85, setting.deg + dAngle));
+  setting.power = Math.max(10, Math.min(100, setting.power + dPower * 2));
+  showSetting(); draw();
+}
+function showSetting() {
+  $('ang-val').textContent = `${setting.deg}°`;
+  $('pow-val').textContent = `${setting.power}%`;
+}
 function aimShot() {
-  if (!aim) return null;
-  const { scale } = metrics();
-  const dx = (aim.sx - aim.x) / scale, dy = (aim.y - aim.sy) / scale; // pull back to throw forward
-  const len = Math.hypot(dx, dy);
-  const angle = Math.min(1.5, Math.max(0.05, Math.atan2(dy, dx)));
-  const power = Math.min(1, Math.max(0.1, len / 6));
-  return { angle, power };
+  if (!canAim()) return null;
+  return { angle: setting.deg * Math.PI / 180, power: setting.power / 100 };
 }
 
 // ---------- drawing ----------
@@ -162,28 +179,26 @@ function draw() {
   g.fillStyle = raid.catapultHp > 4 ? '#7fae5a' : '#c2553d';
   g.fillRect(cx - hpw / 2, cy - scale * 3.9, hpw * raid.catapultHp / raid.catapultMaxHp, 6);
 
-  // Aiming line: where the shot will go (ignoring wind, which pushes it a little). Your last throw shows faintly.
-  const arc = (shot, color, r, upTo) => {
-    const speed = 9 + shot.power * 13;
-    const vx = Math.cos(shot.angle) * speed, vy = Math.sin(shot.angle) * speed;
-    g.fillStyle = color;
-    for (let t = 0.1; t < upTo; t += 0.1) {
-      const x = raid.catapult.x + vx * t, y = raid.catapult.y + vy * t - GRAV * t * t / 2;
-      if (y < 0) break;
-      g.beginPath(); g.arc(sx(x), sy(y), r, 0, Math.PI * 2); g.fill();
-    }
-  };
-  if (lastShot && !proj) arc(lastShot, 'rgba(255,230,180,.28)', 1.6, 4);
+  // Only the angle, no flight path: a pointer from the catapult, longer with more power. Where your last stone
+  // came down is marked with a small cross, so you can judge the next one yourself.
+  if (lastLand && !proj) {
+    const lx = sx(lastLand[0]), ly = sy(Math.max(0, lastLand[1]));
+    g.strokeStyle = 'rgba(255,230,180,.7)'; g.lineWidth = 2;
+    g.beginPath(); g.moveTo(lx - 5, ly - 5); g.lineTo(lx + 5, ly + 5); g.moveTo(lx + 5, ly - 5); g.lineTo(lx - 5, ly + 5); g.stroke();
+  }
   if (arm) {
-    arc(arm, 'rgba(255,230,180,.85)', 2.2, 1.6);
-    // power and angle, next to the catapult
+    const ox = sx(raid.catapult.x), oy = sy(raid.catapult.y + 0.6);
+    const len = scale * (1.2 + 2.2 * arm.power);
+    const ex = ox + Math.cos(arm.angle) * len, ey = oy - Math.sin(arm.angle) * len;
+    g.strokeStyle = 'rgba(255,230,180,.9)'; g.lineWidth = 3; g.lineCap = 'round';
+    g.beginPath(); g.moveTo(ox, oy); g.lineTo(ex, ey); g.stroke();
+    const head = Math.atan2(oy - ey, ex - ox);
+    g.fillStyle = 'rgba(255,230,180,.9)'; g.beginPath();
+    g.moveTo(ex, ey);
+    g.lineTo(ex - Math.cos(head - 0.45) * 9, ey + Math.sin(head - 0.45) * 9);
+    g.lineTo(ex - Math.cos(head + 0.45) * 9, ey + Math.sin(head + 0.45) * 9); g.fill();
     g.font = 'bold 13px Georgia, serif'; g.fillStyle = '#f3e6cf'; g.textAlign = 'left';
-    g.fillText(`${Math.round(arm.power * 100)}% · ${Math.round(arm.angle * 180 / Math.PI)}°`, sx(raid.catapult.x) - 20, sy(raid.catapult.y) + scale * 1.6);
-    if (lastShot) {
-      const dp = Math.round((arm.power - lastShot.power) * 100), da = Math.round((arm.angle - lastShot.angle) * 180 / Math.PI);
-      g.fillStyle = 'rgba(243,230,207,.6)'; g.font = '11px Georgia, serif';
-      g.fillText(`last: ${dp >= 0 ? '+' : ''}${dp}% · ${da >= 0 ? '+' : ''}${da}°`, sx(raid.catapult.x) - 20, sy(raid.catapult.y) + scale * 1.6 + 14);
-    }
+    g.fillText(`${setting.deg}° · ${setting.power}%`, ex + 6, ey - 4);
   }
 
   // Buildings
@@ -242,6 +257,11 @@ function draw() {
     g.fillStyle = `rgba(220,200,170,${pf.life})`;
     g.beginPath(); g.arc(sx(pf.x), sy(pf.y), scale * (1.2 - pf.life) * 0.8, 0, Math.PI * 2); g.fill();
   }
+  if (engineStone) {
+    const e = engineStone, x = e.x0 + (e.x1 - e.x0) * e.t, y = e.y0 + Math.sin(e.t * Math.PI) * 9 - e.y0 * e.t;
+    g.fillStyle = '#3e3022'; g.beginPath(); g.arc(sx(x), sy(y), Math.max(3, scale * 0.32), 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#8c857a'; g.beginPath(); g.arc(sx(x) - 1, sy(y) - 1, Math.max(2, scale * 0.24), 0, Math.PI * 2); g.fill();
+  }
   for (const a of arrows) {
     g.strokeStyle = '#f3e6cf'; g.lineWidth = 2;
     const x = a.x0 + (a.x1 - a.x0) * a.t, y = a.y0 + (a.y1 - a.y0) * a.t + Math.sin(a.t * Math.PI) * 3;
@@ -274,6 +294,7 @@ function renderHud() {
     ? `Shot ${raid.shotsFired + 1} of ${raid.shotsTotal}: ${raid.ammo[raid.nextAmmo].label} (${raid.ammo[raid.nextAmmo].note})`
     : raid.status === 'live' ? `${left} shots left` : raid.catapultHp <= 0 ? 'Your catapult was wrecked by their towers.' : 'All shots fired.';
   $('raid-retreat').classList.toggle('hidden', replayMode || raid.status !== 'live');
+  $('raid-controls').classList.toggle('hidden', replayMode || raid.status !== 'live');
   $('raid-close').classList.toggle('hidden', !replayMode && raid.status === 'live');
   if (raid.status === 'done' && raid.result && !replayMode) {
     const r = raid.result;
@@ -320,7 +341,7 @@ function playRecord(rec) {
       }
       const [step, changes, burn] = rec.frames[i++];
       for (const ch of changes) {
-        if (ch[0] === 'p') { proj = [ch[1], ch[2], ch[3]]; if (proj[0] > (raid.catapult.x + fortressX()) / 2) { const cv = canvas(); camera.target = focusZoom(cv.clientWidth, cv.clientHeight); } }
+        if (ch[0] === 'p') { proj = [ch[1], ch[2], ch[3]]; lastLand = [ch[1], ch[2]]; if (proj[0] > (raid.catapult.x + fortressX()) / 2) { const cv = canvas(); camera.target = focusZoom(cv.clientWidth, cv.clientHeight); } }
         else poses.set(ch[0], [ch[1], ch[2], ch[3]]);
       }
       burning = new Set(burn);
@@ -361,18 +382,35 @@ function playRecord(rec) {
 }
 
 function towersFire(rec) {
-  if (!rec.towersFiring) return Promise.resolve();
+  if (!rec.towersFiring && !rec.engine) return Promise.resolve();
   const towers = raid.level.cells.filter((c) => c.kind === 'tower' && !gone.has(c.id));
   arrows = towers.map((t) => {
     const p = poses.get(t.id) || [t.bx + 0.5, t.by + 0.5];
     return { x0: p[0], y0: p[1] + 0.6, x1: raid.catapult.x, y1: 1, t: 0 };
   });
+  // The war engine's stone: a high lob from behind the walls, landing on your catapult or in the dirt nearby.
+  const miss = rec.engine === 'miss' ? ((rec.shot.angle * 1000) % 2 > 1 ? 3.5 : -3) : 0;
+  engineStone = rec.engine ? { x0: fortressX(), y0: 2.5, x1: raid.catapult.x + miss, t: 0, hit: rec.engine === 'hit' } : null;
+  const before = raid.catapultHp;
   return new Promise((resolve) => {
     const step = () => {
       arrows.forEach((a) => { a.t += 0.06; });
+      if (engineStone) engineStone.t += 0.025;
       draw();
-      if (arrows.length && arrows[0].t < 1) return requestAnimationFrame(step);
-      arrows = [];
+      if ((arrows.length && arrows[0].t < 1) || (engineStone && engineStone.t < 1)) return requestAnimationFrame(step);
+      if (engineStone) {
+        const x = engineStone.x1;
+        for (let k = 0; k < 14; k++) parts.push({ x: x + (Math.random() - 0.5) * 0.8, y: 0.3, vx: (Math.random() - 0.5) * 6, vy: 2 + Math.random() * 5,
+          life: 1, size: 0.12 + Math.random() * 0.14, color: engineStone.hit ? '#8a5a30' : '#6a5641', grav: 1 });
+        if (engineStone.hit) { shake = Math.min(14, shake + 9); play('hit'); } else play('knock');
+        settleFx();
+      }
+      const lost = before - rec.catapultHp;
+      $('raid-msg').textContent = rec.engine === 'hit'
+        ? `Their war engine hit your catapult! ${towers.length ? `Arrows from ${towers.length} ${towers.length === 1 ? 'tower' : 'towers'} too. ` : ''}−${lost}`
+        : rec.engine === 'miss' ? `Their war engine missed.${towers.length ? ` Arrows from ${towers.length} ${towers.length === 1 ? 'tower' : 'towers'}: −${lost}.` : ''}`
+        : towers.length ? `Arrows from ${towers.length} ${towers.length === 1 ? 'tower' : 'towers'}: −${lost}. Their banner is down, so their war engine is silent.` : '';
+      arrows = []; engineStone = null;
       raid.catapultHp = rec.catapultHp;
       draw();
       resolve();
@@ -388,10 +426,10 @@ function show(r, replay) {
   replayMode = replay;
   gone = new Set(replay ? [] : r.destroyed);
   setPoses(replay ? {} : r.poses);
-  burning = new Set(); proj = null; puffs = []; arrows = []; aim = null; parts = []; shake = 0; lastShot = null; camera.z = 1; camera.target = 1;
+  burning = new Set(); proj = null; puffs = []; arrows = []; aim = null; parts = []; shake = 0; lastShot = null; lastLand = null; engineStone = null; camera.z = 1; camera.target = 1; showSetting();
   $('raid').classList.remove('hidden');
   const portrait = window.innerHeight > window.innerWidth;
-  $('raid-msg').textContent = replay ? '' : `Drag back from anywhere and let go to fire.${portrait ? ' Turn your phone sideways for a bigger view.' : ''}`;
+  $('raid-msg').textContent = replay ? '' : `Set the angle and power, then Fire.${portrait ? ' Turn your phone sideways for a bigger view.' : ' Keys: ↑↓ angle, ←→ power, Space fires.'}`;
   renderHud();
   requestAnimationFrame(draw);
 }
@@ -424,7 +462,6 @@ export async function replay(raidId, icons) {
 
 async function fire() {
   const shot = aimShot();
-  aim = null;
   if (!shot) return draw();
   lastShot = shot;
   busy = true;
@@ -441,7 +478,7 @@ async function fire() {
     renderHud(); draw();
   } catch (e) { $('raid-msg').textContent = e.message; }
   busy = false;
-  if (raid && raid.status === 'live' && $('raid-msg').textContent.startsWith('Reloading')) $('raid-msg').textContent = 'Loaded. Drag back and let go to fire.';
+  if (raid && raid.status === 'live' && $('raid-msg').textContent.startsWith('Reloading')) $('raid-msg').textContent = 'Loaded. Set your aim and Fire.';
 }
 
 async function retreat() {
