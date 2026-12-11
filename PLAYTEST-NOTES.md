@@ -74,3 +74,38 @@ A bot plays a whole 84-day season three ways (every day, every other day, once a
 - Found: the Flood arrived with no warning on the map; only the red bar counted down.
 - Changed: in the last two weeks before the Flood the sea creeps onto the beaches, lapping with white foam. In the final
   days it spreads onto the low fields beside them. The island visibly shrinks toward the Flood.
+
+## Cycle 10 (Dec 11): coming back, and losing signal
+- Found: a phone left on the game overnight kept showing yesterday: no fresh moves until the once-a-minute refresh, and no
+  overnight report. With no signal, a button press just said "Something went wrong."
+- Changed: when the game comes back into view after 20 seconds or more away, it catches up at once (moves, map, the
+  overnight report or Flood screen) and says when dawn brought fresh moves. Losing the connection shows a clear banner,
+  "No connection. Your island is safe…", which clears as soon as a request gets through.
+
+## Cycle 11 (Dec 11): fingers
+- Found (375 × 667 phone audit): the HUD icons were 38 px, the Next bar and Go 32 px, crew links 32 px, Claim and Today's
+  Go buttons 30 px, the reminder checkbox 20 px. All under the ~40 px a thumb needs. On that phone only 107 px of island
+  showed between the top bar and the panel.
+- Changed: every tappable thing is now at least about 40 px each way (the checkbox sits in a large tappable label).
+  Short screens (under 720 px) start with the panel folded, until you tap a square or unfold it; a saved choice wins.
+- Result: no undersized targets left in the main view or the sheets, and 286 px of island showing on the small phone.
+
+## Cycle 12 (Dec 11): a reason to come back tomorrow
+- Found: nothing rewarded showing up on consecutive days, though the whole game is built on a daily rhythm.
+- Changed: a streak. Each new game day you open the game extends it; miss a day and it starts again. Gifts arrive at 3 days
+  (20 food, 10 timber), 7 (40 stone, 20 timber, 2 orichalcum), 14 and 28. The Today sheet shows the streak and when the
+  next gift comes. Gifts can go above the store limit, like loot.
+
+## Cycle 13 (Dec 11): stuck in an expedition
+- Found: the three expeditions are point-and-click puzzles (King's Quest style) with no way to get unstuck short of trying
+  everything on everything.
+- Changed: "Ask Ena" in the expedition header. She looks at how far you've got and gives a nudge for the next step only
+  (e.g. "A torch with no flame gives no light. Something in this room is still warm."), never the whole solution. Hints for
+  every step of all three expeditions, plus a test.
+
+## Cycle 14 (Dec 11): can every expedition actually be finished?
+- Bot: `test/expedition-solver.mjs` searches every room's actions (tap, use an item on a thing, combine two items) for the
+  shortest run that moves Ena's hint forward, step by step, until the expedition is done. It now runs with `npm test`.
+- Found: all three expeditions can be finished, and every hint leads forward. Shortest solves: Drowned Temple 14 actions,
+  Scribe's Cave 16, Watchers' Hill 14. The hardest single step is the water puzzle (7 actions to measure exactly 4).
+- Changed: hints now report their step number, so the solver (and anything later) can tell progress from going in circles.
