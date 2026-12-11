@@ -591,7 +591,7 @@ test('the Great Flood: a prepared settlement comes through, an unprepared one is
   }
   game.placeBlock(db, ready, 2, 0, 'shelter', now);
   game.placeBlock(db, ready, 3, 0, 'vault', now);
-  db.prepare('UPDATE players SET fortify = 60, hauled = 30 WHERE id = ?').run(ready);
+  db.prepare('UPDATE players SET fortify = 60, hauled = 200 WHERE id = ?').run(ready);
   // Skip the weekly disasters for this test: mark them all seen.
   db.prepare('UPDATE players SET disasters_seen = 11').run();
   const after = Date.parse('2027-03-01T15:00:00Z'); // dawn of day 85
@@ -732,4 +732,30 @@ test('daily reminders: opt-in, once a day after the reset, never if already play
   assert.equal(reminders.unsubscribe(db, token), true);
   assert.equal(reminders.due(db, Date.parse('2026-12-14T13:30:00Z')).length, 0);
   assert.equal(reminders.unsubscribe(db, 'nope'), false);
+});
+
+test('stores fill up to their limit, granaries hold more, and a work party hauls once a day without a move', () => {
+  const db = openDb(':memory:');
+  const now = Date.parse('2026-12-08T15:00:00Z');
+  const id = newPlayer(db, 'store@example.com', now);
+  game.joinHouse(db, id, 'Store', 'atlas', now);
+  game.starterCrews(db, id, now);
+  game.settle(db, id, now + 400 * 3600_000);
+  let v = game.playerView(db, id, now + 400 * 3600_000);
+  assert.equal(v.storeCap, 150);
+  assert.equal(v.resources.stone, 150, 'stone stops at the limit');
+  game.placeBlock(db, id, 1, 0, 'granary', now + 400 * 3600_000);
+  assert.equal(game.playerView(db, id, now + 400 * 3600_000).storeCap, 250);
+  // Loot or salvage above the limit is never taken away.
+  db.prepare('UPDATE players SET stone = 400, timber = 100, food = 100 WHERE id = ?').run(id);
+  game.settle(db, id, now + 410 * 3600_000);
+  assert.ok(game.playerView(db, id, now + 410 * 3600_000).resources.stone >= 400);
+  const t = now + 410 * 3600_000;
+  const moves = game.playerView(db, id, t).movesLeft;
+  game.haul(db, id, t, { party: true });
+  v = game.playerView(db, id, t);
+  assert.equal(v.hauled, 1);
+  assert.equal(v.movesLeft, moves, 'no move spent');
+  assert.equal(v.partyReady, false);
+  assert.throws(() => game.haul(db, id, t, { party: true }), /already went out today/);
 });
