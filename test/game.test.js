@@ -55,14 +55,33 @@ test('three moves a day, then refused until the reset', () => {
   const now = Date.parse('2026-12-11T18:00:00Z');
   const pid = newPlayer(db, 'c@example.com', now);
   const p = game.joinHouse(db, pid, 'Ilun', 'atlas', now);
-  db.prepare('UPDATE players SET stone = 100 WHERE id = ?').run(pid);
-  for (let i = 0; i < 3; i++) game.fortify(db, pid, now);
-  assert.throws(() => game.fortify(db, pid, now), /No moves left/);
+  db.prepare('UPDATE players SET stone = 100, timber = 100 WHERE id = ?').run(pid);
+  for (let i = 0; i < 3; i++) game.haul(db, pid, now);
+  assert.throws(() => game.haul(db, pid, now), /No moves left/);
+  game.fortify(db, pid, now); // the sea wall is building, so it costs no move
   const tomorrow = Date.parse('2026-12-12T14:00:00Z');
   assert.equal(game.movesLeft(game.settle(db, pid, tomorrow), tomorrow), 3);
   game.fortify(db, pid, tomorrow);
-  assert.equal(game.playerView(db, pid, tomorrow).fortify, 4);
+  assert.equal(game.playerView(db, pid, tomorrow).fortify, 2);
   assert.ok(p.plot_x != null);
+});
+
+test('unused moves are saved, up to 6, so missing a day costs nothing', () => {
+  const db = openDb(':memory:');
+  const now = Date.parse('2026-12-11T18:00:00Z');
+  const pid = newPlayer(db, 'bank@example.com', now);
+  game.joinHouse(db, pid, 'Banker', 'atlas', now);
+  db.prepare('UPDATE players SET stone = 500, timber = 500 WHERE id = ?').run(pid);
+  game.haul(db, pid, now); // 2 left today
+  const day2 = Date.parse('2026-12-12T18:00:00Z');
+  assert.equal(game.movesLeft(game.settle(db, pid, day2), day2), 5, '2 saved + 3 new');
+  for (let i = 0; i < 5; i++) game.haul(db, pid, day2);
+  assert.throws(() => game.haul(db, pid, day2), /No moves left/);
+  const day5 = Date.parse('2026-12-15T18:00:00Z'); // away for days: capped at 6
+  assert.equal(game.movesLeft(game.settle(db, pid, day5), day5), 6);
+  game.haul(db, pid, day5);
+  assert.equal(game.playerView(db, pid, day5).movesLeft, 5);
+  assert.equal(game.playerView(db, pid, day5).movesMax, 6);
 });
 
 test('villagers gather while you are away', () => {
@@ -311,7 +330,9 @@ test('the season clock: a disaster every seventh dawn, on two Houses, walls keep
   assert.equal(season.disastersBy(8), 1);
   const d1 = season.disaster(1);
   assert.equal(d1.houses.length, 2);
-  assert.equal(d1.wallsNeeded, 3);
+  assert.equal(d1.kind, 'surge');
+  assert.deepEqual(d1.strength, { height: 1 }, 'the first wave of a season is small');
+  assert.ok(season.disaster(10).strength.height > d1.strength.height, 'and they grow as the Dragon nears');
   assert.deepEqual(season.disaster(1), d1, 'the same for everyone');
   const v = season.dragonView('2026-12-10', false);
   assert.equal(v.day, 4);
@@ -320,28 +341,68 @@ test('the season clock: a disaster every seventh dawn, on two Houses, walls keep
   assert.deepEqual(season.dragonView('2026-12-10', true).next.houses, d1.houses);
 });
 
-test('a disaster takes buildings and stores from the unwalled, and spares the walled', () => {
+test('a storm surge strikes the real settlement: the unwalled lose buildings, a wall as tall as the wave holds', () => {
   const db = openDb(':memory:');
-  const now = Date.parse('2026-12-11T18:00:00Z'); // season day 5
-  const dis = season.disaster(1);
+  const now = Date.parse('2027-01-31T18:00:00Z'); // season day 56, the day before the third-week surge... of week 8
+  const dis = season.disaster(8);
+  assert.equal(dis.kind, 'surge'); assert.equal(dis.strength.height, 3);
   const house = dis.houses[0];
   const weak = newPlayer(db, 'weak@example.com', now);
   const strong = newPlayer(db, 'strong@example.com', now);
   game.joinHouse(db, weak, 'Weak', house, now);
   game.joinHouse(db, strong, 'Strong', house, now);
   for (const id of [weak, strong]) {
-    db.prepare('UPDATE players SET stone = 100, timber = 100, food = 100 WHERE id = ?').run(id);
-    for (let x = 0; x < 6; x++) game.placeBlock(db, id, x, 0, 'wall_timber', now);
+    db.prepare('UPDATE players SET stone = 200, timber = 100, food = 100, walls_moved = 1 WHERE id = ?').run(id);
+    for (const [x, y] of [[3, 0], [4, 0], [3, 1], [5, 0]]) game.placeBlock(db, id, x, y, 'home', now);
   }
-  db.prepare('UPDATE players SET fortify = 3 WHERE id = ?').run(strong);
-  const after = Date.parse('2026-12-14T14:00:00Z'); // day 8, after the first disaster
+  for (let i = 0; i < 3; i++) game.fortify(db, strong, now);
+  assert.equal(game.playerView(db, strong, now).seaWall.height, 3);
+  const after = Date.parse('2027-02-01T15:00:00Z'); // day 57, after the surge
   const w = game.playerView(db, weak, after), s = game.playerView(db, strong, after);
-  assert.ok(w.blocks.length < 7, 'the unwalled settlement lost buildings');
-  assert.equal(s.blocks.length, 7, 'the walled one lost nothing');
+  assert.ok(w.blocks.filter((b) => b.kind === 'home').length < 4, 'the unwalled settlement lost homes');
+  assert.equal(s.blocks.filter((b) => b.kind === 'home').length, 4, 'behind a wall as tall as the wave, nothing was lost');
   assert.ok(w.blocks.some((b) => b.kind === 'banner'), 'the banner never falls to a disaster');
-  assert.ok(w.report.some((e) => /walls needed/.test(e.text)));
+  const line = w.report.find((e) => /\[strike:\d+\]/.test(e.text));
+  assert.ok(line && /wave 3 blocks high/.test(line.text), 'the report says what came and links a replay');
+  assert.ok(w.resources.food >= game.START_STOCK.food, 'never below the starting stores');
+  // The replay re-runs the same physics: the same buildings fall.
+  const id = Number(line.text.match(/\[strike:(\d+)\]/)[1]);
+  const rp = game.strikeReplay(db, weak, id);
+  assert.equal(rp.lostKinds.filter((k) => k === 'home').length, 4 - w.blocks.filter((b) => b.kind === 'home').length);
+  assert.ok(rp.record.frames.length > 20 && rp.record.frames.some((f) => f[3] && f[3].w));
+  assert.throws(() => game.strikeReplay(db, strong, id), /isn't yours/);
   const again = game.playerView(db, weak, after + 3600000);
   assert.equal(again.blocks.length, w.blocks.length, 'a disaster only strikes once');
+});
+
+test('test my defences: a rehearsal of the next disaster shows the same result as the real thing and changes nothing', () => {
+  const db = openDb(':memory:');
+  const now = Date.parse('2027-01-31T18:00:00Z');
+  const house = season.disaster(8).houses[0];
+  const pid = newPlayer(db, 'reh@example.com', now);
+  game.joinHouse(db, pid, 'Reh', house, now);
+  db.prepare('UPDATE players SET stone = 200, timber = 100, food = 100, walls_moved = 1 WHERE id = ?').run(pid);
+  for (const [x, y] of [[3, 0], [4, 0], [3, 1]]) game.placeBlock(db, pid, x, y, 'home', now);
+  const r = game.rehearse(db, pid, now);
+  assert.equal(r.event.kind, 'surge'); assert.equal(r.event.height, 3);
+  assert.ok(r.rehearsal && r.record.frames.length > 0);
+  assert.equal(game.playerView(db, pid, now).blocks.length, 4, 'a rehearsal changes nothing');
+  const after = game.playerView(db, pid, Date.parse('2027-02-01T15:00:00Z'));
+  assert.equal(4 - after.blocks.length, r.lost.length, 'what the rehearsal showed is what happened');
+});
+
+test('old counted sea walls become real stone on the sea side, with anything that does not fit given back', () => {
+  const db = openDb(':memory:');
+  const now = Date.parse('2026-12-11T18:00:00Z');
+  const pid = newPlayer(db, 'old@example.com', now);
+  game.joinHouse(db, pid, 'Old', 'atlas', now);
+  db.prepare('UPDATE players SET fortify = 20, stone = 0 WHERE id = ?').run(pid);
+  const v = game.playerView(db, pid, now);
+  assert.equal(v.blocks.filter((b) => b.kind === 'seawall').length, 16, 'two full columns');
+  assert.equal(v.seaWall.height, 8); assert.equal(v.seaWall.thick, 2);
+  assert.equal(v.resources.stone, 12, 'the 4 that did not fit came back as stone');
+  assert.ok(v.report.some((e) => /real stone on the sea side/.test(e.text)));
+  assert.equal(game.playerView(db, pid, now + 1000).blocks.filter((b) => b.kind === 'seawall').length, 16, 'only once');
 });
 
 test('daily myth: one a day, rewards shrink with wrong tries, answer shown after three', () => {
@@ -435,7 +496,7 @@ test('megaliths: hauling costs a move and materials, stages give the whole House
   game.haul(db, a, tomorrow);
   v = game.playerView(db, b, tomorrow);
   assert.equal(v.work.stage, 2);
-  assert.equal(v.wallsBonus, 2, 'the ring counts as walls for everyone in the House');
+  assert.equal(v.waveCut, 1, 'the ring breaks every wave on the House\'s lands one block lower');
   assert.ok(v.report.some((e) => /stone ring/.test(e.text)), 'the whole House hears about it');
   const site = works.SITES.gadeirus;
   assert.ok(!db.prepare('SELECT 1 FROM players WHERE plot_x = ? AND plot_y = ?').get(site.x, site.y), 'nobody is housed on the site');
@@ -592,7 +653,7 @@ test('season clock across seasons: 11 disasters a season, the Flood on day 85', 
   assert.equal(season.disasterDay(1), 8);
   assert.equal(season.disasterDay(11), 78);
   assert.equal(season.disasterDay(12), 84 + 8, 'season 2 starts its own count');
-  assert.equal(season.disaster(12).wallsNeeded, 3, 'walls needed reset each season');
+  assert.deepEqual(season.disaster(12).strength, { height: 1 }, 'the disasters start small again each season');
   assert.equal(season.floodsBy(84), 0);
   assert.equal(season.floodsBy(85), 1);
   const v = season.dragonView('2027-02-28', false); // day 84
@@ -924,6 +985,7 @@ test('the Flood preview scores like the real Flood and says how far to the next 
   const pid = newPlayer(db, 'fp@example.com');
   game.joinHouse(db, pid, 'Flo', 'mneseus');
   db.prepare('UPDATE players SET fortify = 10, hauled = 2 WHERE id = ?').run(pid);
+  game.settle(db, pid); // the old counted wall becomes 10 blocks of sea wall
   const f = game.floodPreview(db, pid);
   assert.equal(f.parts.walls, 20); assert.equal(f.parts.hauling, 6);
   assert.equal(f.tier.id, 'lost');
