@@ -205,6 +205,22 @@ export function gatherResource(db, playerId, res, villagers, now = Date.now()) {
   return gather(db, playerId, near.x, near.y, villagers, now);
 }
 
+// New players start with their villagers already at work: two on stone, one on food.
+// Free, so nobody begins the game idle or spends their first move finding a quarry.
+export function starterCrews(db, playerId, now = Date.now()) {
+  const p = getPlayer(db, playerId);
+  if (!p.house || crewsOf(db, playerId).length) return p;
+  const plan = [['stone', 2], ['food', 1]];
+  for (const [res, n] of plan) {
+    const kinds = Object.entries(TERRAIN).filter(([, t]) => t.yields === res).map(([k]) => k);
+    const near = island.filter((t) => t.region === p.house && kinds.includes(t.terrain))
+      .sort((a, b) => Math.hypot(a.x - p.plot_x, a.y - p.plot_y) - Math.hypot(b.x - p.plot_x, b.y - p.plot_y))[0];
+    if (near) db.prepare('INSERT OR IGNORE INTO crews (player_id, x, y, villagers) VALUES (?, ?, ?, ?)').run(playerId, near.x, near.y, n);
+  }
+  log(db, playerId, 'Your three villagers went straight to work: two in the quarry, one in the fields.', now);
+  return getPlayer(db, playerId);
+}
+
 function busyVillagers(db, playerId) {
   return db.prepare('SELECT COALESCE(SUM(villagers), 0) AS n FROM crews WHERE player_id = ?').get(playerId).n;
 }

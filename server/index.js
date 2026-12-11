@@ -84,12 +84,15 @@ function fullView(pid) {
   view.myth = p.house ? daily.todayView(db, pid) : null;
   view.lore = daily.loreOf(db, pid);
   view.expeditions = expeditions.statusFor(db, pid);
+  const today = game.gameDay(Date.now());
+  view.raidedToday = db.prepare('SELECT defender_id, created_at FROM raids WHERE attacker_id = ? ORDER BY id DESC LIMIT 20').all(pid)
+    .filter((r) => game.gameDay(r.created_at) === today).map((r) => r.defender_id);
   view.liveRaid = db.prepare(`SELECT id FROM raids WHERE attacker_id = ? AND status = 'live'`).get(pid)?.id || null;
   return view;
 }
 
 const actions = {
-  'POST /api/join': (pid, b) => game.joinHouse(db, pid, b.name, b.house),
+  'POST /api/join': (pid, b) => { game.joinHouse(db, pid, b.name, b.house); return game.starterCrews(db, pid); },
   'POST /api/gather': (pid, b) => game.gather(db, pid, b.x, b.y, b.villagers),
   'POST /api/gather/resource': (pid, b) => game.gatherResource(db, pid, b.res, b.villagers),
   'POST /api/fortify': (pid) => game.fortify(db, pid),
