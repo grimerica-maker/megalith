@@ -177,10 +177,11 @@ async function handleApi(req, res, url) {
     const b = await body(req);
     const me = game.settle(db, pid);
     const target = db.prepare('SELECT * FROM players WHERE id = ?').get(Number(b.target));
-    const reason = raid.raidCheck(db, me, target);
-    return send(res, 200, { ok: !reason, reason });
+    const practice = admin.isAdmin(db, pid) && !!(target && target.npc);
+    const reason = raid.raidCheck(db, me, target, Date.now(), { practice });
+    return send(res, 200, { ok: !reason, reason, practice });
   }
-  if (key === 'POST /api/raid/start') return send(res, 200, raid.start(db, pid, (await body(req)).target));
+  if (key === 'POST /api/raid/start') return send(res, 200, raid.start(db, pid, (await body(req)).target, Date.now(), { practice: admin.isAdmin(db, pid) }));
   if (key === 'POST /api/raid/shoot') {
     const b = await body(req);
     return send(res, 200, raid.shoot(db, b.id, pid, b.angle, b.power));

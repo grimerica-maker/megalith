@@ -194,10 +194,11 @@ export function simulate(level, shots, seed, recordAll = false) {
 
 function getPlayer(db, id) { return db.prepare('SELECT * FROM players WHERE id = ?').get(id); }
 
-export function raidCheck(db, attacker, defender, now = Date.now()) {
+export function raidCheck(db, attacker, defender, now = Date.now(), { practice = false } = {}) {
   if (!attacker.house) return 'Join a House first.';
   if (!defender || !defender.house) return 'There is no settlement there to raid.';
   if (defender.id === attacker.id) return 'You can\'t raid yourself.';
+  if (defender.npc && practice) return null; // admins testing: storm the Priesthood as often as they like, no move
   if (defender.npc) { // the Priesthood: anyone may storm them, even in peaceful mode
     const before = db.prepare(`SELECT created_at FROM raids WHERE attacker_id = ? AND defender_id = ? ORDER BY id DESC LIMIT 1`)
       .get(attacker.id, defender.id);
@@ -227,18 +228,19 @@ function withIndex(level) {
 }
 const publicLevel = (level) => ({ cells: level.cells.map(({ id, bx, by, kind }) => ({ id, bx, by, kind })) });
 
-export function start(db, attackerId, defenderId, now = Date.now()) {
+export function start(db, attackerId, defenderId, now = Date.now(), { practice = false } = {}) {
   const attacker = settle(db, attackerId, now);
   restore(db, Number(defenderId), now);
   const defender = getPlayer(db, Number(defenderId));
-  const err = raidCheck(db, attacker, defender, now);
+  const free = practice && defender && defender.npc;
+  const err = raidCheck(db, attacker, defender, now, { practice: free });
   if (err) fail(err);
   const live = db.prepare(`SELECT id FROM raids WHERE attacker_id = ? AND status = 'live'`).get(attackerId);
   if (live) fail('Finish your current raid first.');
-  // A raid costs a move.
+  // A raid costs a move (not a practice storm of the Priesthood by an admin).
   const today = gameDay(now);
   const used = attacker.moves_day === today ? attacker.moves_used : 0;
-  db.prepare('UPDATE players SET moves_day = ?, moves_used = ? WHERE id = ?').run(today, used + 1, attackerId);
+  if (!free) db.prepare('UPDATE players SET moves_day = ?, moves_used = ? WHERE id = ?').run(today, used + 1, attackerId);
   const level = levelFor(db, defender.id);
   const seed = Math.floor(rng(now % 2147483647)() * 2147483647);
   const r = db.prepare('INSERT INTO raids (attacker_id, defender_id, level, seed, created_at) VALUES (?, ?, ?, ?, ?)')
