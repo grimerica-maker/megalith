@@ -477,3 +477,14 @@ A bot plays a whole 84-day season three ways (every day, every other day, once a
 - 99. Daily database backups: a clean copy a minute after the server starts and once a day after that, in a backups/
   folder beside the database; the last seven are kept. Tested (the copies open as real databases).
 - 100. QA: 51 tests pass, monkey test clean.
+
+## Cycles 101–110
+- 101. Goals show progress ("3 of 5" with a bar). Once the first week's goals are all claimed, a second set appears
+  under "Preparing for the Flood": 10 people, a sea wall of 6, a shelter, a seed vault, 5 great stones hauled,
+  5 fragments, a Priesthood secret, 15 buildings, each with a bigger reward. Tested.
+- 102. Now and then one of your crews sends up what it brings in ("+1.5 food/hr"), its exact share with bonuses.
+- 103. (Checked: the Dragon in the island's sky already grows brighter and its tail longer as the season runs out.)
+- 104. The ♪ button now has three states in turn: music and effects, effects only (marked "fx"), off. Remembered.
+- 105. A tip on the loading screen while the island rises.
+- 106. The Next bar has a ↻ to wave a suggestion away and see the next one (until you reload).
+- 107–110. QA: 52 tests, monkey test clean.
