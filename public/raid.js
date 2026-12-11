@@ -18,6 +18,16 @@ for (const k of Object.keys(COLORS)) {
   img.onload = () => { IMG[k] = img; };
   img.src = `/assets/${k}.png`;
 }
+// Cracks that spread across a block as it takes hits, chunks of rubble, and a painted ruin far off in the haze
+// (cracks and rubble from Kenney's Physics Assets; the painting is Kutejnikov's "Background with ruins": all CC0).
+const FX = {};
+for (const k of ['crack1', 'crack2', 'debrisstone1', 'debrisstone2', 'debrisstone3', 'debriswood1', 'debriswood2', 'debriswood3']) {
+  const img = new Image(); img.onload = () => { FX[k] = img; }; img.src = `/assets/fx/${k}.png`;
+}
+{ const img = new Image(); img.onload = () => { FX.ruins = img; }; img.src = '/assets/fx/ruins.jpg'; }
+const WOODEN = new Set(['wall_timber', 'workshop', 'granary', 'home']);
+const chunkOf = (kind, n) => `debris${WOODEN.has(kind) ? 'wood' : 'stone'}${1 + (n % 3)}`;
+let wear = new Map();      // id -> 1 cracked, 2 badly broken
 const RAID_VIEW = { x0: -19.5, x1: 13.5 }; // world metres shown across the screen in a raid
 const STRIKE_VIEW = { x0: -6.5, x1: 18.5 };  // and when a disaster strikes a settlement: the sea, the plot, and beyond
 const STRIKE_VIEW_TALL = { x0: -3, x1: 15 };   // on an upright phone, closer in
@@ -89,14 +99,23 @@ function metrics() {
   const c = canvas();
   const w = c.clientWidth, h = c.clientHeight;
   // Fit the catapult and the settlement across the screen, with room above for high shots.
-  const base = Math.min(w / (view.x1 - view.x0), (h - 150) / (isStrike() ? 10 : 11));
+  const span = frame();
+  const base = Math.min(w / (span.x1 - span.x0), (h - 150) / (isStrike() ? 10 : 8.5));
   const zMax = focusZoom(w, h);
   const k = Math.max(0, Math.min(1, (camera.z - 1) / (zMax - 1)));
   const scale = base * camera.z;
   const groundBase = h > w * 1.2 ? Math.min(h - 150, h * 0.66) : Math.min(h - 140, h / 2 + base * 5);
-  const groundY = groundBase + k * (h * 0.12);
-  const x0 = view.x0 + k * ((fortressX() - (w / scale) / 2) - view.x0);
+  const groundY = groundBase + (h > w ? k * (h * 0.12) : 0); // on a wide screen the ground stays put, clear of the controls
+  // Spare width (on a wide screen) is shared out evenly on both sides.
+  const left = span.x0 - Math.max(0, (w / base - (span.x1 - span.x0)) / 2);
+  const x0 = left + k * ((fortressX() - (w / scale) / 2) - left);
   return { w, h, scale, groundY, sx: (x) => (x - x0) * scale, sy: (y) => groundY - y * scale };
+}
+// What the wide shot must hold: in a raid, from just behind the catapult to just past their last building.
+function frame() {
+  if (!raid || isStrike()) return view;
+  const xs = raid.level.cells.map((c) => c.bx);
+  return { x0: raid.catapult.x - 3.2, x1: Math.max(4, ...xs) + 2.4 };
 }
 function stepCamera() {
   const d = camera.target - camera.z;
@@ -236,6 +255,14 @@ function drawBackdrop(g, w, h, groundY) {
       g.fillStyle = T.under; g.beginPath(); g.ellipse(px, cy + rh * 0.55, rw * 0.9, rh * 0.45, 0, 0, Math.PI * 2); g.fill();
     }
   }
+  // Far off, a great ruin in the fog: the painting, laid softly into the sky so it takes the sky's colour.
+  if (FX.ruins) {
+    const iw = Math.max(w, groundY * 1.9), ih = iw * 9 / 16;
+    g.save(); g.globalCompositeOperation = 'overlay'; g.globalAlpha = T.stars ? 0.35 : 0.45;
+    g.translate(w, 0); g.scale(-1, 1); // mirrored, so the ruin stands on the defenders' side
+    g.drawImage(FX.ruins, (w - iw) / 2, groundY * 0.95 - ih, iw, ih);
+    g.restore();
+  }
   // Three ranges of hills, the far ones paler in the haze; a ruined tower stands on the middle ridge.
   ridge(g, w, groundY, 0.66, 0.11, 0.008, 1.3, T.ridges[0], false);
   const mid = ridge(g, w, groundY, 0.78, 0.07, 0.013, 4.1, T.ridges[1], true);
@@ -339,6 +366,10 @@ function drawSettlement(g, w, h, scale, sx, sy, c, dpr) {
     if (IMG[cell.kind]) {
       g.fillStyle = 'rgba(10,6,4,.55)'; g.fillRect(-s / 2 - 1, -s / 2 - 1, s + 2, s + 2); // a dark outline so the blocks read
       g.drawImage(IMG[cell.kind], -s / 2, -s / 2, s, s);
+      const wr = wear.get(cell.id);
+      if (wr && FX[`crack${wr}`]) { // turned a little per block, so no two cracks look the same
+        g.save(); if (cell.id % 2) g.scale(-1, 1); g.drawImage(FX[`crack${wr}`], -s / 2, -s / 2, s, s); g.restore();
+      }
       // light from the Dragon on the right-hand faces, shade on the left
       g.fillStyle = 'rgba(255,150,90,.12)'; g.fillRect(s * 0.3, -s / 2, s * 0.2, s);
       g.fillStyle = 'rgba(0,0,0,.18)'; g.fillRect(-s / 2, -s / 2, s * 0.14, s);
@@ -383,8 +414,9 @@ function drawSettlement(g, w, h, scale, sx, sy, c, dpr) {
     const cell = raid.level.cells.find((c) => c.id === id); if (!cell) continue;
     const rx = sx(pp[0]), ry = sy(0), u = scale / 10, col = COLORS[cell.kind] || '#8c857a';
     for (let k = 0; k < 4; k++) {
-      const ox = ((id * 37 + k * 23) % 9 - 4) * u, sz = (2 + ((id + k) % 3)) * u;
-      g.fillStyle = k % 2 ? col : '#6e665e'; g.fillRect(Math.round(rx + ox - sz / 2), Math.round(ry - sz), Math.ceil(sz), Math.ceil(sz));
+      const ox = ((id * 37 + k * 23) % 9 - 4) * u, sz = (2.4 + ((id + k) % 3)) * u, img = FX[chunkOf(cell.kind, id + k)];
+      if (img) { g.save(); g.translate(rx + ox, ry - sz * 0.45); g.rotate(((id * 7 + k * 3) % 10 - 5) * 0.2); g.drawImage(img, -sz / 2, -sz / 2, sz, sz); g.restore(); }
+      else { g.fillStyle = k % 2 ? col : '#6e665e'; g.fillRect(Math.round(rx + ox - sz / 2), Math.round(ry - sz), Math.ceil(sz), Math.ceil(sz)); }
     }
   }
   // Burning buildings throw up embers and smoke; the particles live in screen space.
@@ -422,6 +454,9 @@ function drawSettlement(g, w, h, scale, sx, sy, c, dpr) {
     if (q.color === 'dust' || q.color === 'smoke') {
       g.fillStyle = q.color === 'dust' ? `rgba(200,180,150,${q.life * 0.5})` : `rgba(170,160,150,${q.life * 0.45})`;
       g.beginPath(); g.arc(sx(q.x), sy(q.y), r * (1.6 - q.life), 0, Math.PI * 2); g.fill();
+    } else if (q.chunk && FX[q.chunk]) {
+      g.save(); g.globalAlpha = Math.min(1, q.life * 1.5); g.translate(sx(q.x), sy(q.y)); g.rotate(q.spin * (1 - q.life) * 6);
+      g.drawImage(FX[q.chunk], -r, -r, r * 2, r * 2); g.restore();
     } else if (q.color === 'ember') {
       g.fillStyle = `rgba(255,${150 + Math.floor(Math.random() * 80)},60,${q.life})`;
       g.fillRect(sx(q.x) - r / 2, sy(q.y) - r / 2, r, r);
@@ -451,16 +486,24 @@ function drawSettlement(g, w, h, scale, sx, sy, c, dpr) {
   const vg = g.createRadialGradient(w / 2, h * 0.55, Math.min(w, h) * 0.35, w / 2, h * 0.55, Math.max(w, h) * 0.75);
   vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, 'rgba(0,0,0,.45)');
   g.fillStyle = vg; g.fillRect(-20, -20, w + 40, h + 40);
-  // On an upright phone the sky is mostly empty: use it for a close-up window on the stronghold while you aim.
-  if (h > w * 1.2 && camera.z < 1.05 && raid && !isStrike()) {
+  // The sky is mostly empty while you aim: use it for a close-up window on the stronghold, across the top of an
+  // upright phone, or in the top right corner of a wide screen.
+  if (camera.z < 1.05 && raid && !isStrike() && (h > w * 1.2 || sy(0) > 200)) {
     const xs = raid.level.cells.map((cl) => cl.bx + 0.5), ys = raid.level.cells.map((cl) => cl.by + 1);
     const x0 = Math.min(...xs) - 1.2, x1 = Math.max(...xs) + 1.2, top = Math.max(...ys) + 1.5;
     const srcX = sx(x0), srcW = sx(x1) - sx(x0), srcY = sy(top), srcH = sy(-0.4) - sy(top);
-    const dw = w - 24, dh = Math.min(h * 0.3, dw * srcH / srcW), dx = 12, dy = 54;
+    const tall = h > w * 1.2;
+    let dw = tall ? w - 24 : Math.min(w * 0.42, 380), dh = Math.min(tall ? h * 0.3 : sy(0) * 0.42, dw * srcH / srcW);
+    dw = Math.min(dw, dh * srcW / srcH);
+    const dx = tall ? 12 : w - dw - 14, dy = tall ? 54 : 40;
+    // Take the picture first: on a wide screen the window can overlap the part of the scene it shows.
+    const snap = drawSettlement.snap || (drawSettlement.snap = document.createElement('canvas'));
+    snap.width = Math.max(1, Math.round(srcW * dpr)); snap.height = Math.max(1, Math.round(srcH * dpr));
+    snap.getContext('2d').drawImage(c, srcX * dpr, srcY * dpr, srcW * dpr, srcH * dpr, 0, 0, snap.width, snap.height);
     g.save();
     g.fillStyle = 'rgba(15,9,7,.55)'; g.fillRect(dx - 3, dy - 3, dw + 6, dh + 6);
     g.imageSmoothingEnabled = false;
-    g.drawImage(c, srcX * dpr, srcY * dpr, srcW * dpr, srcH * dpr, dx, dy, dw, dh);
+    g.drawImage(snap, dx, dy, dw, dh);
     g.strokeStyle = 'rgba(217,178,76,.7)'; g.lineWidth = 1.5; g.strokeRect(dx - 1.5, dy - 1.5, dw + 3, dh + 3);
     g.fillStyle = 'rgba(243,230,207,.75)'; g.font = '11px Georgia, serif'; g.textAlign = 'left';
     g.fillText('The stronghold, up close', dx + 6, dy + dh - 6);
@@ -678,7 +721,14 @@ function playRecord(rec) {
       burning = new Set(burn);
       if (newFire) play('burn');
       while (events.length && events[0][0] <= step) {
-        const [, , id] = events.shift();
+        const [, type, id, lvl] = events.shift();
+        if (type === 'crack') { // a hit that didn't bring it down: it cracks, and chips fly
+          wear.set(id, lvl);
+          const p = poses.get(id), kind = raid.level.cells.find((c) => c.id === id)?.kind;
+          if (p) for (let k = 0; k < 4; k++) parts.push({ x: p[0] + (Math.random() - 0.5) * 0.5, y: p[1] + 0.2, vx: (Math.random() - 0.5) * 4, vy: 1 + Math.random() * 3, life: 0.9, size: 0.09, color: COLORS[kind] || '#8c857a', grav: 1 });
+          play('hit');
+          continue;
+        }
         gone.add(id); play('crumble');
         const p = poses.get(id);
         if (p) {
@@ -687,7 +737,8 @@ function playRecord(rec) {
           const col = COLORS[kind] || '#8c857a';
           for (let k = 0; k < 12; k++) {
             parts.push({ x: p[0] + (Math.random() - 0.5) * 0.6, y: p[1] + (Math.random() - 0.5) * 0.6,
-              vx: (Math.random() - 0.5) * 7, vy: 2 + Math.random() * 6, life: 1, size: 0.12 + Math.random() * 0.16, color: col, grav: 1 });
+              vx: (Math.random() - 0.5) * 7, vy: 2 + Math.random() * 6, life: 1, size: 0.12 + Math.random() * 0.16, color: col, grav: 1,
+              ...(k < 5 && kind !== 'banner' ? { chunk: chunkOf(kind, k + id), size: 0.18 + Math.random() * 0.12, spin: Math.random() - 0.5 } : {}) });
           }
           for (let k = 0; k < 6; k++) {
             parts.push({ x: p[0], y: p[1], vx: (Math.random() - 0.5) * 2, vy: 0.5 + Math.random(), life: 1, size: 0.5 + Math.random() * 0.4, color: 'dust', grav: 0 });
@@ -763,6 +814,7 @@ function show(r, replay) {
   raid.icons = raid.icons || {};
   replayMode = replay;
   gone = new Set(replay ? [] : r.destroyed);
+  wear = new Map(replay ? [] : Object.entries(r.wear || {}).map(([k, v]) => [Number(k), v]));
   setPoses(replay ? {} : r.poses);
   burning = new Set(); proj = null; puffs = []; arrows = []; aim = null; parts = []; shake = 0; lastShot = null; lastLand = null; engineStone = null; camera.z = 1; camera.target = 1; showSetting();
   $('raid').classList.remove('hidden'); setTrack('raid');
@@ -770,6 +822,11 @@ function show(r, replay) {
   if (r.mode === 'strike') { $('raid-result').classList.add('hidden'); requestAnimationFrame(draw); return; }
   $('raid-msg').textContent = replay ? '' : `Set the angle and power, then Fire.${portrait ? ' Turn your phone sideways for a bigger view.' : ' Keys: ↑↓ angle, ←→ power, Space fires.'}`;
   renderHud();
+  // A fresh raid opens close on their stronghold, then pulls back to your catapult.
+  if (!replay && !r.shotsFired && !calm && window.innerWidth > window.innerHeight) { // (an upright phone has its close-up window instead)
+    camera.z = camera.target = focusZoom(window.innerWidth, window.innerHeight);
+    setTimeout(() => { if (raid === r) { camera.target = 1; draw(); } }, 1500);
+  }
   requestAnimationFrame(draw);
   if (!replay) firstRaidTips();
 }

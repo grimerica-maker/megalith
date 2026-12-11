@@ -21,6 +21,15 @@ for (const n of ['112']) {
   img.onload = () => { tiles[n] = img; if (exp) draw(); };
   img.src = `/assets/exp/t${n}.png`;
 }
+// Each place has its own stone: damp blue brick and carved panels in the drowned temple, rounded rock in the
+// scribe's cave, dressed brown blocks under the watchers' hill. 32-pixel tiles from Dungeon Crawl Stone Soup (CC0).
+const WALLS = { 'drowned-temple': { n: 4, frieze: 3 }, 'scribes-cave': { n: 4, frieze: 0 }, 'watchers-hill': { n: 4, frieze: 3 } };
+const wallSheets = {};
+for (const id of Object.keys(WALLS)) {
+  const img = new Image();
+  img.onload = () => { wallSheets[id] = img; if (exp) draw(); };
+  img.src = `/assets/exp/walls-${id}.png`;
+}
 
 async function post(path, data) {
   const res = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) });
@@ -346,16 +355,26 @@ function drawRoom() {
   else if (exp.bg === 'hill') drawHill(g, exp.env && exp.env.night);
   else {
     // Walls and floor.
-    for (let r = 0; r < ROWS; r++) for (let q = 0; q < COLS; q++) {
-      if (tiles['112']) g.drawImage(tiles['112'], q * T, r * T, T, T); else rect(g, q * T, r * T, T, T, C.stone);
-    }
-    rect(g, 0, 0, W, H, 'rgba(70,45,25,.5)');
-    // Courses of dressed stone: staggered blocks, each a slightly different shade, with dark mortar.
     let seed = exp.id.length * 977 + exp.scene.length * 131;
     const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
     const floorY = (ROWS - 1) * T + 6;
     const bh = 9;
-    if (exp.id === 'scribes-cave') { // a cave: rough living rock, not masonry
+    const sheet = wallSheets[exp.id], spec = WALLS[exp.id];
+    if (sheet) {
+      // Big 32-pixel stones, each picked from the set at random; in a temple, a band of carved panels near the top.
+      for (let y = 0, row = 0; y < floorY; y += 32, row++) for (let x = 0; x < W; x += 32) {
+        const frieze = spec.frieze && row === 0 && !(exp.scene === 'gate' && x >= W - 64);
+        const v = frieze ? spec.n + Math.floor(rnd() * spec.frieze) : Math.floor(rnd() * spec.n);
+        g.drawImage(sheet, v * 32, 0, 32, 32, x, y, 32, 32);
+      }
+      rect(g, 0, 0, W, floorY, exp.id === 'drowned-temple' ? 'rgba(20,35,40,.28)' : exp.id === 'watchers-hill' ? 'rgba(30,20,12,.4)' : 'rgba(40,24,12,.3)');
+    } else {
+      for (let r = 0; r < ROWS; r++) for (let q = 0; q < COLS; q++) {
+        if (tiles['112']) g.drawImage(tiles['112'], q * T, r * T, T, T); else rect(g, q * T, r * T, T, T, C.stone);
+      }
+      rect(g, 0, 0, W, H, 'rgba(70,45,25,.5)');
+    }
+    if (!sheet && exp.id === 'scribes-cave') { // a cave: rough living rock, not masonry
       for (let k = 0; k < 140; k++) {
         const x = Math.floor(rnd() * W), y = Math.floor(rnd() * floorY), w = 6 + Math.floor(rnd() * 16), h = 4 + Math.floor(rnd() * 9);
         const v = rnd();
@@ -367,7 +386,7 @@ function drawRoom() {
         for (let j = 0; j < 8; j++) { rect(g, x, y, 1, 2, 'rgba(15,10,6,.4)'); x += Math.round(rnd() * 2 - 1); y += 2; }
       }
     }
-    for (let y = 0, row = 0; exp.id !== 'scribes-cave' && y < floorY; y += bh, row++) {
+    for (let y = 0, row = 0; !sheet && exp.id !== 'scribes-cave' && y < floorY; y += bh, row++) {
       const bw = 16 + (row % 3) * 3, off = (row % 2) * (bw / 2);
       for (let x = -off; x < W; x += bw) {
         const v = rnd();
@@ -499,6 +518,7 @@ function render() {
   $('exp-title').textContent = exp.title;
   $('exp-room').textContent = exp.sceneCount > 1 ? `${exp.sceneName} (room ${exp.sceneNo} of ${exp.sceneCount})` : exp.sceneName;
   $('exp-msg').textContent = exp.message || '';
+  $('exp-goal').innerHTML = exp.done ? '' : `<b>You came for ${exp.prize}.</b> ${exp.aim || ''}`;
   drawRoom();
   const fresh = exp.items.filter((it) => !bagSeen.has(it.id)).map((it) => it.id);
   bagSeen = new Set(exp.items.map((it) => it.id));
@@ -521,7 +541,7 @@ function render() {
   $('exp-done').classList.toggle('hidden', !exp.done);
   if (exp.done && exp.fragment) {
     const r = Object.entries(exp.reward).map(([k, n]) => `${n} ${k === 'ore' ? 'orichalcum' : k}`).join(', ');
-    $('exp-done').innerHTML = `<b>${exp.fragment.title}.</b> ${exp.fragment.text}<br><small>You brought back ${r}. The fragment is in your Codex.</small>`;
+    $('exp-done').innerHTML = `<b>${exp.fragment.title}.</b> ${exp.fragment.text}<br><small>You brought back ${r}. ${exp.learned || ''} The fragment is in your Codex.</small>`;
   }
 }
 

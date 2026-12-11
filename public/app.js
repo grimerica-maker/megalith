@@ -1445,7 +1445,10 @@ function renderExpeditionPanel(site) {
   const info = $('tile-info'), acts = $('tile-actions');
   const st = (me.expeditions || []).find((e) => e.id === site.id) || { status: 'new' };
   const house = world.houses.find((h) => h.id === site.house);
-  info.innerHTML = `<span class="label">${site.title}</span> · ${house.name} shore<br>${escapeHtml(st.blurb || '')}`;
+  const brings = st.reward ? Object.entries(st.reward).map(([k, n]) => `${n} ${k === 'ore' ? 'orichalcum' : k}`).join(', ') : '';
+  info.innerHTML = `<span class="label">${site.title}</span> · ${house.name} shore<br>${escapeHtml(st.blurb || '')}` +
+    (st.why ? `<p class="exp-why"><b>${st.status === 'done' ? 'You read it:' : 'Why go:'}</b> ${escapeHtml(st.why)}</p>` : '') +
+    (brings && st.status !== 'done' ? `<p class="hint">You also bring back ${brings}, and a fragment for your Codex. A puzzle of three rooms: it can take a few visits.</p>` : '');
   if (site.house !== me.house) {
     acts.innerHTML = '<p class="hint">Another House\'s way in. Your House has its own: tap your hut to find it.</p>';
     return;
@@ -2079,13 +2082,12 @@ async function refreshWorld() {
 }
 
 // "New on the island": once per update, a short card of what changed, for players who were here before.
-const NEWS_VERSION = '2026-12-11c';
-const NEWS = ['Games: play a live game (about 35 minutes) or a slow one (four weeks) with up to 7 others, computer-run players filling empty seats, and climb the leaderboard. Find it in Goals.',
-  'Disasters now strike your real settlement, block by block. Watch what happened from the report.',
-  'The sea wall is real stone on the sea side of your settlement: as tall as the wave stops it. Raising it costs 4 stone and no move. Any wall you had raised is already there.',
-  'Test my defences (in your Settlement, or tap the red bar): watch the next disaster hit before it comes. Free, and it changes nothing.',
-  'Earthquakes topple tall thin stacks; fire rain burns wood. Stone roofs and low, wide buildings help.',
-  'Unused moves are saved, up to 6.'];
+const NEWS_VERSION = '2026-12-12';
+const NEWS = ['Expeditions now say what you are going for: each one reads part of the season ahead. See The season ahead on the first page of the Codex (the ? button).',
+  'Raids: blocks crack as they take hits and break into rubble, and a close-up of the stronghold hangs in the sky while you aim.',
+  'Supplies come in more slowly, so every stone counts. On a game board, each House\'s megalith is sized to the House.',
+  'Glyph tablets: you start knowing five marks. Each tablet you finish teaches you the rest of its marks.',
+  'Games: play a live game (about 35 minutes) or a slow one (four weeks) with up to 7 others. Find it in Goals.'];
 function showNews() {
   let seen = null; try { seen = localStorage.getItem('megalithNews'); } catch {}
   if (seen !== NEWS_VERSION && me && !me.tutorial && (!$('report').classList.contains('hidden') || !$('flood').classList.contains('hidden'))) {
@@ -2424,8 +2426,8 @@ $('tablet-check').onclick = async () => {
 // ---------- the Codex: how to play ----------
 const CODEX = [
   ['The Dragon', 'A great comet returns about every 13,000 years. When it strikes, fire falls, the seas rise and the land shifts. The old peoples hid the warning in their stories, carvings and star alignments. This season lasts 84 days and ends with the Great Flood. Watch it grow in the sky.<br><br>' +
-    '<b>Every seventh dawn a disaster strikes</b>: an earthquake, fire rain or a storm surge. Each one falls on the lands of two Houses. The red bar at the top counts down to the next one and shows how many walls you need: 3 for the first, 6 for the second, and so on. With enough walls you lose nothing. Without them you lose buildings and some of your stores (fire rain burns timber buildings and timber, quakes cost stone, surges spoil food). Your shelter, seed vault and banner always survive.<br><br>' +
-    '<b>Where will it strike?</b> Only someone with an observatory in their settlement can read the omens. Build one and the bar shows which Houses are in danger.'],
+    '<b>Every seventh dawn a disaster strikes</b>: an earthquake, fire rain or a storm surge. Each one falls on the lands of two Houses. The red bar at the top counts down to the next one and says what it is. It really strikes your settlement: a wave rolls in from the sea, the ground shakes, or burning stones fall. A sea wall as tall as the wave keeps the water out; low, wide buildings ride out a quake; stone roofs stop the fire. Whatever it knocks down is lost, with some of your stores. Your shelter, seed vault and banner always survive.<br><br>' +
+    '<b>The season ahead</b> (above) lists every disaster still to come. Only the next one is known to all. The three expeditions on your House\'s lands each fill in more of it, and an observatory shows where they land.'],
   ['Every day', 'A good day takes five minutes. (At a computer: G gathers, S opens your settlement, W raises the sea wall, M the myth, R storms a stronghold, T today\'s list, H takes you home, N shows the whole island, the arrow keys move around, Esc closes things. The ◈ button by the zoom buttons shows the whole island too; tap it to go anywhere.)<br><br> Read the myth (✶ at the top). Spend your 3 moves: the bar at the top always suggests the next one. Put idle villagers to work in Gather supplies. Build with what you have; building never costs a move. Send your work party if your stores are full.<br><br>' +
     '<b>Streak:</b> come back the next day and your streak grows. The Keepers send gifts at 3, 7, 14 and 28 days in a row. Tap the bar at the top to see it.<br><br>' +
     '<b>The island keeps time:</b> it follows the clock in Mountain time. Night falls, windows light up, and dawn at 6 AM brings new moves and a new myth. In the last two weeks before the Flood, watch the sea creep over the beaches.'],
@@ -2490,11 +2492,30 @@ $('codex-search').addEventListener('input', () => {
   $('codex-page').querySelectorAll('.codex-hit').forEach((b) => { b.onclick = () => { codexPage = Number(b.dataset.i); $('codex-search').value = ''; renderCodex(); }; });
 });
 
+// The season ahead: every disaster to come before the Flood, as much as your expeditions have read.
+function forecastHtml() {
+  const fc = me.forecast || [], st = Object.fromEntries((me.expeditions || []).map((e) => [e.reveals, e.status]));
+  const d = me.dragon;
+  const rows = fc.map((x) => {
+    const when = x.inDays === 1 ? 'Tomorrow' : `In ${x.inDays} days`;
+    const what = x.kind ? `<b>${x.label}</b>: ${x.words}` : '<span class="unknown">Unknown</span>';
+    const where = x.houses ? x.houses.map((h) => HOUSE_SHORT[h]).join(' & ') + (x.houses.includes(me.house) ? ' <b class="you">(you)</b>' : '') : '<span class="unknown">?</span>';
+    return `<tr><td>${when}</td><td>${what}</td><td>${where}</td></tr>`;
+  }).join('');
+  const missing = [];
+  if (st.surge !== 'done') missing.push('the Drowned Temple shows every storm surge');
+  if (st['quake+fire'] !== 'done') missing.push('the Scribe\'s Cave every earthquake and fire rain');
+  if (st.houses !== 'done') missing.push('the Watchers\' Hill where each one lands');
+  return '<h3>The season ahead</h3><table class="forecast"><tr><th>When</th><th>What</th><th>Where</th></tr>' + rows +
+    (d ? `<tr class="flood"><td>In ${d.floodIn} days</td><td><b>The Great Flood</b>: a wave ${d.floodHeight} blocks high</td><td>Everyone</td></tr>` : '') + '</table>' +
+    (missing.length ? `<p class="hint">Fill in the blanks on an expedition: ${missing.join(', ')}. Tap the ruin, cave or stone ring on your House's lands.</p>` : '');
+}
+
 function renderCodex() {
   $('codex-tabs').innerHTML = CODEX.map(([t], i) => `<button data-i="${i}" class="${i === codexPage ? 'sel' : ''}">${t}</button>`).join('');
   $('codex-tabs').querySelectorAll('button').forEach((b) => { b.onclick = () => { codexPage = Number(b.dataset.i); renderCodex(); }; });
   const [title, text] = CODEX[codexPage];
-  $('codex-page').innerHTML = `<h3>${title}</h3><p>${text}</p>`;
+  $('codex-page').innerHTML = (me && codexPage === 0 && me.forecast ? forecastHtml() : '') + `<h3>${title}</h3><p>${text}</p>`;
   if (me && me.admin && codexPage === 0) $('codex-page').innerHTML += '<p class="hint"><a href="/admin" target="_blank" style="color:var(--gold)">Open the admin dashboard →</a></p>';
   if (me && codexPage === 0) {
     $('codex-page').innerHTML += `<p class="hint">Signed in as <b>${escapeHtml(me.name || '')}</b>. <button id="sign-out" class="link">Sign out</button></p>` +
@@ -2701,11 +2722,16 @@ function renderMyth() {
         return `<button data-i="${i}" class="${cls}" ${t.done || mythWrong.set.has(i) ? 'disabled' : ''}>${escapeHtml(o)}${cls === 'wrong' ? ' <small>✗</small>' : cls === 'right' ? ' <small>✓</small>' : ''}</button>`;
       }).join('') + '</div>';
   } else {
-    html += '<p class="hint">Tap each mark, then pick its meaning from the Keeper\'s list.</p>' +
+    // The Keeper's list holds the marks you've learned. Marks you haven't (marked ?) must be worked out: their
+    // possible words are listed without their marks, and the tablet's name and the rest of the sentence decide.
+    const unknown = new Set(m.unknown || []);
+    html += `<p class="hint">Tap each mark, then pick its meaning.${unknown.size ? ` <b>${unknown.size === 1 ? 'One mark is' : 'Two marks are'} new to you</b> (shown with a ?): work out ${unknown.size === 1 ? 'its' : 'their'} word from the tablet's name and the rest of the line. Finishing a tablet teaches you its marks.` : ' You know every mark on this one.'}</p>` +
       '<div class="tablet-glyphs">' + m.glyphs.map((g, i) =>
-        `<button data-g="${i}" class="${i === mythActive && !t.done ? 'active' : ''}" ${t.done ? 'disabled' : ''}>${g}<br><small>${escapeHtml(mythReading[i] || '')}</small></button>`).join('') + '</div>' +
-      '<div class="lexicon">' + m.lexicon.map((l) => `<button data-w="${escapeHtml(l.word)}" ${t.done ? 'disabled' : ''}><b>${l.glyph}</b>${escapeHtml(l.word)}</button>`).join('') + '</div>' +
-      `<p class="reading">${mythReading.map((w) => w || '…').join(' · ')}</p>`;
+        `<button data-g="${i}" class="${i === mythActive && !t.done ? 'active' : ''}${unknown.has(g) && !t.done ? ' unknown' : ''}" ${t.done ? 'disabled' : ''}>${g}${unknown.has(g) && !t.done ? '<sup>?</sup>' : ''}<br><small>${escapeHtml(mythReading[i] || '')}</small></button>`).join('') + '</div>' +
+      '<p class="lex-head">The Keeper\'s list</p><div class="lexicon">' + m.lexicon.map((l) => `<button data-w="${escapeHtml(l.word)}" ${t.done ? 'disabled' : ''}><b>${l.glyph}</b>${escapeHtml(l.word)}</button>`).join('') + '</div>' +
+      ((m.unread || []).length ? '<p class="lex-head">Words whose marks you haven\'t learned</p><div class="lexicon unread">' + m.unread.map((w) => `<button data-w="${escapeHtml(w)}" ${t.done ? 'disabled' : ''}><b>?</b>${escapeHtml(w)}</button>`).join('') + '</div>' : '') +
+      `<p class="reading">${mythReading.map((w) => w || '…').join(' · ')}</p>` +
+      (t.glyphsKnown ? `<p class="hint">You can read ${t.glyphsKnown} of the ${t.glyphsAll} marks.</p>` : '');
   }
   if (t.done) {
     html += t.solved
@@ -2748,7 +2774,7 @@ $('myth-check').onclick = async () => {
     if (!res.right) { const card = $('myth').querySelector('.card'); card.classList.remove('shake'); void card.offsetWidth; card.classList.add('shake'); }
     if (res.right) say($('myth-msg'), `Right. The Keeper pays you ${rewardText(res.paid)}.`);
     else if (me.myth.done) say($('myth-msg'), `Not this time. The Keeper gives you ${rewardText(res.paid)} for trying.`, true);
-    else say($('myth-msg'), `Not quite. ${me.myth.triesLeft} ${me.myth.triesLeft === 1 ? 'try' : 'tries'} left. Read it again.`, true);
+    else say($('myth-msg'), `Not quite.${res.marksRight != null ? ` You read ${res.marksRight} of the ${me.myth.myth.glyphs.length} marks right.` : ''} ${me.myth.triesLeft} ${me.myth.triesLeft === 1 ? 'try' : 'tries'} left.`, true);
     renderMyth(); renderHud();
   } catch (e) { say($('myth-msg'), e.message, true); }
 };

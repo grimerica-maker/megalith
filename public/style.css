@@ -548,3 +548,19 @@ button.dim { opacity: .6; }
 .results-list li .rt.up { color: #b8e07a; } .results-list li .rt.down { color: #ff9a7a; }
 .game-box { padding: 8px 10px; margin-bottom: 10px; border-radius: 8px; background: rgba(217,178,76,.1); border: 1px solid rgba(217,178,76,.3); }
 .game-box p { margin: 4px 0 6px; }
+.lex-head { margin: 10px 0 4px; font-size: 13px; color: #cdbf9f; }
+.lexicon.unread button { border-style: dashed; }
+.lexicon.unread button b { color: #ffcf8a; }
+.tablet-glyphs button.unknown { border-color: #ffcf8a; }
+.tablet-glyphs button sup { color: #ffcf8a; font-size: 12px; margin-left: 1px; }
+
+/* Expeditions: why you're going, and the season forecast they fill in */
+.exp-why { margin: 6px 0 4px; padding: 6px 8px; border-left: 3px solid var(--gold); background: rgba(217,178,76,.08); font-size: .92em; }
+.exp-goal { margin: 2px 0 6px; font-size: .86em; color: #d8c9ad; line-height: 1.35; }
+.exp-goal b { color: var(--gold); }
+table.forecast { width: 100%; border-collapse: collapse; font-size: .9em; margin: 4px 0 8px; }
+table.forecast th { text-align: left; color: var(--gold); font-weight: normal; border-bottom: 1px solid rgba(217,178,76,.4); padding: 3px 4px; }
+table.forecast td { padding: 4px; border-bottom: 1px solid rgba(255,255,255,.07); vertical-align: top; }
+table.forecast .unknown { color: #8a7f70; font-style: italic; }
+table.forecast .you { color: #e8835f; }
+table.forecast tr.flood td { color: #f0c0a0; }
