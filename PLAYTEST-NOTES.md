@@ -364,3 +364,14 @@ A bot plays a whole 84-day season three ways (every day, every other day, once a
   and the view jolts a little.
 - 55. QA: phone and desktop raids at 1 pm, 7 pm and 11 pm, top-bar card, build-then-undo. Found and fixed: status messages
   everywhere broke words in half at the end of a line ("fo / r a bigger view"); they now wrap between words.
+
+## Cycles 56–60
+- 56. Newcomer walkthrough found the tutorial stalls at "Press Settlement" and "Press Recruit": the Keeper only described the
+  button. Her bubble now has its own "Open my settlement →" / "Recruit a villager →" / "Open Gather supplies →" button.
+- 57. The settlement opened with its building ground below the fold on a phone, so Ena's "tap a glowing square" pointed
+  at something you couldn't see. The picture of your settlement is now at the top, with the tools under it.
+- 58. The three dots by the icons (moves) can be tapped: how many are left, what costs a move and what's free, when they
+  come back, and a "What's worth a move today?" button.
+- 59. Orichalcum seams twinkle gold now and then, so the rare metal reads as rare metal from across the map.
+- 60. QA: walkthrough again (gets through build and recruit on the Keeper's buttons alone), monkey test 150 × 2: no page
+  errors, no server errors. 47 tests pass.
