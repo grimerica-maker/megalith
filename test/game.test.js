@@ -905,3 +905,16 @@ test('daily backups: one copy a day that opens as a real database, only the last
   assert.equal(copy.prepare('SELECT COUNT(*) AS n FROM players').get().n, 1);
   copy.close(); db.close(); rm2(dir, { recursive: true, force: true });
 });
+
+test("goals show progress, and the later goals appear once the first week's are claimed", () => {
+  const db = openDb(':memory:');
+  const pid = newPlayer(db, 'gl@example.com');
+  game.joinHouse(db, pid, 'Gil', 'atlas');
+  const p = () => db.prepare('SELECT * FROM players WHERE id = ?').get(pid);
+  let g = tut.goalsView(db, p());
+  assert.ok(g.every((x) => !x.later));
+  assert.deepEqual(g.find((x) => x.id === 'villagers5') && [g.find((x) => x.id === 'villagers5').have, g.find((x) => x.id === 'villagers5').need], [3, 5]);
+  for (const x of tut.GOALS.filter((x) => !x.later)) db.prepare('INSERT INTO goal_claims (player_id, goal, at) VALUES (?, ?, 0)').run(pid, x.id);
+  g = tut.goalsView(db, p());
+  assert.ok(g.some((x) => x.id === 'haul5' && x.later && x.need === 5));
+});
