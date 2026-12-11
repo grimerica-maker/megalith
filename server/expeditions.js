@@ -4,6 +4,10 @@
 import { HOUSES } from './world.js';
 import { GameError, settle, gameDay, MOVES_PER_DAY } from './game.js';
 
+// What the pointer names when it rests on a thing (desktop), for ids that don't read well on their own.
+const PROP_LABELS = { back: 'the way back', up: 'the way up', down: 'the way down', view: 'the view', sight: 'the sighting stone',
+  spring: 'the spring', ceiling: 'the ceiling', crack: 'the crack', dial: 'the dial', stand: 'the stand', note: 'the note' };
+
 const fail = (m) => { throw new GameError(m); };
 
 // Where each expedition starts on the island: one entrance in each House's lands, matching the symmetry.
@@ -507,7 +511,7 @@ export function view(exp, s, message = null) {
   const sc = exp.scenes[s.scene];
   const props = Object.entries(sc.props)
     .filter(([, p]) => !p.show || p.show(s))
-    .map(([id, p]) => ({ id, sprite: val(p.sprite, s), x: val(p.x, s), y: val(p.y, s), w: val(p.w, s), h: val(p.h, s), under: !!p.under, back: !!p.back, light: !!p.light, dial: p.dial ? (s.flags.dial ?? null) : undefined }));
+    .map(([id, p]) => ({ id, label: p.label || PROP_LABELS[id] || `the ${id.replace(/[_-]/g, ' ')}`, sprite: val(p.sprite, s), x: val(p.x, s), y: val(p.y, s), w: val(p.w, s), h: val(p.h, s), under: !!p.under, back: !!p.back, light: !!p.light, dial: p.dial ? (s.flags.dial ?? null) : undefined }));
   return {
     id: exp.id, title: exp.title, scene: s.scene, sceneName: sc.name, intro: sc.intro, bg: sc.bg || 'wall',
     stars: s.scene === 'mouth' && s.flags.mirrorSet ? STAR_LAYOUT : null,

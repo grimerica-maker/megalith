@@ -1,5 +1,5 @@
 // Game rules: moves, villagers, gathering and your settlement.
-import { HOUSES, TERRAIN, SIZE, generateIsland, tileAt, rng } from './world.js';
+import { HOUSES, TERRAIN, SIZE, generateIsland, generateRivers, riversideSet, tileAt, rng } from './world.js';
 import * as season from './season.js';
 import * as works from './works.js';
 import * as expeditions from './expeditions.js';
@@ -16,6 +16,11 @@ export function cellsOf(db, playerId) {
 }
 
 export const island = generateIsland();
+export const rivers = generateRivers(12900, island);
+const riverside = riversideSet(rivers);
+// Fields beside a river grow half as much again.
+export const RIVER_FOOD_BONUS = 0.5;
+export function isRiverside(x, y) { return riverside.has(`${x},${y}`); }
 
 const HOUR = 3600 * 1000;
 
@@ -64,7 +69,8 @@ function spendMove(db, p, now) {
 export function crewsOf(db, playerId) {
   return db.prepare('SELECT x, y, villagers FROM crews WHERE player_id = ? ORDER BY rowid').all(playerId).map((c) => {
     const tile = tileAt(island, c.x, c.y);
-    return { ...c, res: tile ? TERRAIN[tile.terrain].yields : null, label: tile ? TERRAIN[tile.terrain].label : '' };
+    const res = tile ? TERRAIN[tile.terrain].yields : null;
+    return { ...c, res, label: tile ? TERRAIN[tile.terrain].label : '', river: res === 'food' && isRiverside(c.x, c.y) };
   });
 }
 
@@ -74,7 +80,7 @@ export function incomeOf(db, playerId) {
   const bonus = 1 + town.gatherBonus(cellsOf(db, playerId)) + works.gatherBonus(works.houseStage(db, house));
   const out = {};
   for (const c of crewsOf(db, playerId)) {
-    if (c.res && c.villagers) out[c.res] = (out[c.res] || 0) + c.villagers * YIELD_PER_VILLAGER_HOUR * bonus;
+    if (c.res && c.villagers) out[c.res] = (out[c.res] || 0) + c.villagers * YIELD_PER_VILLAGER_HOUR * bonus * (c.river ? 1 + RIVER_FOOD_BONUS : 1);
   }
   return out;
 }
@@ -467,7 +473,7 @@ export function worldView(db, now = Date.now()) {
     size: SIZE,
     houses: HOUSES,
     terrain: TERRAIN,
-    tiles: island.map((t) => t.terrain),
+    tiles: island.map((t) => t.terrain), rivers, riverBonus: RIVER_FOOD_BONUS,
     plots, crews, works: works.allViews(db), expeditions: expeditions.allSites(),
     buildings: town.BUILDINGS, plotW: town.PLOT_W, plotH: town.PLOT_H, aftermath,
   };

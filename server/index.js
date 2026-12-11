@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { extname, join, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
+import { createPresence, actEvent } from './presence.js';
 import { openDb } from './db.js';
 import * as game from './game.js';
 import * as auth from './auth.js';
@@ -15,6 +16,7 @@ import * as expeditions from './expeditions.js';
 import * as chat from './chat.js';
 import * as admin from './admin.js';
 import * as reminders from './reminders.js';
+import * as works from './works.js';
 
 const PORT = Number(process.env.PORT || 3000);
 const DEV = process.env.DEV === '1';
@@ -69,6 +71,21 @@ function broadcastWorld() {
   const msg = JSON.stringify({ type: 'world' });
   for (const client of wss.clients) if (client.readyState === 1) client.send(msg);
 }
+
+// Who's on the island right now. Each open page reports the tile it is looking at; everyone gets the list.
+const presence = createPresence();
+let presenceDirty = false;
+function sendAll(obj) {
+  if (!wss) return;
+  const msg = JSON.stringify(obj);
+  for (const client of wss.clients) if (client.readyState === 1) client.send(msg);
+}
+setInterval(() => {
+  if (!presenceDirty || !wss) return;
+  presenceDirty = false;
+  sendAll({ type: 'presence', list: presence.list() });
+}, 2000);
+setInterval(() => { presenceDirty = true; }, 30_000); // stale players drop off even when nobody moves
 
 // Send a chat message to every open page of that House.
 function broadcastChat(msg) {
@@ -223,8 +240,14 @@ async function handleApi(req, res, url) {
 
   const action = actions[key];
   if (!action) return send(res, 404, { error: 'Not found.' });
-  action(pid, await body(req));
+  const b = await body(req);
+  action(pid, b);
   if (changesWorld.has(key)) broadcastWorld();
+  try { // show the deed on everyone's map
+    const p = game.getPlayer(db, pid);
+    const ev = actEvent(key, p, b, p && p.house && key.includes('/haul') ? works.view(db, p.house) : null);
+    if (ev) sendAll(ev);
+  } catch (e) { console.error(e); }
   return send(res, 200, fullView(pid));
 }
 
@@ -273,7 +296,25 @@ const server = http.createServer(async (req, res) => {
 });
 
 wss = new WebSocketServer({ server, path: '/ws' });
-wss.on('connection', (ws, req) => { ws.pid = auth.playerFromSession(db, cookies(req).session) || null; });
+wss.on('connection', (ws, req) => {
+  ws.pid = auth.playerFromSession(db, cookies(req).session) || null;
+  if (ws.pid) ws.send(JSON.stringify({ type: 'presence', list: presence.list() }));
+  ws.on('message', (raw) => {
+    if (!ws.pid || raw.length > 200) return;
+    let m; try { m = JSON.parse(raw); } catch { return; }
+    if (m && m.type === 'look') {
+      const now = Date.now();
+      if (now - (ws.lastLook || 0) < 800) return; // at most a little over once a second
+      ws.lastLook = now;
+      const p = db.prepare('SELECT name, house FROM players WHERE id = ?').get(ws.pid);
+      if (presence.look(ws.pid, p, m.x, m.y, now)) presenceDirty = true;
+    }
+  });
+  ws.on('close', () => {
+    // Only drop them if this was their last open page.
+    if (ws.pid && ![...wss.clients].some((c) => c !== ws && c.pid === ws.pid && c.readyState === 1)) { presence.drop(ws.pid); presenceDirty = true; }
+  });
+});
 
 // Daily reminders: check every 5 minutes; they go out a little after the 6 AM reset.
 setInterval(() => { reminders.run(db, BASE_URL).catch((e) => console.error(e)); }, 5 * 60000);

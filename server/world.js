@@ -71,10 +71,14 @@ function toAtlasQuarter(x, y) {
   }
 }
 
-function terrainAt(x, y, coarse, fine, kind) {
+function heightAt(x, y, coarse, fine) {
   const c = (SIZE - 1) / 2;
   const d = Math.hypot(x - c, y - c) / c; // 0 at centre, about 1 at the edge
-  const h = 0.6 * coarse(x, y) + 0.4 * fine(x, y) - d * d * 0.95 + 0.38;
+  return 0.6 * coarse(x, y) + 0.4 * fine(x, y) - d * d * 0.95 + 0.38;
+}
+
+function terrainAt(x, y, coarse, fine, kind) {
+  const h = heightAt(x, y, coarse, fine);
   if (h < 0.2) return 'water';
   if (h < 0.26) return 'sand';
   if (h > 0.74) return 'peak';
@@ -98,6 +102,55 @@ export function generateIsland(seed = 12900) {
     }
   }
   return tiles;
+}
+
+// Rivers, the way mapgen4 makes them: start high in the hills and always step to the lowest neighbour
+// until the sea. Worked out in the Atlas quarter and turned into the other three, so every House gets the same rivers.
+// They don't change the ground they run through; they water it (fields beside a river grow more).
+export function generateRivers(seed = 12900, tiles = generateIsland(seed)) {
+  const coarse = noiseField(seed, 12);
+  const fine = noiseField(seed + 1, 4);
+  const half = SIZE / 2;
+  const h = (x, y) => heightAt(x, y, coarse, fine);
+  const t = (x, y) => tiles[y * SIZE + x].terrain;
+  const r = rng(seed + 77);
+  // Springs: high ground in the Atlas quarter, a few tiles apart, not on the peaks themselves.
+  const springs = [];
+  for (let y = 2; y < half - 1; y++) for (let x = 2; x < half - 1; x++) {
+    const v = h(x, y);
+    if (v > 0.6 && v < 0.74 && r() < 0.5 && springs.every(([sx, sy]) => Math.abs(sx - x) + Math.abs(sy - y) > 9)) springs.push([x, y]);
+  }
+  const paths = [];
+  for (const [sx, sy] of springs.slice(0, 3)) {
+    const path = [[sx, sy]], seen = new Set([`${sx},${sy}`]);
+    let [x, y] = [sx, sy];
+    for (let step = 0; step < 60; step++) {
+      let best = null;
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const nx = x + dx, ny = y + dy;
+        if (nx < 0 || ny < 0 || nx >= SIZE || ny >= SIZE || seen.has(`${nx},${ny}`)) continue;
+        const v = h(nx, ny);
+        if (!best || v < best[2]) best = [nx, ny, v];
+      }
+      if (!best) break;
+      [x, y] = best; seen.add(`${x},${y}`); path.push([x, y]);
+      if (t(x, y) === 'water') break;
+      // A river that would cross into another House's land stops in a lake-less marsh: keep it home.
+      if (x >= half || y >= half) { path.pop(); break; }
+    }
+    if (path.length >= 5 && t(...path[path.length - 1]) === 'water') paths.push(path);
+  }
+  // Turn the Atlas rivers into the other quarters (the inverse of toAtlasQuarter).
+  const m = SIZE - 1;
+  const turns = [(x, y) => [x, y], (x, y) => [m - y, x], (x, y) => [m - x, m - y], (x, y) => [y, m - x]];
+  return turns.flatMap((f) => paths.map((p) => p.map(([x, y]) => f(x, y))));
+}
+
+// Land tiles a river runs through or beside.
+export function riversideSet(rivers) {
+  const set = new Set();
+  for (const p of rivers) for (const [x, y] of p) for (const [dx, dy] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) set.add(`${x + dx},${y + dy}`);
+  return set;
 }
 
 export function tileAt(tiles, x, y) {
