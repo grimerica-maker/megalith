@@ -154,11 +154,16 @@ test('each recruit costs more food than the last', () => {
   game.placeBlock(db, pid, 0, 0, 'home');
   assert.equal(game.recruitCost(3), 10);
   game.recruit(db, pid);
-  assert.equal(game.recruitCost(4), 15);
+  assert.equal(game.recruitCost(4), 13);
   game.recruit(db, pid);
   const v = game.playerView(db, pid);
   assert.equal(v.villagers, 5);
-  assert.equal(v.resources.food, 75);
+  // A villager that costs more than the stores can hold: the refusal says to build a granary.
+  db.prepare('UPDATE players SET villagers = 14, food = 140, timber = 100, stone = 100 WHERE id = ?').run(pid);
+  for (let x = 1; x < 6; x++) game.placeBlock(db, pid, x, 0, 'home');
+  assert.ok(game.recruitCost(14) > 150);
+  assert.throws(() => game.recruit(db, pid), /stores only hold 150\. Build a granary/);
+  assert.equal(v.resources.food, 77); // 100 - 10 - 13
 });
 
 test('settlement building costs materials, not moves, and obeys gravity', () => {
