@@ -109,3 +109,53 @@ A bot plays a whole 84-day season three ways (every day, every other day, once a
 - Found: all three expeditions can be finished, and every hint leads forward. Shortest solves: Drowned Temple 14 actions,
   Scribe's Cave 16, Watchers' Hill 14. The hardest single step is the water puzzle (7 actions to measure exactly 4).
 - Changed: hints now report their step number, so the solver (and anything later) can tell progress from going in circles.
+
+## Cycle 15 (Dec 11): fresh myths for the whole season
+- Found: 34 daily myths for an 84-day season, so a daily player saw the first one again on day 35, and everything twice
+  or more by the Flood.
+- Changed: 22 more, written fresh (56 in all): 9 riddles from flood and catastrophe stories not yet used (the Greek couple who
+  threw stones that became people, the son who dug channels instead of walls, the giant who floated in a mill-box, the lost
+  land of the first poets, the king's enclosure against the great winter, the Baltic nutshell boat, the Welsh lake monster,
+  the man on the floating skin) and 13 new glyph tablets using the same 15 marks. Indigenous North American and Australian
+  stories are left out on purpose. Checked: no duplicate ids, every answer valid.
+- Result: no repeat until day 57.
+
+## Cycle 16 (Dec 11): surf
+- Changed: white surf breaks along every edge where water meets land, a few pixels at a time, each stretch on its own beat.
+  Worked out once when the island loads; each frame only draws the pixels that are showing.
+
+## Cycle 17 (Dec 11): the morning after the Flood
+- Played the morning after the Great Flood in the browser: the Flood screen, the score breakdown, the House table and
+  "Begin season 2" all work, and the island underneath shows the ruins.
+- Found: when the Flood shrank a player's crews, any crew left with nobody was deleted, so starting season 2 cost a move
+  per resource just to get back to work, the same trap as cycle 2.
+- Changed: emptied sites survive the Flood. With the Gather sheet's one-tap button, getting everyone back to work in
+  season 2 is free.
+
+## Cycle 18 (Dec 11): two seasons back to back
+- Bot: `SEASONS=2 node --no-warnings test/season-bot.mjs` now plays through the Flood into season 2 and reports every Flood.
+  The bot also plays the Flood's own day now, so the numbers are slightly higher than in cycle 0.
+- Found: season 2 works as designed. Walls reset to 0, the megalith starts again, stores keep their tier's share, buildings
+  stand (an unbroken settlement keeps them all), and the daily player scores the same again (1368 then 1386, both Unbroken).
+- Current results, season 1: daily 1368 Unbroken, every other day 761 Survived, weekly 225 Scattered.
+
+## Cycle 19 (Dec 11): the Codex catches up
+- Found: the Codex (the ? button) had two "Great Flood" pages, and the second was out of date and contradicted the first: it
+  said everything is swept away and mentioned carving messages, which the game doesn't have. Nothing mentioned work
+  parties, the House race, streaks, Ask Ena or day and night.
+- Changed: removed the stale page. New "Every day" page: what a five-minute day looks like, the streak and its gifts, the
+  Mountain-time clock and the creeping sea. Megaliths now explains the work party and the House race; Expeditions points to
+  Ask Ena.
+
+## Cycle 20 (Dec 11): full regression
+- Ran every browser walkthrough against fresh data: the newcomer from sign-up through the tutorial and day one, the work
+  party, 120 taps on map squares, an expedition with Ask Ena, the Goals and House race, losing and regaining signal, and the
+  small-phone layout. No script errors anywhere; 44 automated tests pass; the server log is clean.
+- Taps: 111 of 120 landed on the square drawn under the finger. The other 9 were on spots covered by the panel, a hut,
+  or a taller square in front, where the picker correctly chose what is drawn on top.
+
+## Where things stand, and ideas for next time
+- Balance (one season): daily 1368 Unbroken, every other day 761 Survived, weekly 225 Scattered.
+- Strongholds get harder each month: a fair shot topples the banner 80% / 57% / 45% of the time.
+- Next ideas: more expeditions (each is about 15 actions; players will finish all three in a week or two); a House goal
+  each week that everyone in the House works on together; sound effects for the night.
