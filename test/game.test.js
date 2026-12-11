@@ -918,3 +918,15 @@ test("goals show progress, and the later goals appear once the first week's are 
   g = tut.goalsView(db, p());
   assert.ok(g.some((x) => x.id === 'haul5' && x.later && x.need === 5));
 });
+
+test('the Flood preview scores like the real Flood and says how far to the next tier', () => {
+  const db = openDb(':memory:');
+  const pid = newPlayer(db, 'fp@example.com');
+  game.joinHouse(db, pid, 'Flo', 'mneseus');
+  db.prepare('UPDATE players SET fortify = 10, hauled = 2 WHERE id = ?').run(pid);
+  const f = game.floodPreview(db, pid);
+  assert.equal(f.parts.walls, 20); assert.equal(f.parts.hauling, 6);
+  assert.equal(f.tier.id, 'lost');
+  assert.equal(f.next.at, 120);
+  assert.equal(f.score, Object.values(f.parts).reduce((a, b) => a + b, 0));
+});
