@@ -52,16 +52,19 @@
   </header>
 
   <section id="panel" class="hidden">
+    <button id="panel-min" class="panel-min" aria-label="Fold the panel">▾</button>
     <div id="tile-info"></div>
     <div id="tile-actions"></div>
-    <button id="btn-gather" class="gather-btn">Gather supplies<i class="dot hidden" id="gather-dot"></i></button>
-    <div class="row">
-      <button id="btn-fortify">Fortify <small>1 move · 3 stone</small></button>
-      <button id="btn-recruit">Recruit</button>
-      <button id="btn-plot">Settlement</button>
-      <button id="btn-goals">Goals</button>
+    <div class="panel-actions">
+      <p id="panel-msg" class="msg"></p>
+      <button id="btn-gather" class="gather-btn">Gather supplies<i class="dot hidden" id="gather-dot"></i></button>
+      <div class="row">
+        <button id="btn-fortify">Fortify <small>1 move · 3 stone</small></button>
+        <button id="btn-recruit">Recruit</button>
+        <button id="btn-plot">Settlement</button>
+        <button id="btn-goals">Goals</button>
+      </div>
     </div>
-    <p id="panel-msg" class="msg"></p>
   </section>
 
   <!-- Plot editor -->

@@ -333,7 +333,7 @@ function endPointer(e) {
   if (wasTap && world && me && me.house) {
     const r = canvas.getBoundingClientRect();
     const t = screenToTile(e.clientX - r.left, e.clientY - r.top);
-    if (t) { selected = t; renderPanel(); firstTimeHint(t); requestAnimationFrame(draw); }
+    if (t) { selected = t; $('panel').classList.remove('min'); renderPanel(); firstTimeHint(t); requestAnimationFrame(draw); }
   }
 }
 canvas.addEventListener('pointerup', endPointer);
@@ -365,6 +365,7 @@ function renderHud() {
 
 // ---------- what to do next, and today's list ----------
 function jumpTo(x, y) {
+  $('panel').classList.remove('min');
   selected = { x, y };
   const [cx, cy] = iso(x, y);
   cam.x = cx; cam.y = cy + ($('panel').offsetHeight * 0.45) / cam.zoom;
@@ -503,8 +504,15 @@ function renderDragon() {
   const where = d.next.houses ? ` on ${d.next.houses.map((h) => HOUSE_SHORT[h]).join(' & ')}` : ', place unknown';
   const walls = me.fortify + (me.wallsBonus || 0);
   const safe = walls >= d.next.wallsNeeded;
-  el.innerHTML = `☄ <b>Day ${d.day} of ${d.days}</b> · ${d.next.label} ${when}${where} · ` +
-    (safe ? `your ${walls} walls are enough` : `needs ${d.next.wallsNeeded} walls, you have <b>${walls}</b>`);
+  if (innerWidth < 430) {
+    // Short form for small phones.
+    const whenS = d.next.inDays === 1 ? 'tomorrow' : `in ${d.next.inDays}d`;
+    const whereS = d.next.houses ? ` · ${d.next.houses.map((h) => HOUSE_SHORT[h]).join(' & ')}` : '';
+    el.innerHTML = `☄ <b>Day ${d.day}/${d.days}</b> · ${d.next.label} ${whenS}${whereS} · walls <b>${walls}/${d.next.wallsNeeded}</b>${safe ? ' ✓' : ''}`;
+  } else {
+    el.innerHTML = `☄ <b>Day ${d.day} of ${d.days}</b> · ${d.next.label} ${when}${where} · ` +
+      (safe ? `your ${walls} walls are enough` : `needs ${d.next.wallsNeeded} walls, you have <b>${walls}</b>`);
+  }
   el.classList.toggle('near', d.next.inDays <= 2 && !safe);
 }
 $('dragon').onclick = () => { codexPage = 0; renderCodex(); $('codex').classList.remove('hidden'); };
@@ -1103,6 +1111,11 @@ function openGoals() {
   $('goals').classList.remove('hidden');
 }
 $('btn-goals').onclick = openGoals;
+$('panel-min').onclick = () => {
+  const min = $('panel').classList.toggle('min');
+  try { localStorage.setItem('panelMin', min ? '1' : '0'); } catch {}
+};
+try { if (localStorage.getItem('panelMin') === '1') $('panel').classList.add('min'); } catch {}
 
 // ---------- Gather sheet: the easy way to get supplies ----------
 const SUPPLIES = [
