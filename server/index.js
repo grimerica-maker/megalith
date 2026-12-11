@@ -8,6 +8,7 @@ import { openDb } from './db.js';
 import * as game from './game.js';
 import * as auth from './auth.js';
 import * as tut from './tutorial.js';
+import * as raid from './raid.js';
 
 const PORT = Number(process.env.PORT || 3000);
 const DEV = process.env.DEV === '1';
@@ -75,6 +76,7 @@ function fullView(pid) {
       ? { glyphs: tut.FIRST_TABLET.glyphs, lexicon: tut.FIRST_TABLET.lexicon } : null,
   };
   view.goals = p.house ? tut.goalsView(db, p) : [];
+  view.liveRaid = db.prepare(`SELECT id FROM raids WHERE attacker_id = ? AND status = 'live'`).get(pid)?.id || null;
   return view;
 }
 
@@ -115,6 +117,33 @@ async function handleApi(req, res, url) {
   if (key === 'POST /api/logout') {
     db.prepare('DELETE FROM sessions WHERE token = ?').run(cookies(req).session);
     return send(res, 200, { ok: true }, { 'Set-Cookie': 'session=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax' });
+  }
+
+  // Raids answer with the raid, not the player.
+  if (key === 'POST /api/raid/check') {
+    const b = await body(req);
+    const me = game.settle(db, pid);
+    const target = db.prepare('SELECT * FROM players WHERE id = ?').get(Number(b.target));
+    const reason = raid.raidCheck(db, me, target);
+    return send(res, 200, { ok: !reason, reason });
+  }
+  if (key === 'POST /api/raid/start') return send(res, 200, raid.start(db, pid, (await body(req)).target));
+  if (key === 'POST /api/raid/shoot') {
+    const b = await body(req);
+    return send(res, 200, raid.shoot(db, b.id, pid, b.angle, b.power));
+  }
+  if (key === 'POST /api/raid/finish') {
+    const b = await body(req);
+    raid.finish(db, b.id, pid);
+    return send(res, 200, raid.view(db, b.id, pid));
+  }
+  if (req.method === 'GET' && url.pathname.startsWith('/api/raid/')) {
+    const id = Number(url.pathname.split('/').pop());
+    return send(res, 200, raid.view(db, id, pid, url.searchParams.get('replay') === '1'));
+  }
+  if (key === 'POST /api/peaceful') {
+    raid.setPeaceful(db, pid, !!(await body(req)).on);
+    return send(res, 200, fullView(pid));
   }
 
   const action = actions[key];

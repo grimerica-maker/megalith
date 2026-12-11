@@ -1,20 +1,16 @@
-// Game rules for the first build piece: moves, villagers, gathering and plots.
+// Game rules: moves, villagers, gathering and your settlement.
 import { HOUSES, TERRAIN, SIZE, generateIsland, tileAt } from './world.js';
+import * as town from './settlement.js';
 
 export const MOVES_PER_DAY = 3;
 export const RESET_HOUR = 6; // 6 AM Mountain time, the same moment for everyone
 export const RESET_TZ = 'America/Edmonton';
-export const PLOT_SIZE = 8;
 export const START_VILLAGERS = 3;
 export const YIELD_PER_VILLAGER_HOUR = 1;
 
-// What a block on your plot costs. Plot building takes no moves.
-export const BLOCKS = {
-  stone: { label: 'Dressed stone', cost: { stone: 2 } },
-  timber: { label: 'Timber frame', cost: { timber: 2 } },
-  home: { label: 'Home', cost: { timber: 4, stone: 2 } },
-  gold: { label: 'Orichalcum inlay', cost: { ore: 1, stone: 1 } },
-};
+export function cellsOf(db, playerId) {
+  return db.prepare('SELECT bx, by, kind FROM plot_blocks WHERE player_id = ?').all(playerId);
+}
 
 export const island = generateIsland();
 
@@ -69,7 +65,8 @@ export function settle(db, playerId, now = Date.now()) {
     const tile = tileAt(island, order.x, order.y);
     const res = tile && TERRAIN[tile.terrain].yields;
     if (res) {
-      const amount = order.villagers * YIELD_PER_VILLAGER_HOUR * hours;
+      const bonus = 1 + town.gatherBonus(cellsOf(db, playerId));
+      const amount = order.villagers * YIELD_PER_VILLAGER_HOUR * hours * bonus;
       db.prepare(`UPDATE players SET ${res} = ${res} + ? WHERE id = ?`).run(amount, playerId);
     }
   }
@@ -101,6 +98,8 @@ export function joinHouse(db, playerId, name, house, now = Date.now()) {
   if (!plot) fail('That House has no free land left. Try another.');
   db.prepare('UPDATE players SET name = ?, house = ?, plot_x = ?, plot_y = ?, settled_at = ? WHERE id = ?')
     .run(clean, house, plot.x, plot.y, now, playerId);
+  db.prepare('INSERT OR IGNORE INTO plot_blocks (player_id, bx, by, kind) VALUES (?, ?, ?, ?)')
+    .run(playerId, town.BANNER_SPOT.bx, town.BANNER_SPOT.by, 'banner');
   log(db, playerId, `You joined the ${HOUSES.find((h) => h.id === house).name}. Your plot is ready.`, now);
   return getPlayer(db, playerId);
 }
@@ -139,6 +138,7 @@ export function fortify(db, playerId, now = Date.now()) {
 export function recruit(db, playerId, now = Date.now()) {
   const p = settle(db, playerId, now);
   if (!p.house) fail('Join a House first.');
+  if (p.villagers >= town.housing(cellsOf(db, playerId))) fail('No room. Build a home on your plot to house more villagers.');
   const cost = recruitCost(p.villagers);
   if (p.food < cost) fail(`The next villager needs ${cost} food. You have ${Math.floor(p.food)}.`);
   db.prepare('UPDATE players SET food = food - ?, villagers = villagers + 1 WHERE id = ?').run(cost, playerId);
@@ -146,26 +146,25 @@ export function recruit(db, playerId, now = Date.now()) {
   return getPlayer(db, playerId);
 }
 
-// Free: place or clear a block on your own plot. Blocks cost resources, not moves.
+// Free: place or clear a building in your settlement. Buildings cost materials, not moves.
 export function placeBlock(db, playerId, bx, by, kind, now = Date.now()) {
   const p = settle(db, playerId, now);
   if (!p.house) fail('Join a House first.');
   bx = Math.floor(Number(bx)); by = Math.floor(Number(by));
-  if (!(bx >= 0 && by >= 0 && bx < PLOT_SIZE && by < PLOT_SIZE)) fail('That spot is outside your plot.');
-  const existing = db.prepare('SELECT kind FROM plot_blocks WHERE player_id = ? AND bx = ? AND by = ?')
-    .get(playerId, bx, by);
+  const cells = cellsOf(db, playerId);
   if (kind === 'clear') {
-    if (!existing) return getPlayer(db, playerId);
+    const err = town.clearError(cells, bx, by);
+    if (err) fail(err);
     db.prepare('DELETE FROM plot_blocks WHERE player_id = ? AND bx = ? AND by = ?').run(playerId, bx, by);
     return getPlayer(db, playerId);
   }
-  const block = BLOCKS[kind];
-  if (!block) fail('Unknown block.');
-  if (existing) fail('Clear that spot first.');
-  for (const [res, amt] of Object.entries(block.cost)) {
-    if (p[res] < amt) fail(`${block.label} needs ${amt} ${res}.`);
+  const err = town.placementError(cells, bx, by, kind);
+  if (err) fail(err);
+  const b = town.BUILDINGS[kind];
+  for (const [res, amt] of Object.entries(b.cost)) {
+    if (p[res] < amt) fail(`${b.label} needs ${amt} ${res === 'ore' ? 'orichalcum' : res}.`);
   }
-  for (const [res, amt] of Object.entries(block.cost)) {
+  for (const [res, amt] of Object.entries(b.cost)) {
     db.prepare(`UPDATE players SET ${res} = ${res} - ? WHERE id = ?`).run(amt, playerId);
   }
   db.prepare('INSERT INTO plot_blocks (player_id, bx, by, kind) VALUES (?, ?, ?, ?)').run(playerId, bx, by, kind);
@@ -176,7 +175,7 @@ export function placeBlock(db, playerId, bx, by, kind, now = Date.now()) {
 export function playerView(db, playerId, now = Date.now()) {
   const p = settle(db, playerId, now);
   const order = db.prepare('SELECT x, y, villagers FROM orders WHERE player_id = ?').get(playerId) || null;
-  const blocks = db.prepare('SELECT bx, by, kind FROM plot_blocks WHERE player_id = ?').all(playerId);
+  const blocks = cellsOf(db, playerId);
   const since = p.last_seen || 0;
   const report = db.prepare('SELECT at, text FROM events WHERE player_id = ? AND at > ? ORDER BY at DESC LIMIT 20')
     .all(playerId, since);
@@ -187,6 +186,7 @@ export function playerView(db, playerId, now = Date.now()) {
     villagers: p.villagers, fortify: p.fortify,
     movesLeft: movesLeft(p, now), movesPerDay: MOVES_PER_DAY,
     nextRecruitCost: recruitCost(p.villagers),
+    housing: town.housing(blocks), gatherBonus: town.gatherBonus(blocks), peaceful: !!p.peaceful,
     order, blocks, report,
   };
 }
@@ -201,6 +201,6 @@ export function worldView(db) {
     terrain: TERRAIN,
     tiles: island.map((t) => t.terrain),
     plots, crews,
-    blocks: BLOCKS, plotSize: PLOT_SIZE,
+    buildings: town.BUILDINGS, plotW: town.PLOT_W, plotH: town.PLOT_H,
   };
 }

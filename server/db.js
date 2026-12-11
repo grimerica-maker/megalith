@@ -54,6 +54,19 @@ export function openDb(file = process.env.DB_FILE || 'megalith.db') {
     );
 
     -- First-week goals a player has claimed the reward for.
+    -- A catapult raid: the level as it was at the start, and every shot fired.
+    CREATE TABLE IF NOT EXISTS raids (
+      id INTEGER PRIMARY KEY,
+      attacker_id INTEGER NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+      defender_id INTEGER NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+      level TEXT NOT NULL,
+      shots TEXT NOT NULL DEFAULT '[]',
+      seed INTEGER NOT NULL,
+      status TEXT NOT NULL DEFAULT 'live',
+      result TEXT,
+      created_at INTEGER NOT NULL
+    );
+
     CREATE TABLE IF NOT EXISTS goal_claims (
       player_id INTEGER NOT NULL REFERENCES players(id) ON DELETE CASCADE,
       goal TEXT NOT NULL,
@@ -70,8 +83,17 @@ export function openDb(file = process.env.DB_FILE || 'megalith.db') {
     );
   `);
   // Columns added after the first release. Adding one that exists throws, which is fine.
-  for (const sql of ['ALTER TABLE players ADD COLUMN tutorial_step INTEGER NOT NULL DEFAULT 0']) {
+  for (const sql of [
+    'ALTER TABLE players ADD COLUMN tutorial_step INTEGER NOT NULL DEFAULT 0',
+    'ALTER TABLE players ADD COLUMN peaceful INTEGER NOT NULL DEFAULT 0',
+  ]) {
     try { db.exec(sql); } catch { /* already there */ }
   }
+  // Plots from the first build used flat blocks. Map them onto settlement buildings.
+  db.exec(`UPDATE OR IGNORE plot_blocks SET kind = 'wall_stone' WHERE kind = 'stone';
+           UPDATE OR IGNORE plot_blocks SET kind = 'wall_timber' WHERE kind = 'timber';
+           DELETE FROM plot_blocks WHERE kind NOT IN ('wall_stone','wall_timber','home','granary','workshop','tower',
+             'temple','observatory','shelter','vault','banner');
+           DELETE FROM plot_blocks WHERE bx >= 12 OR by >= 8;`);
   return db;
 }

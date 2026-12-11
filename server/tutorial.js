@@ -50,7 +50,7 @@ function done(db, p, step) {
       return !!o && TERRAIN[island[o.y * SIZE + o.x].terrain].yields === 'stone';
     }
     case 'build':
-      return db.prepare('SELECT COUNT(*) AS n FROM plot_blocks WHERE player_id = ?').get(p.id).n > 0;
+      return db.prepare(`SELECT COUNT(*) AS n FROM plot_blocks WHERE player_id = ? AND kind != 'banner'`).get(p.id).n > 0;
     case 'recruit':
       return p.villagers >= 4;
     default:
@@ -88,13 +88,15 @@ export const GOALS = [
   { id: 'stone25', label: 'Stockpile 25 stone', reward: { food: 10 }, test: (p) => p.stone >= 25 },
   { id: 'villagers5', label: 'Grow your crew to 5 villagers', reward: { stone: 10 }, test: (p) => p.villagers >= 5 },
   { id: 'fortify1', label: 'Fortify your sea wall once', reward: { timber: 8 }, test: (p) => p.fortify >= 1 },
-  { id: 'blocks6', label: 'Place 6 blocks on your plot', reward: { food: 10 }, test: (p, s) => s.blocks >= 6 },
-  { id: 'home', label: 'Build a home on your plot', reward: { stone: 8, timber: 4 }, test: (p, s) => s.homes >= 1 },
+  { id: 'blocks6', label: 'Raise 6 buildings in your settlement', reward: { food: 10 }, test: (p, s) => s.blocks >= 6 },
+  { id: 'home', label: 'Build a home', reward: { stone: 8, timber: 4 }, test: (p, s) => s.homes >= 1 },
+  { id: 'tower', label: 'Build a tower to guard your settlement', reward: { timber: 6 }, test: (p, s) => s.towers >= 1 },
 ];
 
 function stats(db, playerId) {
-  const r = db.prepare(`SELECT COUNT(*) AS blocks, SUM(kind = 'home') AS homes FROM plot_blocks WHERE player_id = ?`).get(playerId);
-  return { blocks: r.blocks, homes: r.homes || 0 };
+  const r = db.prepare(`SELECT SUM(kind != 'banner') AS blocks, SUM(kind = 'home') AS homes, SUM(kind = 'tower') AS towers
+    FROM plot_blocks WHERE player_id = ?`).get(playerId);
+  return { blocks: r.blocks || 0, homes: r.homes || 0, towers: r.towers || 0 };
 }
 
 export function goalsView(db, p) {
