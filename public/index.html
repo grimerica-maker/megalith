@@ -51,6 +51,36 @@
     </div>
   </section>
 
+  <!-- The lobby: play a live or slow game, games waiting for players, your last results, the leaderboard -->
+  <section id="lobby" class="screen title-screen lobby hidden">
+    <div class="title">
+      <h1>MEGALITH</h1>
+      <p class="sub">Before the Flood</p>
+    </div>
+    <div class="card title-card lobby-card">
+      <div id="lobby-me" class="lobby-me"></div>
+      <div id="lobby-mine"></div>
+      <div id="lobby-new">
+        <h2>Play a game</h2>
+        <p class="hint">Up to 8 players, two to each House, from the first dawn to the Great Flood. Computer-run players take any empty seats, so you can start alone.</p>
+        <label for="lobby-name">Your name</label>
+        <input id="lobby-name" maxlength="24" placeholder="e.g. Ilun of the Shore">
+        <p class="lobby-label">Your House</p>
+        <div id="lobby-house" class="lobby-house"></div>
+        <div class="lobby-kinds">
+          <button id="play-live">Live game <small>about 35 minutes · a new day every 75 seconds</small></button>
+          <button id="play-slow" class="secondary">Slow game <small>four weeks · a new day every morning</small></button>
+        </div>
+        <p id="lobby-msg" class="msg"></p>
+      </div>
+      <div id="lobby-open"></div>
+      <div id="lobby-history"></div>
+      <div id="lobby-board"></div>
+      <button id="lobby-island" class="secondary hidden">Back to the island</button>
+    </div>
+  </section>
+  <div id="results" class="screen hidden"><div class="card" id="results-card"></div></div>
+
   <div id="mapctl" class="mapctl hidden">
     <button id="zoom-in" aria-label="Zoom in">+</button>
     <button id="zoom-out" aria-label="Zoom out">−</button>
@@ -66,6 +96,7 @@
     <div class="res" id="res"></div>
     <div class="hud-right">
       <div id="online" class="online hidden" title="Players on the island right now"></div>
+      <div id="dawn" class="dawn hidden" title="When the next day begins"></div>
       <div class="moves" id="moves" title="Moves left today"></div>
       <button id="btn-raid" class="icon" aria-label="Storm a stronghold">⚔</button>
       <button id="btn-myth" class="icon" aria-label="Today's myth">✶<i class="dot hidden" id="myth-dot"></i></button>
@@ -240,6 +271,7 @@
   <!-- First-week goals -->
   <section id="goals" class="screen hidden">
     <div class="card">
+      <div id="game-box" class="game-box"></div>
       <h2>The race of the Houses</h2>
       <p class="hint">Every great stone hauled raises a House's megalith. Each stage helps everyone in it, and counts at the Flood.</p>
       <div id="standings" class="standings"></div>

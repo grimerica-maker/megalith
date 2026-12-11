@@ -1052,6 +1052,8 @@ function renderHud() {
   $('btn-goals').title = ready ? `${ready} ${ready === 1 ? 'reward' : 'rewards'} ready to claim` : '';
   renderDragon();
   renderNext();
+  if (me.board && me.board.nextDawnIn != null) dawnAt = Date.now() + me.board.nextDawnIn;
+  renderDawn();
 }
 
 // Tap anything in the top bar to learn what it is for and where it comes from.
@@ -1909,6 +1911,160 @@ function renderJoin() {
   });
 }
 
+// ---------- the lobby: games to join, your last results, the leaderboard ----------
+let lobbyData = null, lobbyTimer = null, lobbyHouse = null;
+const HOUSE_LIST = () => (world && world.houses) || [];
+const mmss = (ms) => { const t = Math.max(0, Math.ceil(ms / 1000)); return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`; };
+
+async function openLobby() {
+  for (const id of ['hud', 'panel', 'mapctl', 'join', 'signin', 'plot', 'report', 'flood', 'results']) $(id).classList.add('hidden');
+  $('minimap').classList.add('hidden');
+  showIslandBehind();
+  $('lobby').classList.remove('hidden');
+  if (!lobbyHouse) { const inv = invite(); lobbyHouse = (inv && inv.house) || (me && me.house) || (HOUSE_LIST()[0] || {}).id; }
+  if (!$('lobby-name').value) $('lobby-name').value = (me && me.name) || '';
+  await refreshLobby();
+  clearInterval(lobbyTimer);
+  lobbyTimer = setInterval(() => { if (!$('lobby').classList.contains('hidden') && !document.hidden) refreshLobby(); }, 3000);
+}
+function closeLobby() { clearInterval(lobbyTimer); lobbyTimer = null; $('lobby').classList.add('hidden'); }
+
+async function refreshLobby() {
+  try { [lobbyData, me] = await Promise.all([api('/api/lobby'), api('/api/me')]); } catch (e) { say($('lobby-msg'), e.message, true); return; }
+  // The game has started: in you go.
+  if (me.board && me.board.status === 'live') { closeLobby(); await refreshWorld(); enterGame(); return; }
+  renderLobby();
+}
+
+function seatsHtml(b) {
+  return `<div class="lobby-seats">${HOUSE_LIST().map((h) => {
+    const here = b.players.filter((p) => p.house === h.id);
+    const names = here.map((p) => `${escapeHtml(p.name)}${p.bot ? ' <i>(computer)</i>' : ''}`);
+    while (names.length < b.perHouse) names.push('<i>open seat</i>');
+    return `<div style="--hc:${h.color}"><b>${escapeHtml(h.name.replace('House of ', ''))}</b><br>${names.join('<br>')}</div>`;
+  }).join('')}</div>`;
+}
+
+function renderLobby() {
+  const L = lobbyData; if (!L) return;
+  $('lobby-me').innerHTML = `<span>Rating <b>${L.rating}</b></span><span>Games <b>${L.games}</b></span><span>Wins <b>${L.wins}</b></span>`;
+  const b = me.board;
+  // Waiting for a game to start.
+  if (b && b.status === 'open') {
+    const humans = b.players.filter((p) => !p.bot).length;
+    $('lobby-mine').innerHTML = `<h2>${escapeHtml(b.name)} · ${b.label}</h2>` +
+      `<p>${humans} of ${b.seats} seats taken. ${b.kind === 'live' ? `Starts in <b>${mmss(b.startsIn)}</b>, or as soon as it's full.` : `Starts within <b>${Math.ceil(b.startsIn / 3600000)} hours</b>, or as soon as it's full.`} Computer-run players take the empty seats.</p>` +
+      seatsHtml(b) +
+      (b.createdBy === me.id ? '<button id="lobby-start">Start now</button>' : '') +
+      '<button id="lobby-leave" class="secondary">Leave this game</button>';
+    $('lobby-new').classList.add('hidden');
+    if ($('lobby-start')) $('lobby-start').onclick = () => lobbyAct('/api/board/start', {});
+    $('lobby-leave').onclick = () => lobbyAct('/api/board/leave', {});
+  } else {
+    $('lobby-new').classList.remove('hidden');
+    $('lobby-mine').innerHTML = b && b.status === 'done' && b.results ? lastGameHtml(b) : '';
+    if ($('see-results')) $('see-results').onclick = () => showResults(b);
+  }
+  $('lobby-house').innerHTML = HOUSE_LIST().map((h) => `<button type="button" data-h="${h.id}" class="${h.id === lobbyHouse ? 'sel' : ''}" style="--hc:${h.color}">${escapeHtml(h.name)}</button>`).join('');
+  $('lobby-house').querySelectorAll('button').forEach((x) => { x.onclick = () => { lobbyHouse = x.dataset.h; renderLobby(); }; });
+  // Games waiting for players.
+  const open = (L.open || []).filter((o) => !b || o.id !== b.id);
+  $('lobby-open').innerHTML = open.length ? `<h3>Games waiting for players</h3><ul class="lobby-list">${open.map((o) => {
+    const humans = o.players.filter((p) => !p.bot).length;
+    return `<li><span><b>${escapeHtml(o.name)}</b> · ${o.label}<small><br>${humans} of ${o.seats} · ${o.kind === 'live' ? `starts in ${mmss(o.startsIn)}` : 'starts within a day'}</small></span>` +
+      (b && b.status === 'open' ? '' : `<button data-join="${o.id}">Join</button>`) + '</li>';
+  }).join('')}</ul>` : '';
+  $('lobby-open').querySelectorAll('button[data-join]').forEach((x) => {
+    x.onclick = () => {
+      const o = open.find((g) => g.id === Number(x.dataset.join));
+      const full = (h) => o.players.filter((p) => p.house === h).length >= o.perHouse;
+      const house = !full(lobbyHouse) ? lobbyHouse : (HOUSE_LIST().find((h) => !full(h.id)) || {}).id;
+      lobbyAct('/api/board/join', { id: o.id, house, name: $('lobby-name').value });
+    };
+  });
+  // Your recent games and the leaderboard.
+  const hist = L.history || [];
+  $('lobby-history').innerHTML = hist.length ? `<h3>Your games</h3><ul class="lobby-list">${hist.map((g) =>
+    `<li><span><b>${ordinal(g.place)}</b> of ${g.players} · ${escapeHtml(g.name)}<small><br>${g.score} points · ${TIER_LABEL[g.tier] || g.tier}</small></span>` +
+    `<small>${g.rating_after - g.rating_before >= 0 ? '+' : ''}${g.rating_after - g.rating_before}</small></li>`).join('')}</ul>` : '';
+  const lb = L.leaderboard || [];
+  $('lobby-board').innerHTML = lb.length ? `<h3>Leaderboard</h3><ul class="lobby-list">${lb.map((r, i) =>
+    `<li${r.id === me.id ? ' class="me"' : ''}><span>${i + 1}. <b>${escapeHtml(r.name || '?')}</b><small> · ${r.games} ${r.games === 1 ? 'game' : 'games'}, ${r.wins} ${r.wins === 1 ? 'win' : 'wins'}</small></span><b>${r.rating}</b></li>`).join('')}</ul>` : '';
+  $('lobby-island').classList.toggle('hidden', !L.onIsland);
+}
+const TIER_LABEL = { unbroken: 'Unbroken', survived: 'Survived', scattered: 'Scattered', lost: 'Washed away' };
+const ordinal = (n) => `${n}${[, 'st', 'nd', 'rd'][n % 100 > 10 && n % 100 < 14 ? 0 : n % 10] || 'th'}`;
+
+function lastGameHtml(b) {
+  const mine = b.results.players.find((p) => p.id === me.id);
+  return `<h2>Your last game: ${escapeHtml(b.name)}</h2>` +
+    (mine ? `<p>You came <b>${ordinal(mine.place)}</b> of ${b.results.players.length}, with ${mine.score} points (${TIER_LABEL[mine.tier] || mine.tier}). Rating ${mine.rating} → <b>${mine.after}</b>.</p>` : '') +
+    '<button id="see-results" class="secondary">See the full results</button>';
+}
+
+async function lobbyAct(path, data) {
+  try {
+    say($('lobby-msg'), '');
+    me = await api(path, data);
+    await refreshWorld();
+    if (me.board && me.board.status === 'live') { closeLobby(); enterGame(); return; }
+    await refreshLobby();
+  } catch (e) { say($('lobby-msg'), e.message, true); }
+}
+$('play-live').onclick = () => lobbyAct('/api/board/quick', { kind: 'live', house: lobbyHouse, name: $('lobby-name').value });
+$('play-slow').onclick = () => lobbyAct('/api/board/quick', { kind: 'slow', house: lobbyHouse, name: $('lobby-name').value });
+$('lobby-island').onclick = async () => { closeLobby(); await refreshWorld(); enterGame(); };
+
+// The end of a game: where everyone placed, and what it did to ratings.
+function showResults(b) {
+  if (!b || !b.results) return;
+  const r = b.results;
+  $('results-card').innerHTML = `<h2>The Flood has come · ${escapeHtml(b.name)}</h2>` +
+    `<ol class="results-list">${r.players.map((p) => {
+      const d = (p.after ?? p.rating) - p.rating;
+      return `<li class="${p.id === me.id ? 'me' : ''}"><span class="pl">${p.place}</span><span>${escapeHtml(p.name)}${p.bot ? ' <i>(computer)</i>' : ''}` +
+        `<small>${escapeHtml((HOUSE_LIST().find((h) => h.id === p.house) || {}).name || '')} · ${TIER_LABEL[p.tier] || p.tier}</small></span>` +
+        `<span><b>${p.score}</b>${p.bot ? '' : `<span class="rt ${d >= 0 ? 'up' : 'down'}"><br>${d >= 0 ? '+' : ''}${d}</span>`}</span></li>`;
+    }).join('')}</ol>` +
+    `<p class="hint">Houses: ${r.houses.map((h, i) => `${i + 1}. ${escapeHtml(h.name.replace('House of ', ''))} (${h.avg})`).join(' · ')}</p>` +
+    '<button id="results-again">Play again</button><button id="results-look" class="secondary">Look around the island</button>';
+  $('results').classList.remove('hidden');
+  $('results-again').onclick = () => { $('results').classList.add('hidden'); openLobby(); };
+  $('results-look').onclick = () => $('results').classList.add('hidden');
+}
+
+// On a board, a small clock in the top bar counts down to the next dawn, and the page catches up when it comes.
+let dawnAt = 0, dawnBusy = false;
+function renderDawn() {
+  const b = me && me.board;
+  const el = $('dawn');
+  if (!b || b.status !== 'live' || b.nextDawnIn == null) { el.classList.add('hidden'); return; }
+  el.classList.remove('hidden');
+  const left = dawnAt - Date.now();
+  el.textContent = b.kind === 'live' ? `Day ${b.day}/${b.days} · ${mmss(left)}` : `Day ${b.day}/${b.days}`;
+  el.classList.toggle('soon', left < 10000);
+}
+async function catchUp() {
+  if (dawnBusy || !me) return;
+  dawnBusy = true;
+  try {
+    const before = me.movesLeft;
+    me = await api('/api/me');
+    await refreshWorld();
+    renderHud(); renderPanel();
+    if (!$('plot').classList.contains('hidden')) renderPlot();
+    if (me.board && me.board.status === 'done') { if (me.flood) api('/api/flood/seen', {}).catch(() => {}); showResults(me.board); return; }
+    // A disaster or a raid: show what happened. Otherwise just a word about the new day.
+    if (me.report.some((r) => /\[strike:|raided your/.test(r.text))) showReport();
+    else if (me.movesLeft > before) toast(`Day ${me.board ? me.board.day : ''}`, `${me.movesLeft} ${me.movesLeft === 1 ? 'move' : 'moves'} to use. Your crews brought in a day's work.`);
+  } catch {} finally { dawnBusy = false; }
+}
+setInterval(() => {
+  if (!me || !me.board || me.board.status !== 'live' || $('hud').classList.contains('hidden')) return;
+  renderDawn();
+  if (dawnAt && Date.now() > dawnAt + 600) { dawnAt = Date.now() + 5000; catchUp(); }
+}, 1000);
+
 async function refreshWorld() {
   world = await api('/api/world');
   if (!islandImage) buildIslandImage();
@@ -1916,8 +2072,9 @@ async function refreshWorld() {
 }
 
 // "New on the island": once per update, a short card of what changed, for players who were here before.
-const NEWS_VERSION = '2026-12-11b';
-const NEWS = ['Disasters now strike your real settlement, block by block. Watch what happened from the report.',
+const NEWS_VERSION = '2026-12-11c';
+const NEWS = ['Games: play a live game (about 35 minutes) or a slow one (four weeks) with up to 7 others, computer-run players filling empty seats, and climb the leaderboard. Find it in Goals.',
+  'Disasters now strike your real settlement, block by block. Watch what happened from the report.',
   'The sea wall is real stone on the sea side of your settlement: as tall as the wave stops it. Raising it costs 4 stone and no move. Any wall you had raised is already there.',
   'Test my defences (in your Settlement, or tap the red bar): watch the next disaster hit before it comes. Free, and it changes nothing.',
   'Earthquakes topple tall thin stacks; fire rain burns wood. Stone roofs and low, wide buildings help.',
@@ -1939,6 +2096,7 @@ function showNews() {
 }
 
 function enterGame() {
+  closeLobby();
   $('join').classList.add('hidden');
   $('signin').classList.add('hidden');
   $('hud').classList.remove('hidden');
@@ -1952,7 +2110,8 @@ function enterGame() {
     selected = { ...me.plot };
   }
   renderHud(); renderPanel(); renderKeeper();
-  if (me.flood) showFlood(); else showReport();
+  if (me.board && me.board.status === 'done') { if (me.flood) api('/api/flood/seen', {}).catch(() => {}); showResults(me.board); }
+  else if (me.flood) showFlood(); else showReport();
   setTimeout(showNews, 1500);
   loadChat();
   if (me.liveRaid) raidUI.open(me.liveRaid, icons());
@@ -2066,6 +2225,7 @@ function connectLive() {
   ws.onmessage = (m) => {
     const data = JSON.parse(m.data);
     if (data.type === 'world') refreshWorld();
+    if (data.type === 'dawn' && me && me.board && data.board === me.board.id && !$('hud').classList.contains('hidden')) catchUp();
     if (data.type === 'presence') setPresence(data.list);
     if (data.type === 'act' && me && data.pid !== me.id && world) {
       burst(data.x, data.y, data.kind);
@@ -2111,8 +2271,9 @@ async function start() {
   }
   try {
     me = await api('/api/me');
-    if (!me.house) { showIslandBehind(); renderJoin(); $('join').classList.remove('hidden'); }
-    else enterGame();
+    // In a game that's running, or on the island everyone shared: play. Otherwise: the lobby.
+    if ((me.board && me.board.status === 'live') || (!me.board && me.house)) enterGame();
+    else openLobby();
   } catch {
     // Signed out: show the island big in the top half, behind the title.
     showIslandBehind();
@@ -2391,6 +2552,21 @@ function openGoals() {
   }).catch(() => {});
   const list = me.goals || [];
   const firstLater = list.findIndex((g) => g.later);
+  // This game: which board, what day, and the way out to the lobby (or, on the island, the way to a game).
+  { const b = me.board, box = $('game-box');
+    box.innerHTML = b ? `<b>${escapeHtml(b.name)}</b> · ${b.label} · day ${b.day} of ${b.days}${b.status === 'done' ? ' · finished' : ''}` +
+        `<p class="hint">${b.status === 'done' ? 'The Flood has come.' : 'The game ends when the Great Flood comes, and everyone is ranked by how they came through.'}</p>` +
+        (b.status === 'done' ? '<button id="game-results">See the results</button>' : '') +
+        `<button id="game-lobby" class="secondary">${b.status === 'done' ? 'Play again' : 'Leave this game'}</button>`
+      : '<b>Play a game</b><p class="hint">Join a live game (about 35 minutes) or a slow one (four weeks) with up to 7 others, and see how you rank.</p><button id="game-lobby">Games and leaderboard</button>';
+    if ($('game-results')) $('game-results').onclick = () => showResults(b);
+    $('game-lobby').onclick = async () => {
+      if (b && b.status === 'live') {
+        if ($('game-lobby').dataset.sure !== '1') { $('game-lobby').dataset.sure = '1'; $('game-lobby').textContent = 'Leave for good? It counts as a game played. Tap again'; return; }
+        try { me = await api('/api/board/leave', {}); } catch (e) { say($('goals-msg'), e.message, true); return; }
+      }
+      $('goals').classList.add('hidden'); openLobby();
+    }; }
   $('goals-list').innerHTML = list.map((g, i) => (i === firstLater ? '<li class="goal-head">Preparing for the Flood</li>' : '') + `<li class="${g.done ? 'done' : ''}">
     <span>${g.label}<small>Reward: ${rewardText(g.reward)}</small>` +
     (!g.done && g.need > 1 ? `<i class="gbar"><i style="width:${Math.round(100 * g.have / g.need)}%"></i></i><small>${g.have} of ${g.need}</small>` : '') + `</span>
