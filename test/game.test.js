@@ -6,6 +6,7 @@ import * as auth from '../server/auth.js';
 import { generateIsland, SIZE, TERRAIN } from '../server/world.js';
 
 const HOUR = 3600 * 1000;
+const DAY = 24 * HOUR;
 
 function newPlayer(db, email = 'a@example.com', now = Date.now()) {
   const link = auth.createLoginLink(db, email, 'http://x', now);
@@ -764,4 +765,34 @@ test('stores fill up to their limit, granaries hold more, and a work party hauls
   assert.equal(v.movesLeft, moves, 'no move spent');
   assert.equal(v.partyReady, false);
   assert.throws(() => game.haul(db, id, t, { party: true }), /already went out today/);
+});
+
+test('coming back day after day builds a streak, with gifts at 3 and 7 days; missing a day starts again', () => {
+  const db = openDb(':memory:');
+  const day0 = Date.parse('2026-12-08T15:00:00Z');
+  const id = newPlayer(db, 'streak@example.com', day0);
+  game.joinHouse(db, id, 'Steady', 'atlas', day0);
+  const stone = () => game.getPlayer(db, id).stone;
+  for (let d = 0; d < 7; d++) {
+    game.touchStreak(db, id, day0 + d * DAY);
+    game.touchStreak(db, id, day0 + d * DAY + 3600_000); // a second visit the same day changes nothing
+  }
+  assert.equal(game.playerView(db, id, day0 + 6 * DAY).streak, 7);
+  assert.ok(stone() >= 5 + 40, 'the day-7 gift arrived');
+  game.touchStreak(db, id, day0 + 9 * DAY); // missed two days
+  assert.equal(game.playerView(db, id, day0 + 9 * DAY).streak, 1);
+});
+
+test('Ena gives a hint for the next step of every expedition', () => {
+  const db = openDb(':memory:');
+  const now = Date.parse('2026-12-08T15:00:00Z');
+  const id = newPlayer(db, 'hint@example.com', now);
+  game.joinHouse(db, id, 'Stuck', 'atlas', now);
+  for (const ex of ['drowned-temple', 'scribes-cave', 'watchers-hill']) {
+    assert.throws(() => expeditions.hint(db, id, ex), /Set out/);
+    expeditions.open(db, id, ex, now);
+    const h = expeditions.hint(db, id, ex).hint;
+    assert.ok(h.length > 20 && !/finished/.test(h), `${ex}: ${h}`);
+  }
+  assert.match(expeditions.hint(db, id, 'drowned-temple').hint, /dark/);
 });
