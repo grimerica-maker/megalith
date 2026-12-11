@@ -149,3 +149,14 @@ button.icon { position: relative; }
 .fragment { background: #3a2c1e; border: 1px solid var(--gold); border-radius: 8px; padding: 10px 12px; margin: 10px 0; }
 .fragments p { margin: 6px 0 12px; }
 .fragments .sealed { border-left: 3px solid #a3452e; padding-left: 8px; }
+
+/* Megalith panel */
+.bar { height: 8px; background: #2a211b; border-radius: 4px; margin: 6px 0 2px; overflow: hidden; }
+.bar i { display: block; height: 100%; background: var(--gold); }
+.stages { list-style: none; padding: 0; margin: 8px 0; font-size: 13px; }
+.stages li { padding: 5px 0 5px 22px; position: relative; color: var(--muted); }
+.stages li::before { content: '○'; position: absolute; left: 4px; }
+.stages li.done { color: var(--ink, #f3e6cf); }
+.stages li.done::before { content: '✓'; color: var(--gold); }
+.stages li.now { color: var(--ink, #f3e6cf); }
+.stages li.now::before { content: '▸'; color: var(--gold); }

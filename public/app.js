@@ -141,6 +141,33 @@ function buildIslandImage() {
   islandImage = { canvas: off, ox, oy };
 }
 
+// A House megalith, drawn in a few chunky pixels, growing with each finished stage.
+function drawMegalith(wk, [tx, ty], color) {
+  const g = ctx, st = wk.stage;
+  g.save(); g.translate(tx, ty + TH / 2); g.scale(1.7, 1.7);
+  const cx = 0, base = 0;
+  try { drawMegalithAt(g, st, cx, base, color); } finally { g.restore(); }
+}
+function drawMegalithAt(g, st, cx, base, color) {
+  const stone = '#b9b0a3', dark = '#6e665e', light = '#ddd5c8';
+  const block = (x, y, w, h, c = stone) => { g.fillStyle = dark; g.fillRect(cx + x - 0.5, base + y - 0.5, w + 1, h + 1); g.fillStyle = c; g.fillRect(cx + x, base + y, w, h); };
+  if (st === 0) { // a marked site: stakes and a few stones waiting
+    g.fillStyle = color; g.fillRect(cx - 1, base - 10, 1, 8);
+    g.beginPath(); g.moveTo(cx, base - 10); g.lineTo(cx + 5, base - 8); g.lineTo(cx, base - 6); g.fill();
+    block(-7, -3, 3, 2); block(4, -2, 3, 2); block(-2, 1, 3, 2);
+    return;
+  }
+  block(-11, -2, 22, 3, '#a39a8d'); // the foundation
+  if (st >= 2) for (const [x, h] of [[-10, 6], [-6, 7], [4, 7], [8, 6]]) block(x, -2 - h, 2, h, light); // the ring
+  if (st >= 3) { block(-3, -14, 2, 12); block(2, -14, 2, 12); } // the pillars
+  if (st >= 4) block(-4, -16, 9, 2, light); // the lintel
+  if (st >= 5) { // the sky stone, glowing
+    g.fillStyle = 'rgba(255,190,120,.45)'; g.beginPath(); g.arc(cx + 0.5, base - 20, 6, 0, Math.PI * 2); g.fill();
+    block(-1, -22, 3, 4, '#f3e6cf');
+  }
+  g.fillStyle = color; g.fillRect(cx - 11, base + 1, 22, 1); // a band of the House colour
+}
+
 function screenToTile(sx, sy) {
   const r = canvas.getBoundingClientRect();
   const wx = (sx - r.width / 2) / cam.zoom + cam.x;
@@ -193,6 +220,7 @@ function draw() {
       ctx.beginPath(); ctx.arc(cx - 8 + (i % 3) * 8, cy + 6 + Math.floor(i / 3) * 4, 1.8, 0, Math.PI * 2); ctx.fill();
     }
   }
+  for (const wk of world.works || []) drawMegalith(wk, tileTop(wk.x, wk.y), houseColor[wk.house]);
   for (const p of world.plots) { // player plots: a hut with a House banner. Priesthood strongholds: a dark tower.
     const [cx, cy] = tileTop(p.x, p.y);
     if (p.npc) {
@@ -310,9 +338,10 @@ function renderDragon() {
   }
   const when = d.next.inDays === 1 ? 'tomorrow at dawn' : `in ${d.next.inDays} days`;
   const where = d.next.houses ? ` on ${d.next.houses.map((h) => HOUSE_SHORT[h]).join(' & ')}` : ', place unknown';
-  const safe = me.fortify >= d.next.wallsNeeded;
+  const walls = me.fortify + (me.wallsBonus || 0);
+  const safe = walls >= d.next.wallsNeeded;
   el.innerHTML = `☄ <b>Day ${d.day} of ${d.days}</b> · ${d.next.label} ${when}${where} · ` +
-    (safe ? `your ${me.fortify} walls are enough` : `needs ${d.next.wallsNeeded} walls, you have <b>${me.fortify}</b>`);
+    (safe ? `your ${walls} walls are enough` : `needs ${d.next.wallsNeeded} walls, you have <b>${walls}</b>`);
   el.classList.toggle('near', d.next.inDays <= 2 && !safe);
 }
 $('dragon').onclick = () => { codexPage = 0; renderCodex(); $('codex').classList.remove('hidden'); };
@@ -329,6 +358,8 @@ function renderPanel() {
   const terrain = world.terrain[t];
   const region = world.houses.find((h) => h.id === regionOf(selected.x, selected.y));
   const plotHere = world.plots.find((p) => p.x === selected.x && p.y === selected.y);
+  const workHere = (world.works || []).find((w) => w.x === selected.x && w.y === selected.y);
+  if (workHere) { renderWorkPanel(workHere); return; }
   const crew = world.crews.find((c) => c.x === selected.x && c.y === selected.y);
   const yields = terrain.yields ? `Gives <b>${RES_LABEL[terrain.yields].toLowerCase()}</b>.` : 'Nothing to gather.';
   info.innerHTML = `<span class="label">${terrain.label}</span> · ${region.name} lands · ${selected.x},${selected.y}<br>${yields}` +
@@ -352,7 +383,8 @@ function renderPanel() {
     return;
   }
   if (plotHere && plotHere.id === me.id) {
-    acts.innerHTML = crewSummary();
+    const wk = me.work;
+    acts.innerHTML = crewSummary() + (wk ? `<button class="crew-link" data-x="${wk.x}" data-y="${wk.y}">Your House's megalith: ${wk.stones} stones <small>${wk.next ? wk.next.name : 'finished'} →</small></button>` : '');
     wireCrewLinks();
     return;
   }
@@ -394,6 +426,37 @@ function renderPanel() {
   }
 }
 
+// A House's megalith: progress, what each stage gives, and the haul button for your own House.
+function renderWorkPanel(wk) {
+  const info = $('tile-info'), acts = $('tile-actions');
+  const house = world.houses.find((h) => h.id === wk.house);
+  const mine = me.house === wk.house && me.work;
+  const w = mine ? me.work : wk;
+  const stages = (me.work && me.work.stages) || [];
+  const next = stages[w.stage];
+  const prevAt = w.stage ? stages[w.stage - 1].at : 0;
+  const pct = next ? Math.round(100 * (w.stones - prevAt) / (next.at - prevAt)) : 100;
+  info.innerHTML = `<span class="label">The megalith of the ${house.name}</span><br>${w.stones} great ${w.stones === 1 ? 'stone' : 'stones'} hauled` +
+    (next ? ` · ${next.at - w.stones} more to finish ${next.name.toLowerCase()}` : ' · finished') +
+    `<div class="bar"><i style="width:${pct}%"></i></div>`;
+  let html = '<ul class="stages">' + stages.map((st, i) =>
+    `<li class="${i < w.stage ? 'done' : i === w.stage ? 'now' : ''}"><b>${st.name}</b> <small>(${st.at})</small><br>${st.gives}</li>`).join('') + '</ul>';
+  if (mine) {
+    if (me.work.top.length) html += '<p class="hint">Most stones: ' + me.work.top.map((t) => `${escapeHtml(t.name)} ${t.hauled}`).join(' · ') + `. You: ${me.hauled}.</p>`;
+    html += `<button id="haul">Haul a great stone <small>1 move · ${me.haulCost.stone} stone · ${me.haulCost.timber} timber</small></button>`;
+  } else {
+    html += '<p class="hint">Another House\'s work. Only its own people can raise it.</p>';
+  }
+  acts.innerHTML = html;
+  if (mine) {
+    $('haul').disabled = me.movesLeft < 1 || me.resources.stone < me.haulCost.stone || me.resources.timber < me.haulCost.timber;
+    $('haul').onclick = async () => {
+      await act('/api/haul', {}, 'Your villagers drag the stone on rollers to the site. The House is a step closer.');
+      await refreshWorld();
+    };
+  }
+}
+
 // A short list of your crews and what they bring in, with a tap to jump to each.
 function crewSummary() {
   if (!me || !me.crews) return '';
@@ -408,7 +471,8 @@ function wireCrewLinks() {
     b.onclick = () => {
       selected = { x: Number(b.dataset.x), y: Number(b.dataset.y) };
       const [cx, cy] = iso(selected.x, selected.y);
-      cam.x = cx; cam.y = cy;
+      // Put the place in the upper part of the screen, clear of the panel.
+      cam.x = cx; cam.y = cy + ($('panel').offsetHeight * 0.45) / cam.zoom;
       draw(); renderPanel();
     };
   });
@@ -704,6 +768,10 @@ const CODEX = [
     '<b>More, faster:</b> recruit villagers with food (each costs more than the last, and they need homes). Workshops in your settlement add 10% to everything gathered, 15% beside a granary, up to 60%.<br><br>' +
     '<b>Other ways:</b> decoding tablets and finishing goals pay out, and raiding a rival takes a share of their stockpile.'],
   ['Your settlement', 'Press Settlement to build, from the ground up: walls, homes (room for 2 more villagers each), granaries (keep food safe from raiders), workshops (faster gathering, more beside a granary), towers (shoot at raiders), a temple (sturdier neighbours), an observatory, a shelter and a seed vault. Building costs materials but never moves. Your settlement is also the level raiders attack, so plan it well. The shelter and seed vault can never be damaged.'],
+  ['Megaliths', 'Each House has a site near the middle of the island where it raises its megalith. Tap it on the map (or tap your hut and follow the link).<br><br>' +
+    '<b>Haul a great stone</b>: 1 move, 20 stone and 5 timber. Everyone in your House adds to the same monument, and you can raise it alone if you have to.<br><br>' +
+    '<b>Each finished stage helps the whole House, for the rest of the season:</b><br>' +
+    '8 stones, the foundation: gathering +5%.<br>20, the stone ring: 2 extra walls against every disaster.<br>36, the pillars: everyone sees where the next disaster lands.<br>56, the lintels: gathering +10% more.<br>80, the sky stone: counts the most when the Flood comes.'],
   ['Fortifying', 'Fortifying costs a move and 3 stone and adds one wall. Walls are kept for the whole season. Each weekly disaster needs more of them to hold: 3 for the first, then 6, 9 and so on. The red bar at the top shows what the next one needs and what you have.'],
   ['Houses', 'There are four Houses, named for the kings of Atlantis: Atlas, Gadeirus, Mneseus and Azaes. Each holds a quarter of the island, and every quarter has the same land. Work with your House; compete with the others.'],
   ['Raids', 'Tap a rival House\'s hut on the island to raid it. A raid costs one of your 3 moves and gives you 5 catapult shots at their real settlement: boulders smash timber, fire pots burn wooden buildings, and the orichalcum bolt pierces stone. Drag back and let go to fire. Their towers shoot back at your catapult. Every building you knock down adds to your loot, and toppling their banner sends their villagers running. Shelters and seed vaults can never be damaged, new players are shielded for two weeks, and peaceful mode means no raiding and no being raided.<br><br>' +
