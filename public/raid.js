@@ -199,7 +199,8 @@ function renderHud() {
   if (raid.status === 'done' && raid.result && !replayMode) {
     const r = raid.result;
     const loot = Object.entries(r.loot).filter(([, n]) => n > 0).map(([k, n]) => `${n} ${k === 'ore' ? 'orichalcum' : k}`).join(', ') || 'nothing';
-    $('raid-msg').textContent = `Raid over. ${r.buildingsLost} buildings down${r.bannerDown ? ', banner toppled' : ''}. Loot: ${loot}.`;
+    $('raid-msg').textContent = `Raid over. ${r.buildingsLost} buildings down${r.bannerDown ? ', banner toppled' : ''}. Loot: ${loot}.` +
+      (r.secret ? ` In the inner room: a sealed text, "${r.secret.title}". It is in your Codex under Fragments.` : '');
   }
 }
 

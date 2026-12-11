@@ -42,8 +42,10 @@
     <div class="res" id="res"></div>
     <div class="hud-right">
       <div class="moves" id="moves" title="Moves left today"></div>
+      <button id="btn-myth" class="icon" aria-label="Today's myth">✶<i class="dot hidden" id="myth-dot"></i></button>
       <button id="btn-help" class="icon" aria-label="The Keeper's Codex">?</button>
     </div>
+    <button id="dragon" class="dragon"></button>
   </header>
 
   <section id="panel" class="hidden">
@@ -105,6 +107,19 @@
       <p id="tablet-reading" class="reading"></p>
       <button id="tablet-check">Read it aloud</button>
       <p id="tablet-msg" class="msg"></p>
+    </div>
+  </section>
+
+  <!-- The daily myth: a new puzzle every dawn -->
+  <section id="myth" class="screen hidden">
+    <div class="card wide">
+      <p class="hint" id="myth-kicker">Today's myth</p>
+      <h2 id="myth-title"></h2>
+      <div id="myth-body"></div>
+      <p id="myth-status" class="hint"></p>
+      <button id="myth-check">Answer</button>
+      <p id="myth-msg" class="msg"></p>
+      <button id="myth-close" class="link">Close</button>
     </div>
   </section>
 

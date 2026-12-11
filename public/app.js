@@ -20,7 +20,7 @@ let islandImage = null;
 // Kenney sprites (CC0), loaded once.
 const SPRITES = {};
 function loadSprites() {
-  const names = ['tree', 'rocks', 'gold', 'hut'];
+  const names = ['tree', 'rocks', 'gold', 'hut', 'tower'];
   return Promise.all(names.map((n) => new Promise((res) => {
     const img = new Image();
     img.onload = () => { SPRITES[n] = img; res(); };
@@ -161,11 +161,19 @@ function draw() {
   const sky = ctx.createLinearGradient(0, 0, 0, h);
   sky.addColorStop(0, '#3a1612'); sky.addColorStop(0.5, '#1c2f3d'); sky.addColorStop(1, '#16303f');
   ctx.fillStyle = sky; ctx.fillRect(0, 0, w, h);
-  const glow = ctx.createRadialGradient(w * 0.82, h * 0.08, 2, w * 0.82, h * 0.08, Math.max(w, h) * 0.35);
-  glow.addColorStop(0, 'rgba(255,120,70,.55)'); glow.addColorStop(1, 'rgba(255,80,40,0)');
+  // The Dragon grows brighter and bigger as the season runs out.
+  const near = me && me.dragon ? me.dragon.day / me.dragon.days : 0.05;
+  const kx = w * 0.82, ky = h * 0.08, kr = 2.5 + 9 * near;
+  const glow = ctx.createRadialGradient(kx, ky, 2, kx, ky, Math.max(w, h) * (0.25 + 0.55 * near));
+  glow.addColorStop(0, `rgba(255,120,70,${0.45 + 0.35 * near})`); glow.addColorStop(1, 'rgba(255,80,40,0)');
   ctx.fillStyle = glow; ctx.fillRect(0, 0, w, h);
-  ctx.fillStyle = '#ffd2a0';
-  ctx.beginPath(); ctx.arc(w * 0.82, h * 0.08, 3, 0, Math.PI * 2); ctx.fill();
+  const tail = 18 + 160 * near;
+  const tg = ctx.createLinearGradient(kx, ky, kx + tail, ky - tail * 0.45);
+  tg.addColorStop(0, 'rgba(255,200,150,.8)'); tg.addColorStop(1, 'rgba(255,120,70,0)');
+  ctx.strokeStyle = tg; ctx.lineWidth = kr * 1.2; ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(kx, ky); ctx.lineTo(kx + tail, ky - tail * 0.45); ctx.stroke();
+  ctx.fillStyle = '#ffe0bc';
+  ctx.beginPath(); ctx.arc(kx, ky, kr, 0, Math.PI * 2); ctx.fill();
 
   if (!world || !islandImage) return;
   ctx.save();
@@ -185,8 +193,15 @@ function draw() {
       ctx.beginPath(); ctx.arc(cx - 8 + (i % 3) * 8, cy + 6 + Math.floor(i / 3) * 4, 1.8, 0, Math.PI * 2); ctx.fill();
     }
   }
-  for (const p of world.plots) { // player plots: a hut with a House banner
+  for (const p of world.plots) { // player plots: a hut with a House banner. Priesthood strongholds: a dark tower.
     const [cx, cy] = tileTop(p.x, p.y);
+    if (p.npc) {
+      if (SPRITES.tower) ctx.drawImage(SPRITES.tower, cx - 12, cy - 14, 24, 24);
+      ctx.fillStyle = '#7a1f2b';
+      ctx.fillRect(cx + 9, cy - 20, 1, 12);
+      ctx.beginPath(); ctx.moveTo(cx + 10, cy - 20); ctx.lineTo(cx + 16, cy - 17); ctx.lineTo(cx + 10, cy - 14); ctx.fill();
+      continue;
+    }
     if (SPRITES.hut) ctx.drawImage(SPRITES.hut, cx - 9, cy - 6, 18, 18);
     else { ctx.fillStyle = '#6b4a2e'; ctx.fillRect(cx - 5, cy + 2, 10, 7); }
     ctx.fillStyle = houseColor[p.house];
@@ -279,7 +294,28 @@ function renderHud() {
   $('moves').innerHTML = Array.from({ length: me.movesPerDay }, (_, i) =>
     `<i class="${i < me.movesLeft ? 'on' : ''}"></i>`).join('');
   $('btn-recruit').innerHTML = `Recruit <small>${me.nextRecruitCost} food</small>`;
+  $('myth-dot').classList.toggle('hidden', !me.myth || me.myth.done);
+  renderDragon();
 }
+
+const HOUSE_SHORT = { atlas: 'Atlas', gadeirus: 'Gadeirus', mneseus: 'Mneseus', azaes: 'Azaes' };
+function renderDragon() {
+  const d = me.dragon, el = $('dragon');
+  if (!d) { el.classList.add('hidden'); return; }
+  el.classList.remove('hidden');
+  if (!d.next) {
+    el.innerHTML = `☄ <b>Day ${d.day} of ${d.days}</b> · The Great Flood comes in ${d.floodIn} ${d.floodIn === 1 ? 'day' : 'days'}`;
+    el.classList.add('near');
+    return;
+  }
+  const when = d.next.inDays === 1 ? 'tomorrow at dawn' : `in ${d.next.inDays} days`;
+  const where = d.next.houses ? ` on ${d.next.houses.map((h) => HOUSE_SHORT[h]).join(' & ')}` : ', place unknown';
+  const safe = me.fortify >= d.next.wallsNeeded;
+  el.innerHTML = `☄ <b>Day ${d.day} of ${d.days}</b> · ${d.next.label} ${when}${where} · ` +
+    (safe ? `your ${me.fortify} walls are enough` : `needs ${d.next.wallsNeeded} walls, you have <b>${me.fortify}</b>`);
+  el.classList.toggle('near', d.next.inDays <= 2 && !safe);
+}
+$('dragon').onclick = () => { codexPage = 0; renderCodex(); $('codex').classList.remove('hidden'); };
 
 function renderPanel() {
   const info = $('tile-info'), acts = $('tile-actions');
@@ -296,7 +332,8 @@ function renderPanel() {
   const crew = world.crews.find((c) => c.x === selected.x && c.y === selected.y);
   const yields = terrain.yields ? `Gives <b>${RES_LABEL[terrain.yields].toLowerCase()}</b>.` : 'Nothing to gather.';
   info.innerHTML = `<span class="label">${terrain.label}</span> · ${region.name} lands · ${selected.x},${selected.y}<br>${yields}` +
-    (plotHere ? `<br>Home of <b>${escapeHtml(plotHere.name)}</b>.` : '') +
+    (plotHere && plotHere.npc ? `<br><b>${escapeHtml(plotHere.name)}</b>. Rebuilt and restocked every dawn. Topple its banner to find what the priests are hiding.` : '') +
+    (plotHere && !plotHere.npc ? `<br>Home of <b>${escapeHtml(plotHere.name)}</b>.` : '') +
     (crew ? `<br>${crew.villagers} ${crew.villagers === 1 ? 'villager' : 'villagers'} working here.` : '');
   acts.innerHTML = '';
   if (plotHere && plotHere.id !== me.id) {
@@ -304,7 +341,9 @@ function renderPanel() {
     api('/api/raid/check', { target: plotHere.id }).then((r) => {
       if (!$('raid-check')) return;
       if (!r.ok) { $('raid-check').textContent = r.reason; return; }
-      acts.innerHTML = `<button id="raid-go">Raid ${escapeHtml(plotHere.name)}'s settlement <small>1 move · 5 shots</small></button>`;
+      acts.innerHTML = plotHere.npc
+        ? `<button id="raid-go">Storm the stronghold <small>1 move · 5 shots</small></button>`
+        : `<button id="raid-go">Raid ${escapeHtml(plotHere.name)}'s settlement <small>1 move · 5 shots</small></button>`;
       $('raid-go').onclick = async () => {
         try { await raidUI.startRaid(plotHere.id, icons()); me = await api('/api/me'); renderHud(); }
         catch (e) { say($('panel-msg'), e.message, true); }
@@ -568,7 +607,7 @@ const KEEPER = {
     button: 'Read the tablet',
   },
   farewell: {
-    text: '"When the star returns, the waters return." So it begins. You will find more fragments in ruins, on expeditions and in the daily myth. Your goals are under Goals. If you are lost, press ? for my Codex. The rest is yours to find.',
+    text: '"When the star returns, the waters return." So it begins. Every dawn brings a new myth to read: tap the ✶ at the top. Watch the red bar, too: it counts down to the next disaster. Your goals are under Goals. If you are lost, press ? for my Codex. The rest is yours to find.',
     button: 'Begin',
   },
 };
@@ -654,7 +693,9 @@ $('tablet-check').onclick = async () => {
 
 // ---------- the Codex: how to play ----------
 const CODEX = [
-  ['The Dragon', 'A great comet returns about every 13,000 years. When it strikes, fire falls, the seas rise and the land shifts. The old peoples hid the warning in their stories, carvings and star alignments. This season ends with the Great Flood. Prepare before it comes.'],
+  ['The Dragon', 'A great comet returns about every 13,000 years. When it strikes, fire falls, the seas rise and the land shifts. The old peoples hid the warning in their stories, carvings and star alignments. This season lasts 84 days and ends with the Great Flood. Watch it grow in the sky.<br><br>' +
+    '<b>Every seventh dawn a disaster strikes</b>: an earthquake, fire rain or a storm surge. Each one falls on the lands of two Houses. The red bar at the top counts down to the next one and shows how many walls you need: 3 for the first, 6 for the second, and so on. With enough walls you lose nothing. Without them you lose buildings and some of your stores (fire rain burns timber buildings and timber, quakes cost stone, surges spoil food). Your shelter, seed vault and banner always survive.<br><br>' +
+    '<b>Where will it strike?</b> Only someone with an observatory in their settlement can read the omens. Build one and the bar shows which Houses are in danger.'],
   ['Moves', 'You get 3 moves a day. They come back every morning at 6 AM Mountain time, the same moment for everyone. Moves change the shared island: starting a work crew, fortifying, hauling great stones and raiding. Decoding, reading and building on your own plot never cost a move.'],
   ['Gathering', 'Everything comes from your villagers. Tap a patch of your House\'s land and start a crew there:<br><br>' +
     '<b>Fields</b> give food · <b>Forest</b> gives timber · <b>Quarry</b> gives stone · <b>Orichalcum seams</b> (rare, flecked with gold) give orichalcum. Meadow, beach and high ground give nothing.<br><br>' +
@@ -663,10 +704,13 @@ const CODEX = [
     '<b>More, faster:</b> recruit villagers with food (each costs more than the last, and they need homes). Workshops in your settlement add 10% to everything gathered, 15% beside a granary, up to 60%.<br><br>' +
     '<b>Other ways:</b> decoding tablets and finishing goals pay out, and raiding a rival takes a share of their stockpile.'],
   ['Your settlement', 'Press Settlement to build, from the ground up: walls, homes (room for 2 more villagers each), granaries (keep food safe from raiders), workshops (faster gathering, more beside a granary), towers (shoot at raiders), a temple (sturdier neighbours), an observatory, a shelter and a seed vault. Building costs materials but never moves. Your settlement is also the level raiders attack, so plan it well. The shelter and seed vault can never be damaged.'],
-  ['Fortifying', 'Fortifying costs a move and 3 stone, and strengthens your sea wall. Every week a disaster strikes somewhere on the island. Places that were not fortified flood and are lost.'],
+  ['Fortifying', 'Fortifying costs a move and 3 stone and adds one wall. Walls are kept for the whole season. Each weekly disaster needs more of them to hold: 3 for the first, then 6, 9 and so on. The red bar at the top shows what the next one needs and what you have.'],
   ['Houses', 'There are four Houses, named for the kings of Atlantis: Atlas, Gadeirus, Mneseus and Azaes. Each holds a quarter of the island, and every quarter has the same land. Work with your House; compete with the others.'],
-  ['Raids', 'Tap a rival House\'s hut on the island to raid it. A raid costs one of your 3 moves and gives you 5 catapult shots at their real settlement: boulders smash timber, fire pots burn wooden buildings, and the orichalcum bolt pierces stone. Drag back and let go to fire. Their towers shoot back at your catapult. Every building you knock down adds to your loot, and toppling their banner sends their villagers running. Shelters and seed vaults can never be damaged, new players are shielded for two weeks, and peaceful mode means no raiding and no being raided.'],
-  ['Decoding', 'The texts and carvings of the old peoples hold the warning: when the Dragon comes, from where, and what to build. Each mark you learn goes into your list and makes the next tablet easier. Fragments come from ruins, expeditions and the daily myth.'],
+  ['Raids', 'Tap a rival House\'s hut on the island to raid it. A raid costs one of your 3 moves and gives you 5 catapult shots at their real settlement: boulders smash timber, fire pots burn wooden buildings, and the orichalcum bolt pierces stone. Drag back and let go to fire. Their towers shoot back at your catapult. Every building you knock down adds to your loot, and toppling their banner sends their villagers running. Shelters and seed vaults can never be damaged, new players are shielded for two weeks, and peaceful mode means no raiding and no being raided.<br><br>' +
+    '<b>The Priesthood</b> holds a dark-towered stronghold in each House\'s lands. Anyone can storm them, even in peaceful mode, once a day each. They are rebuilt and restocked every dawn and grow stronger as the weeks pass. Topple a stronghold\'s banner and you find one of the secrets the priests keep, plus a little orichalcum.'],
+  ['Decoding', 'The texts and carvings of the old peoples hold the warning: when the Dragon comes, from where, and what to build.<br><br>' +
+    '<b>Every dawn there is a new myth</b>, the same one for everyone. Tap the ✶ at the top (it glows when today\'s is waiting). Some are glyph tablets to read with the Keeper\'s list, some are old stories with a question. Everything you need is on the screen. You get three tries; the first is worth the most. Each one you read goes into your Fragments.'],
+  ['Fragments', ''],
   ['The Great Flood', 'At the end of the season the Dragon strikes. Everything built is swept away and becomes ruins for the next season. You are scored on how ready you were: your shelter, your seeds and what your House raised together. Carve a message into your stones before it ends. Someone will read it.'],
 ];
 let codexPage = 0;
@@ -676,6 +720,11 @@ function renderCodex() {
   $('codex-tabs').querySelectorAll('button').forEach((b) => { b.onclick = () => { codexPage = Number(b.dataset.i); renderCodex(); }; });
   const [title, text] = CODEX[codexPage];
   $('codex-page').innerHTML = `<h3>${title}</h3><p>${text}</p>`;
+  if (title === 'Fragments') {
+    const lore = (me && me.lore) || [];
+    $('codex-page').innerHTML = `<h3>Fragments</h3><p class="hint">${lore.length} found. Read a myth each day and storm the Priesthood to find more. Together they tell what really happened, and when the Dragon comes.</p>` +
+      '<div class="fragments">' + lore.map((l) => `<p class="${l.sealed ? 'sealed' : ''}"><b>${escapeHtml(l.title)}</b>${l.sealed ? ' <small>(sealed text of the Priesthood)</small>' : ''}<br>${escapeHtml(l.text)}</p>`).join('') + '</div>';
+  }
   if (title === 'Raids' && me) {
     $('codex-page').innerHTML += `<button id="peace">${me.peaceful ? 'Leave peaceful mode' : 'Turn on peaceful mode'}</button>`;
     $('peace').onclick = async () => { me = await api('/api/peaceful', { on: !me.peaceful }); renderCodex(); };
@@ -686,7 +735,7 @@ $('codex-close').onclick = () => $('codex').classList.add('hidden');
 
 // ---------- first-week goals ----------
 function rewardText(r) {
-  return Object.entries(r).map(([k, n]) => `${n} ${RES_LABEL[k].toLowerCase()}`).join(', ');
+  return Object.entries(r).filter(([, n]) => n > 0).map(([k, n]) => `${n} ${RES_LABEL[k].toLowerCase()}`).join(', ');
 }
 function openGoals() {
   const list = me.goals || [];
@@ -721,3 +770,79 @@ function firstTimeHint(t) {
   try { seen = localStorage.getItem(key) === '1'; localStorage.setItem(key, '1'); } catch { seen = false; }
   if (!seen && HINTS[terrain]) say($('panel-msg'), HINTS[terrain]);
 }
+
+// ---------- the daily myth ----------
+let mythPick = null;     // riddle: the option index chosen
+let mythReading = [];    // glyphs: the word chosen for each mark
+let mythActive = 0;      // glyphs: which mark is being read
+
+function openMyth() {
+  if (!me.myth) return;
+  mythPick = null;
+  mythReading = me.myth.myth.kind === 'glyphs' ? me.myth.myth.glyphs.map(() => null) : [];
+  mythActive = 0;
+  say($('myth-msg'), '');
+  renderMyth();
+  $('myth').classList.remove('hidden');
+}
+
+function renderMyth() {
+  const t = me.myth, m = t.myth;
+  $('myth-kicker').textContent = `Today's myth · ${m.kind === 'glyphs' ? 'a tablet to read' : 'an old story'}`;
+  $('myth-title').textContent = m.title;
+  let html = '';
+  if (m.kind === 'riddle') {
+    html += `<p class="source">${escapeHtml(m.source)}</p><div class="passage">${escapeHtml(m.passage)}</div>` +
+      `<p class="question">${escapeHtml(m.question)}</p><div class="options">` +
+      m.options.map((o, i) => `<button data-i="${i}" class="${mythPick === i ? 'sel' : ''}" ${t.done ? 'disabled' : ''}>${escapeHtml(o)}</button>`).join('') + '</div>';
+  } else {
+    html += '<p class="hint">Tap each mark, then pick its meaning from the Keeper\'s list.</p>' +
+      '<div class="tablet-glyphs">' + m.glyphs.map((g, i) =>
+        `<button data-g="${i}" class="${i === mythActive && !t.done ? 'active' : ''}" ${t.done ? 'disabled' : ''}>${g}<br><small>${escapeHtml(mythReading[i] || '')}</small></button>`).join('') + '</div>' +
+      '<div class="lexicon">' + m.lexicon.map((l) => `<button data-w="${escapeHtml(l.word)}" ${t.done ? 'disabled' : ''}><b>${l.glyph}</b>${escapeHtml(l.word)}</button>`).join('') + '</div>' +
+      `<p class="reading">${mythReading.map((w) => w || '…').join(' · ')}</p>`;
+  }
+  if (t.done) {
+    html += t.solved
+      ? `<div class="fragment"><b>Fragment found.</b> ${escapeHtml(t.fragment)}</div>`
+      : `<div class="fragment">The answer was: <b>${escapeHtml(t.answer)}</b>. Tomorrow brings another.</div>`;
+  }
+  $('myth-body').innerHTML = html;
+  $('myth-status').textContent = t.done
+    ? 'A new myth comes at 6 AM Mountain time.'
+    : `${t.triesLeft} ${t.triesLeft === 1 ? 'try' : 'tries'} left · reward now: ${rewardText(t.reward)}`;
+  $('myth-check').classList.toggle('hidden', t.done);
+  $('myth-check').textContent = m.kind === 'glyphs' ? 'Read it aloud' : 'Answer';
+
+  $('myth-body').querySelectorAll('.options button').forEach((b) => {
+    b.onclick = () => { mythPick = Number(b.dataset.i); renderMyth(); };
+  });
+  $('myth-body').querySelectorAll('.tablet-glyphs button').forEach((b) => {
+    b.onclick = () => { mythActive = Number(b.dataset.g); renderMyth(); };
+  });
+  $('myth-body').querySelectorAll('.lexicon button').forEach((b) => {
+    b.onclick = () => {
+      mythReading[mythActive] = b.dataset.w;
+      const next = mythReading.findIndex((w) => !w);
+      if (next >= 0) mythActive = next;
+      renderMyth();
+    };
+  });
+}
+
+$('myth-check').onclick = async () => {
+  const kind = me.myth.myth.kind;
+  if (kind === 'riddle' && mythPick === null) return say($('myth-msg'), 'Pick an answer first.', true);
+  if (kind === 'glyphs' && mythReading.includes(null)) return say($('myth-msg'), 'Every mark needs a meaning first.', true);
+  try {
+    const r = await api('/api/myth', { answer: kind === 'riddle' ? mythPick : mythReading });
+    me = r;
+    const res = r.mythResult;
+    if (res.right) say($('myth-msg'), `Right. The Keeper pays you ${rewardText(res.paid)}.`);
+    else if (me.myth.done) say($('myth-msg'), `Not this time. The Keeper gives you ${rewardText(res.paid)} for trying.`, true);
+    else say($('myth-msg'), `Not quite. ${me.myth.triesLeft} ${me.myth.triesLeft === 1 ? 'try' : 'tries'} left. Read it again.`, true);
+    renderMyth(); renderHud();
+  } catch (e) { say($('myth-msg'), e.message, true); }
+};
+$('btn-myth').onclick = openMyth;
+$('myth-close').onclick = () => $('myth').classList.add('hidden');
