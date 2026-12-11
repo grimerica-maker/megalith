@@ -715,9 +715,9 @@ function renderHud() {
     .map(([k, v]) => {
       const full = me.storeCap && v >= me.storeCap;
       const inc = full ? '<small class="inc full">full</small>' : me.income && me.income[k] ? `<small class="inc">+${me.income[k]}/hr</small>` : '';
-      return `<span${full ? ' class="full" title="Your stores are full. Build a granary to hold more."' : ''}>${RES_LABEL[k]} <b>${v}</b>${inc}${pop(k)}</span>`;
+      return `<span data-tip="${k}"${full ? ' class="full"' : ''}>${RES_LABEL[k]} <b>${v}</b>${inc}${pop(k)}</span>`;
     }).join('') +
-    `<span>Villagers <b>${me.villagers}</b>${me.idle ? ` <small>(${me.idle} free)</small>` : ''}${pop('villagers')}</span><span title="Your sea wall against the weekly disasters and the Flood">Sea wall <b>${me.fortify}</b>${pop('walls')}</span>`;
+    `<span data-tip="villagers">Villagers <b>${me.villagers}</b>${me.idle ? ` <small>(${me.idle} free)</small>` : ''}${pop('villagers')}</span><span data-tip="walls">Sea wall <b>${me.fortify}</b>${pop('walls')}</span>`;
   $('moves').innerHTML = Array.from({ length: me.movesPerDay }, (_, i) =>
     `<i class="${i < me.movesLeft ? 'on' : ''}"></i>`).join('');
   const noRoom = me.villagers >= me.housing;
@@ -730,6 +730,38 @@ function renderHud() {
   renderDragon();
   renderNext();
 }
+
+// Tap anything in the top bar to learn what it is for and where it comes from.
+const RES_TIP = {
+  food: ['Food', 'Recruits villagers (each costs a bit more than the last) and feeds work parties.', 'Fields: the golden squares with furrows.', 'gather'],
+  stone: ['Stone', 'Almost everything: walls, homes, towers, the sea wall, and 20 per stone hauled to the megalith.', 'Quarries: light grey squares with rock piles.', 'gather'],
+  timber: ['Timber', 'Homes, granaries, workshops, timber walls, and 5 per stone hauled.', 'Forest squares.', 'gather'],
+  ore: ['Orichalcum', 'The rare metal for the temple, observatory and seed vault.', 'Orichalcum seams: the rust-brown squares high in the hills.', 'gather'],
+  villagers: ['Villagers', 'Each one works a crew and brings in supplies every hour. Free villagers bring in nothing.', 'Recruit with food. Each home makes room for 2 more.', 'gather'],
+  walls: ['Sea wall', 'Protects your stores and buildings from the weekly disaster and counts at the Great Flood.', 'Raise it for 3 stone and a move.', 'fortify'],
+};
+function showResTip(k, anchor) {
+  const t = RES_TIP[k]; if (!t) return;
+  let el = $('res-tip');
+  if (!el) { el = document.createElement('div'); el.id = 'res-tip'; document.body.appendChild(el); }
+  const full = me.storeCap && me.resources[k] >= me.storeCap ? `<p class="warn">Your stores are full (${me.storeCap}). Build a granary to hold more.</p>` : '';
+  const rate = me.income && me.income[k] ? `<p>Coming in: <b>+${me.income[k]} an hour</b></p>` : '';
+  el.innerHTML = `<b>${t[0]}</b><p>${t[1]}</p><p><i>Where:</i> ${t[2]}</p>${rate}${full}<button type="button">${t[3] === 'fortify' ? 'Raise the sea wall' : 'Gather supplies'}</button>`;
+  const r = anchor.getBoundingClientRect();
+  el.style.left = Math.max(8, Math.min(innerWidth - 268, r.left)) + 'px';
+  el.style.top = (r.bottom + 6) + 'px';
+  el.classList.add('on');
+  el.querySelector('button').onclick = () => { el.classList.remove('on'); doNext(t[3]); };
+}
+$('res').addEventListener('click', (e) => {
+  const sp = e.target.closest('[data-tip]'); if (!sp) return;
+  e.stopPropagation();
+  const el = $('res-tip');
+  if (el && el.classList.contains('on') && el.dataset.k === sp.dataset.tip) { el.classList.remove('on'); return; }
+  showResTip(sp.dataset.tip, sp);
+  $('res-tip').dataset.k = sp.dataset.tip;
+});
+document.addEventListener('click', (e) => { const el = $('res-tip'); if (el && !el.contains(e.target)) el.classList.remove('on'); });
 
 // ---------- what to do next, and today's list ----------
 function jumpTo(x, y) {
@@ -1116,7 +1148,7 @@ function flashOpen() {
 
 function renderPlot() {
   const kinds = Object.entries(world.buildings).filter(([, b]) => !b.fixed && !b.ruin);
-  kinds.push(['clear', { label: 'Clear', icon: '✕', cost: {}, job: 'Remove a building. Nothing is refunded.' }]);
+  kinds.push(['clear', { label: 'Clear', icon: '✕', cost: {}, job: 'Remove a building. Full refund within 5 minutes of building it; after that, nothing back (ruins give 3 stone).' }]);
   $('palette').innerHTML = kinds.map(([k, b]) => {
     const cost = Object.entries(b.cost).map(([r, n]) => `${n} ${RES_LABEL[r].toLowerCase()}`).join(', ');
     const pic = k === 'clear' ? '✕ ' : `<img src="/assets/${k}.png" alt="">`;
@@ -1165,12 +1197,42 @@ function renderPlot() {
         if (b && b.ground && by > 0) { say($('plot-msg'), `The ${b.label.toLowerCase()} has to sit on the ground row.`, true); return; }
         const short = b && Object.entries(b.cost).filter(([r, n]) => (me.resources[r] || 0) < n);
         if (short && short.length) { say($('plot-msg'), `Not enough for a ${b.label.toLowerCase()}: need ${short.map(([r, n]) => `${n} ${RES_LABEL[r].toLowerCase()}`).join(' and ')}.`, true); return; }
-        act('/api/block', { bx, by, kind: plotTool }, '');
+        act('/api/block', { bx, by, kind: plotTool }, '').then(() => {
+          if (plotTool !== 'clear' && me.blocks.some((c) => c.bx === bx && c.by === by && c.kind === plotTool)) offerUndo(bx, by, plotTool);
+          else if (plotTool === 'clear' && lastPlaced && lastPlaced.bx === bx && lastPlaced.by === by) { lastPlaced = null; renderUndo(); }
+        });
       };
       grid.appendChild(d);
     }
   }
 }
+
+// Put something in the wrong spot? Undo gives it all back for a few minutes.
+let lastPlaced = null, undoTimer = null;
+function offerUndo(bx, by, kind) {
+  lastPlaced = { bx, by, kind, at: Date.now() };
+  renderUndo();
+  clearInterval(undoTimer);
+  undoTimer = setInterval(renderUndo, 15000);
+}
+function renderUndo() {
+  const b = $('plot-undo');
+  const live = lastPlaced && Date.now() - lastPlaced.at < 4.5 * 60 * 1000 &&
+    me.blocks.some((c) => c.bx === lastPlaced.bx && c.by === lastPlaced.by && c.kind === lastPlaced.kind);
+  if (!live) { b.classList.add('hidden'); lastPlaced = null; clearInterval(undoTimer); return; }
+  const name = world.buildings[lastPlaced.kind].label.toLowerCase();
+  b.textContent = `↶ Undo that ${name} (everything back)`;
+  b.classList.remove('hidden');
+}
+$('plot-undo').onclick = async () => {
+  if (!lastPlaced) return;
+  const { bx, by, kind } = lastPlaced;
+  if (me.blocks.some((c) => c.bx === bx && c.by === by + 1)) { say($('plot-msg'), 'Something sits on top of it now. Clear that first.', true); return; }
+  lastPlaced = null;
+  await act('/api/block', { bx, by, kind: 'clear' }, '');
+  say($('plot-msg'), `The ${world.buildings[kind].label.toLowerCase()} came down. Everything it cost is back in your stores.`);
+  renderUndo();
+};
 
 function showReport() {
   const away = me.away && Object.keys(me.away.gathered || {}).length ? me.away : null;

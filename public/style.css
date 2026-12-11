@@ -30,7 +30,7 @@ button { font-family: inherit; font-size: 15px; padding: 12px 14px; margin-top: 
 button:disabled { opacity: .45; cursor: default; }
 button.secondary { background: transparent; border-color: var(--line); }
 button small { display: block; color: var(--muted); font-size: 12px; }
-.msg { min-height: 1.2em; color: var(--muted); font-size: 14px; word-break: break-all; }
+.msg { min-height: 1.2em; color: var(--muted); font-size: 14px; overflow-wrap: anywhere; }
 .msg.err { color: #f0a08c; }
 .hint { color: var(--muted); font-size: 14px; }
 
@@ -402,3 +402,16 @@ button.dim { opacity: .6; }
 .def.strong { color: #b8e07a; } .def.good { color: #d9e07a; } .def.ok { color: #f0c860; } .def.weak { color: #ff9a7a; }
 .exp-bag button.fresh { animation: found 1.2s ease-out; border-color: #ffd770; }
 @keyframes found { 0% { transform: scale(.4) translateY(-30px); opacity: 0; } 40% { transform: scale(1.18); opacity: 1; box-shadow: 0 0 18px rgba(255,215,112,.8); } 100% { transform: scale(1); box-shadow: 0 0 0 rgba(255,215,112,0); } }
+/* Tap-for-info card under the top bar */
+#res span[data-tip] { cursor: pointer; pointer-events: auto; }
+#res-tip { position: fixed; z-index: 60; width: 260px; padding: 10px 12px; border-radius: 10px; background: #1d1a14f2;
+  border: 1px solid #6b5a33; color: #eadfc4; font-size: 13px; line-height: 1.35; box-shadow: 0 8px 24px #0009;
+  opacity: 0; transform: translateY(-4px); pointer-events: none; transition: opacity .15s, transform .15s; }
+#res-tip.on { opacity: 1; transform: none; pointer-events: auto; }
+#res-tip b { color: #f2c66a; font-size: 14px; }
+#res-tip p { margin: 5px 0; } #res-tip p i { color: var(--muted); font-style: normal; }
+#res-tip p.warn { color: #ffb070; }
+#res-tip button { margin-top: 4px; width: 100%; padding: 7px; border-radius: 7px; border: 1px solid #8a7440; background: #3a3020; color: #f2e2b8; font: inherit; }
+#plot-undo { display: block; margin: 6px auto 0; padding: 7px 14px; border-radius: 8px; border: 1px solid #8a7440;
+  background: #2e2619; color: #f2e2b8; font: inherit; font-size: 13px; }
+#plot-undo.hidden { display: none; }

@@ -23,6 +23,7 @@ let poses = new Map();    // id -> [x, y, angle]
 let gone = new Set();
 let burning = new Set();
 let proj = null;          // [x, y, angle] of the shot in flight
+let kickAt = 0;           // when the arm last let fly, for the recoil
 let puffs = [];           // little clouds where buildings fell
 let parts = [];           // debris, embers and trail smoke: {x, y, vx, vy, life, size, color, grav}
 let shake = 0;            // screen shake, in pixels, dying away
@@ -156,12 +157,33 @@ function ridge(g, w, groundY, base, amp, f, seed, col, trees) {
   }
   return yAt;
 }
+// The battle happens under the same sky as the island: the game's clock is Mountain time.
+const HOUR_FMT = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Edmonton', hour: 'numeric', minute: 'numeric', hourCycle: 'h23' });
+const THEMES = {
+  dusk: { sky: ['#120b1c', '#3a1626', '#7a3424', '#b8673a'], stars: 0.25, cloud: 'rgba(40,22,30,.55)', under: 'rgba(255,140,90,.18)',
+    ridges: ['#5a3030', '#40242a', '#2c1b1c'], haze: '184,103,58', beams: 1, tint: null },
+  night: { sky: ['#03040c', '#0a0f2a', '#18203f', '#2c2d4a'], stars: 0.5, cloud: 'rgba(16,18,36,.6)', under: 'rgba(255,130,90,.1)',
+    ridges: ['#272a42', '#1b1d31', '#111221'], haze: '70,70,110', beams: 0.6, tint: 'rgba(10,14,44,.28)' },
+  day: { sky: ['#4f78a3', '#86aac6', '#cfc6a6', '#e6c58c'], stars: 0, cloud: 'rgba(238,232,222,.7)', under: 'rgba(255,205,160,.25)',
+    ridges: ['#8a9294', '#64705f', '#46513c'], haze: '232,205,150', beams: 0.35, tint: null },
+};
+let themeAt = -1e9, themeNow = THEMES.dusk;
+function theme() {
+  if (performance.now() - themeAt < 30000) return themeNow;
+  themeAt = performance.now();
+  let h;
+  const force = location.hostname === 'localhost' && new URLSearchParams(location.search).get('hour');
+  if (force) h = Number(force); else { const [hh, mm] = HOUR_FMT.format(new Date()).split(':').map(Number); h = hh + mm / 60; }
+  themeNow = h >= 21 || h < 6 ? THEMES.night : (h >= 18 && h < 21) || (h >= 6 && h < 8.5) ? THEMES.dusk : THEMES.day;
+  return themeNow;
+}
+
 function drawBackdrop(g, w, h, groundY) {
-  const t = performance.now() / 1000;
+  const t = performance.now() / 1000, T = theme();
   const sky = g.createLinearGradient(0, 0, 0, groundY);
-  sky.addColorStop(0, '#120b1c'); sky.addColorStop(0.35, '#3a1626'); sky.addColorStop(0.7, '#7a3424'); sky.addColorStop(1, '#b8673a');
+  sky.addColorStop(0, T.sky[0]); sky.addColorStop(0.35, T.sky[1]); sky.addColorStop(0.7, T.sky[2]); sky.addColorStop(1, T.sky[3]);
   g.fillStyle = sky; g.fillRect(-20, -20, w + 40, groundY + 20);
-  for (const [x, y, k] of STARS) { g.fillStyle = `rgba(255,240,230,${0.25 + 0.25 * Math.sin(t * 1.3 + k * 7)})`; g.fillRect(Math.round(x * w), Math.round(y * groundY), k > 4 ? 2 : 1, k > 4 ? 2 : 1); }
+  if (T.stars) for (const [x, y, k] of STARS) { g.fillStyle = `rgba(255,240,230,${T.stars + 0.25 * Math.sin(t * 1.3 + k * 7)})`; g.fillRect(Math.round(x * w), Math.round(y * groundY), k > 4 ? 2 : 1, k > 4 ? 2 : 1); }
   // The Dragon: a hot head and a long tail of sparks, with a halo that lights the clouds.
   const kx = w * 0.82, ky = groundY * 0.2;
   const glow = g.createRadialGradient(kx, ky, 2, kx, ky, Math.max(w, h) * 0.45);
@@ -176,7 +198,7 @@ function drawBackdrop(g, w, h, groundY) {
   // Beams of red light falling from the Dragon through the haze.
   g.save(); g.globalCompositeOperation = 'lighter';
   for (let i = 0; i < 4; i++) {
-    const a = 0.03 + 0.02 * Math.sin(t * 0.4 + i * 2);
+    const a = (0.03 + 0.02 * Math.sin(t * 0.4 + i * 2)) * T.beams;
     const x0 = kx - 30 - i * 70;
     g.fillStyle = `rgba(255,120,70,${a})`;
     g.beginPath(); g.moveTo(kx, ky); g.lineTo(x0 - 60, groundY); g.lineTo(x0 + 10, groundY); g.fill();
@@ -187,20 +209,20 @@ function drawBackdrop(g, w, h, groundY) {
     const cx = ((c.off + t * c.speed) % 1.4 - 0.2) * w, cy = c.y * groundY, cw = c.w * w;
     for (let k = 0; k < 5; k++) {
       const px = cx + (k - 2) * cw * 0.18, rw = cw * (0.22 + (k === 2 ? 0.1 : 0)), rh = 7 + (k % 2) * 4;
-      g.fillStyle = 'rgba(40,22,30,.55)'; g.beginPath(); g.ellipse(px, cy - 2, rw, rh, 0, 0, Math.PI * 2); g.fill();
-      g.fillStyle = 'rgba(255,140,90,.18)'; g.beginPath(); g.ellipse(px, cy + rh * 0.55, rw * 0.9, rh * 0.45, 0, 0, Math.PI * 2); g.fill();
+      g.fillStyle = T.cloud; g.beginPath(); g.ellipse(px, cy - 2, rw, rh, 0, 0, Math.PI * 2); g.fill();
+      g.fillStyle = T.under; g.beginPath(); g.ellipse(px, cy + rh * 0.55, rw * 0.9, rh * 0.45, 0, 0, Math.PI * 2); g.fill();
     }
   }
   // Three ranges of hills, the far ones paler in the haze; a ruined tower stands on the middle ridge.
-  ridge(g, w, groundY, 0.66, 0.11, 0.008, 1.3, '#5a3030', false);
-  const mid = ridge(g, w, groundY, 0.78, 0.07, 0.013, 4.1, '#40242a', true);
+  ridge(g, w, groundY, 0.66, 0.11, 0.008, 1.3, T.ridges[0], false);
+  const mid = ridge(g, w, groundY, 0.78, 0.07, 0.013, 4.1, T.ridges[1], true);
   const rx = w * 0.62, ry = mid(rx);
-  g.fillStyle = '#40242a'; g.fillRect(rx - 5, ry - 26, 10, 27); g.fillRect(rx - 8, ry - 30, 4, 6); g.fillRect(rx + 2, ry - 33, 5, 9);
+  g.fillStyle = T.ridges[1]; g.fillRect(rx - 5, ry - 26, 10, 27); g.fillRect(rx - 8, ry - 30, 4, 6); g.fillRect(rx + 2, ry - 33, 5, 9);
   g.fillStyle = 'rgba(255,170,100,.6)'; g.fillRect(rx - 1, ry - 18, 2, 3);
-  ridge(g, w, groundY, 0.9, 0.045, 0.021, 7.7, '#2c1b1c', true);
+  ridge(g, w, groundY, 0.9, 0.045, 0.021, 7.7, T.ridges[2], true);
   // Haze where the hills meet the plain.
   const haze = g.createLinearGradient(0, groundY * 0.8, 0, groundY);
-  haze.addColorStop(0, 'rgba(184,103,58,0)'); haze.addColorStop(1, 'rgba(184,103,58,.28)');
+  haze.addColorStop(0, `rgba(${T.haze},0)`); haze.addColorStop(1, `rgba(${T.haze},.28)`);
   g.fillStyle = haze; g.fillRect(0, groundY * 0.8, w, groundY * 0.2);
 }
 
@@ -221,9 +243,14 @@ function draw() {
   // The catapult: arm resting up and back, pulled low while you aim, thrown forward while a shot flies.
   const cx = sx(raid.catapult.x), cy = sy(0);
   const arm = aimShot();
-  const armA = arm ? Math.PI + 0.1 + arm.power * 0.4 : proj ? Math.PI * 0.3 : Math.PI * 0.8;
+  // On release the arm whips over in a fifth of a second, the frame rocks back and settles.
+  const since = (performance.now() - kickAt) / 1000;
+  const whip = since < 0.2 ? since / 0.2 : 1;
+  let armA = arm ? Math.PI + 0.1 + arm.power * 0.4 : proj ? Math.PI * 0.3 : Math.PI * 0.8;
+  if (since < 0.2) armA = Math.PI + 0.5 - whip * (Math.PI * 0.7 + 0.5);
+  const rock = since < 0.9 ? Math.sin(since * 18) * Math.exp(-since * 5) * scale * 0.18 : 0;
   const px = Math.max(1, Math.round(scale * 3.2 / CATAPULT_ART_WIDTH));
-  drawCatapult(g, cx, cy, px, armA, raid.catapultHp <= 4);
+  drawCatapult(g, cx - rock, cy, px, armA, raid.catapultHp <= 4);
   // Catapult health
   const hpw = scale * 2.2;
   g.fillStyle = '#2a1e18'; g.fillRect(cx - hpw / 2, cy - scale * 3.9, hpw, 6);
@@ -360,6 +387,8 @@ function draw() {
     const x = a.x0 + (a.x1 - a.x0) * a.t, y = a.y0 + (a.y1 - a.y0) * a.t + Math.sin(a.t * Math.PI) * 3;
     g.beginPath(); g.moveTo(sx(x), sy(y)); g.lineTo(sx(x - 0.6), sy(y + 0.2)); g.stroke();
   }
+  // Night falls over the whole field, the same as on the island.
+  if (theme().tint) { g.fillStyle = theme().tint; g.fillRect(-20, -20, w + 40, h + 40); }
   // A soft vignette pulls the eye to the middle.
   const vg = g.createRadialGradient(w / 2, h * 0.55, Math.min(w, h) * 0.35, w / 2, h * 0.55, Math.max(w, h) * 0.75);
   vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, 'rgba(0,0,0,.45)');
@@ -584,6 +613,9 @@ async function fire() {
   try {
     raid.currentAmmo = raid.nextAmmo;
     play('fire');
+    kickAt = performance.now(); shake = Math.max(shake, 3);
+    for (let k = 0; k < 8; k++) parts.push({ x: raid.catapult.x + (Math.random() - 0.5) * 1.6, y: 0.15, vx: (Math.random() - 0.5) * 2.5, vy: 0.3 + Math.random() * 0.8, life: 1, size: 0.35 + Math.random() * 0.3, color: 'dust', grav: 0 });
+    settleFx();
     const r = await api('/api/raid/shoot', { id: raid.id, angle: shot.angle, power: shot.power });
     const before = gone.size;
     await playRecord(r.shot);
