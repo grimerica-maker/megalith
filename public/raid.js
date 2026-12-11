@@ -61,6 +61,8 @@ export function setup(apiFn, done) {
   $('raid-retreat').onclick = retreat;
   $('raid-close').onclick = close;
   window.addEventListener('resize', () => { if (raid) draw(); });
+  // Keep the scene alive between shots: clouds drift, torches flicker, the banner flies. About 20 frames a second.
+  setInterval(() => { if (raid && !$('raid').classList.contains('hidden') && !document.hidden && !fxTimer) draw(); }, 50);
 }
 
 // ---------- screen geometry ----------
@@ -137,6 +139,71 @@ function hash(i) {
   return x >>> 0;
 }
 
+// ---------- the scene behind the battle ----------
+// Stars, drifting clouds lit from below by the Dragon, three ranges of hills fading into the haze, a ruined tower on the
+// far ridge, and faint beams of red light. All in screen space, so it holds still while the camera leans in.
+const STARS = Array.from({ length: 60 }, (_, i) => [hash(i * 3 + 1) % 1000 / 1000, hash(i * 3 + 2) % 1000 / 1000 * 0.45, hash(i * 3 + 3) % 6]);
+const CLOUDS = Array.from({ length: 6 }, (_, i) => ({ y: 0.12 + (hash(i + 50) % 100) / 100 * 0.38, w: 0.25 + (hash(i + 60) % 100) / 100 * 0.3, speed: 0.004 + (hash(i + 70) % 100) / 100 * 0.006, off: (hash(i + 80) % 1000) / 1000 }));
+function ridge(g, w, groundY, base, amp, f, seed, col, trees) {
+  g.fillStyle = col; g.beginPath(); g.moveTo(-20, groundY);
+  const yAt = (x) => groundY * base - Math.sin(x * f + seed) * groundY * amp - Math.sin(x * f * 2.7 + seed * 2) * groundY * amp * 0.45 - Math.abs(Math.sin(x * f * 6.1 + seed)) * groundY * amp * 0.18;
+  for (let x = -20; x <= w + 20; x += 6) g.lineTo(x, yAt(x));
+  g.lineTo(w + 20, groundY); g.fill();
+  if (trees) for (let x = 0; x < w; x += 9) { // a fringe of pines along the ridge
+    if (hash(x + seed * 100) % 3) continue;
+    const y = yAt(x), hgt = 6 + hash(x * 7 + seed) % 8;
+    g.beginPath(); g.moveTo(x - 3, y + 1); g.lineTo(x, y - hgt); g.lineTo(x + 3, y + 1); g.fill();
+  }
+  return yAt;
+}
+function drawBackdrop(g, w, h, groundY) {
+  const t = performance.now() / 1000;
+  const sky = g.createLinearGradient(0, 0, 0, groundY);
+  sky.addColorStop(0, '#120b1c'); sky.addColorStop(0.35, '#3a1626'); sky.addColorStop(0.7, '#7a3424'); sky.addColorStop(1, '#b8673a');
+  g.fillStyle = sky; g.fillRect(-20, -20, w + 40, groundY + 20);
+  for (const [x, y, k] of STARS) { g.fillStyle = `rgba(255,240,230,${0.25 + 0.25 * Math.sin(t * 1.3 + k * 7)})`; g.fillRect(Math.round(x * w), Math.round(y * groundY), k > 4 ? 2 : 1, k > 4 ? 2 : 1); }
+  // The Dragon: a hot head and a long tail of sparks, with a halo that lights the clouds.
+  const kx = w * 0.82, ky = groundY * 0.2;
+  const glow = g.createRadialGradient(kx, ky, 2, kx, ky, Math.max(w, h) * 0.45);
+  glow.addColorStop(0, 'rgba(255,150,90,.55)'); glow.addColorStop(0.3, 'rgba(255,90,50,.18)'); glow.addColorStop(1, 'rgba(255,80,40,0)');
+  g.fillStyle = glow; g.fillRect(0, 0, w, groundY);
+  for (let i = 0; i < 26; i++) {
+    const d = i / 26, tx = kx + d * 90, ty = ky - d * 34 + Math.sin(t * 2 + i) * d * 3;
+    g.fillStyle = `rgba(255,${200 - d * 90},${150 - d * 100},${0.75 * (1 - d)})`;
+    g.beginPath(); g.arc(tx, ty, 4.5 * (1 - d) + 0.6, 0, Math.PI * 2); g.fill();
+  }
+  g.fillStyle = '#fff1dc'; g.beginPath(); g.arc(kx, ky, 4.5, 0, Math.PI * 2); g.fill();
+  // Beams of red light falling from the Dragon through the haze.
+  g.save(); g.globalCompositeOperation = 'lighter';
+  for (let i = 0; i < 4; i++) {
+    const a = 0.03 + 0.02 * Math.sin(t * 0.4 + i * 2);
+    const x0 = kx - 30 - i * 70;
+    g.fillStyle = `rgba(255,120,70,${a})`;
+    g.beginPath(); g.moveTo(kx, ky); g.lineTo(x0 - 60, groundY); g.lineTo(x0 + 10, groundY); g.fill();
+  }
+  g.restore();
+  // Clouds, drifting, dark on top and lit orange underneath.
+  for (const c of CLOUDS) {
+    const cx = ((c.off + t * c.speed) % 1.4 - 0.2) * w, cy = c.y * groundY, cw = c.w * w;
+    for (let k = 0; k < 5; k++) {
+      const px = cx + (k - 2) * cw * 0.18, rw = cw * (0.22 + (k === 2 ? 0.1 : 0)), rh = 7 + (k % 2) * 4;
+      g.fillStyle = 'rgba(40,22,30,.55)'; g.beginPath(); g.ellipse(px, cy - 2, rw, rh, 0, 0, Math.PI * 2); g.fill();
+      g.fillStyle = 'rgba(255,140,90,.18)'; g.beginPath(); g.ellipse(px, cy + rh * 0.55, rw * 0.9, rh * 0.45, 0, 0, Math.PI * 2); g.fill();
+    }
+  }
+  // Three ranges of hills, the far ones paler in the haze; a ruined tower stands on the middle ridge.
+  ridge(g, w, groundY, 0.66, 0.11, 0.008, 1.3, '#5a3030', false);
+  const mid = ridge(g, w, groundY, 0.78, 0.07, 0.013, 4.1, '#40242a', true);
+  const rx = w * 0.62, ry = mid(rx);
+  g.fillStyle = '#40242a'; g.fillRect(rx - 5, ry - 26, 10, 27); g.fillRect(rx - 8, ry - 30, 4, 6); g.fillRect(rx + 2, ry - 33, 5, 9);
+  g.fillStyle = 'rgba(255,170,100,.6)'; g.fillRect(rx - 1, ry - 18, 2, 3);
+  ridge(g, w, groundY, 0.9, 0.045, 0.021, 7.7, '#2c1b1c', true);
+  // Haze where the hills meet the plain.
+  const haze = g.createLinearGradient(0, groundY * 0.8, 0, groundY);
+  haze.addColorStop(0, 'rgba(184,103,58,0)'); haze.addColorStop(1, 'rgba(184,103,58,.28)');
+  g.fillStyle = haze; g.fillRect(0, groundY * 0.8, w, groundY * 0.2);
+}
+
 function draw() {
   if (stepCamera()) requestAnimationFrame(draw);
   const c = canvas();
@@ -147,23 +214,7 @@ function draw() {
   g.setTransform(dpr, 0, 0, dpr, 0, 0);
   if (shake) g.translate((Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake);
 
-  const sky = g.createLinearGradient(0, 0, 0, groundY);
-  sky.addColorStop(0, '#2a1010'); sky.addColorStop(0.6, '#5a2e22'); sky.addColorStop(1, '#8a5a3e');
-  g.fillStyle = sky; g.fillRect(-20, -20, w + 40, groundY + 20);
-  // The Dragon, low over the far hills.
-  const kx = w * 0.84, ky = h * 0.13;
-  const glow = g.createRadialGradient(kx, ky, 2, kx, ky, h * 0.35);
-  glow.addColorStop(0, 'rgba(255,120,70,.55)'); glow.addColorStop(1, 'rgba(255,80,40,0)');
-  g.fillStyle = glow; g.fillRect(0, 0, w, groundY);
-  g.strokeStyle = 'rgba(255,190,140,.7)'; g.lineWidth = 3; g.lineCap = 'round';
-  g.beginPath(); g.moveTo(kx, ky); g.lineTo(kx + 40, ky - 16); g.stroke();
-  g.fillStyle = '#ffe0bc'; g.beginPath(); g.arc(kx, ky, 4, 0, Math.PI * 2); g.fill();
-  // Far hills, two layers.
-  for (const [col, base, amp, f] of [['#3e2a22', 0.72, 0.1, 0.011], ['#4a3428', 0.84, 0.06, 0.019]]) {
-    g.fillStyle = col; g.beginPath(); g.moveTo(-20, groundY);
-    for (let x = -20; x <= w + 20; x += 8) g.lineTo(x, groundY * base - Math.sin(x * f) * groundY * amp - Math.sin(x * f * 2.7) * groundY * amp * 0.4);
-    g.lineTo(w + 20, groundY); g.fill();
-  }
+  drawBackdrop(g, w, h, groundY);
   drawGround(g, w, h, groundY);
   if (!raid) return;
 
@@ -202,6 +253,14 @@ function draw() {
   }
 
   // Buildings
+  { // the long shadow the settlement casts away from the Dragon
+    const xs = raid.level.cells.filter((cl) => !gone.has(cl.id)).map((cl) => cl.bx + 0.5);
+    if (xs.length) {
+      const x0 = sx(Math.min(...xs) - 1.2), x1 = sx(Math.max(...xs) + 0.6);
+      g.fillStyle = 'rgba(20,10,8,.35)'; g.beginPath(); g.ellipse((x0 + x1) / 2 - scale * 0.8, sy(0) + 2, (x1 - x0) / 2 + scale, scale * 0.22, 0, 0, Math.PI * 2); g.fill();
+    }
+    g.fillStyle = 'rgba(20,10,8,.35)'; g.beginPath(); g.ellipse(sx(raid.catapult.x) - scale * 0.3, sy(0) + 2, scale * 1.8, scale * 0.2, 0, 0, Math.PI * 2); g.fill();
+  }
   for (const cell of raid.level.cells) {
     if (gone.has(cell.id)) continue;
     const p = poses.get(cell.id) || [cell.bx + 0.5, cell.by + 0.5, 0];
@@ -209,11 +268,25 @@ function draw() {
     g.translate(sx(p[0]), sy(p[1]));
     g.rotate(-p[2]);
     const s = scale * 0.98;
+    const now = performance.now() / 1000;
     if (IMG[cell.kind]) {
+      g.fillStyle = 'rgba(10,6,4,.55)'; g.fillRect(-s / 2 - 1, -s / 2 - 1, s + 2, s + 2); // a dark outline so the blocks read
       g.drawImage(IMG[cell.kind], -s / 2, -s / 2, s, s);
+      // light from the Dragon on the right-hand faces, shade on the left
+      g.fillStyle = 'rgba(255,150,90,.12)'; g.fillRect(s * 0.3, -s / 2, s * 0.2, s);
+      g.fillStyle = 'rgba(0,0,0,.18)'; g.fillRect(-s / 2, -s / 2, s * 0.14, s);
+      if (cell.kind === 'tower' && !poses.has(cell.id)) { // a brazier burning on top of every standing tower
+        const fl = 0.7 + 0.3 * Math.sin(now * 17 + cell.id);
+        g.fillStyle = 'rgba(255,160,70,.35)'; g.beginPath(); g.arc(0, -s * 0.62, s * 0.28 * fl, 0, Math.PI * 2); g.fill();
+        g.fillStyle = `rgb(255,${180 + Math.round(50 * fl)},90)`; g.beginPath(); g.moveTo(-s * 0.08, -s * 0.5); g.lineTo(0, -s * (0.62 + 0.12 * fl)); g.lineTo(s * 0.08, -s * 0.5); g.fill();
+      }
     } else if (cell.kind === 'banner') {
-      g.fillStyle = '#6b4a2e'; g.fillRect(-s * 0.05, -s / 2, s * 0.1, s);
-      g.fillStyle = '#d9b24c'; g.beginPath(); g.moveTo(0, -s / 2); g.lineTo(s * 0.45, -s * 0.32); g.lineTo(0, -s * 0.14); g.fill();
+      g.fillStyle = '#4a3220'; g.fillRect(-s * 0.05, -s / 2 - s * 0.3, s * 0.1, s * 1.3);
+      g.fillStyle = '#d9b24c'; g.beginPath(); g.moveTo(s * 0.05, -s * 0.78);
+      for (let k = 0; k <= 6; k++) { const x = s * 0.05 + k * s * 0.09; g.lineTo(x, -s * 0.78 + Math.sin(now * 5 - k * 0.9) * s * 0.05 * (k / 6)); }
+      for (let k = 6; k >= 0; k--) { const x = s * 0.05 + k * s * 0.09; g.lineTo(x, -s * 0.42 + Math.sin(now * 5 - k * 0.9) * s * 0.05 * (k / 6)); }
+      g.fill();
+      g.fillStyle = '#7a1f2b'; g.beginPath(); g.arc(s * 0.3, -s * 0.6, s * 0.08, 0, Math.PI * 2); g.fill();
     } else {
       g.fillStyle = COLORS[cell.kind] || '#999';
       g.fillRect(-s / 2, -s / 2, s, s);
@@ -221,9 +294,13 @@ function draw() {
       g.fillStyle = '#1d1410'; g.font = `${Math.round(s * 0.55)}px serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
       g.fillText(raid.icons[cell.kind] || '', 0, s * 0.03);
     }
-    if (burning.has(cell.id)) {
-      g.fillStyle = `rgba(255,${100 + Math.random() * 80},40,.55)`;
-      g.beginPath(); g.ellipse(0, -s * 0.3, s * 0.45, s * 0.6, 0, 0, Math.PI * 2); g.fill();
+    if (burning.has(cell.id)) { // tongues of flame licking upward
+      for (let k = 0; k < 5; k++) {
+        const fx = (k - 2) * s * 0.18, fh = s * (0.5 + 0.35 * Math.abs(Math.sin(now * 9 + k * 1.7)));
+        g.fillStyle = k % 2 ? 'rgba(255,190,80,.85)' : 'rgba(240,90,40,.8)';
+        g.beginPath(); g.moveTo(fx - s * 0.12, -s * 0.2); g.quadraticCurveTo(fx, -s * 0.2 - fh * 1.2, fx + s * 0.12, -s * 0.2); g.fill();
+      }
+      g.fillStyle = 'rgba(255,120,50,.25)'; g.beginPath(); g.arc(0, -s * 0.3, s * 0.9, 0, Math.PI * 2); g.fill();
     }
     g.restore();
   }
@@ -232,10 +309,18 @@ function draw() {
   if (proj) {
     g.save(); g.translate(sx(proj[0]), sy(proj[1])); g.rotate(-proj[2]);
     const ammo = raid.currentAmmo;
-    if (ammo === 'bolt') { g.fillStyle = '#e0bf5a'; g.fillRect(-scale * 0.4, -scale * 0.08, scale * 0.8, scale * 0.16); }
-    else {
-      g.fillStyle = ammo === 'firepot' ? '#d0603a' : '#6f665c';
-      g.beginPath(); g.arc(0, 0, scale * (ammo === 'firepot' ? 0.3 : 0.4), 0, Math.PI * 2); g.fill();
+    if (ammo === 'bolt') { // a glowing orichalcum bolt
+      g.fillStyle = 'rgba(255,220,120,.35)'; g.fillRect(-scale * 1.4, -scale * 0.14, scale * 1.4, scale * 0.28);
+      g.fillStyle = '#e0bf5a'; g.fillRect(-scale * 0.4, -scale * 0.08, scale * 0.8, scale * 0.16);
+      g.fillStyle = '#fff1c0'; g.beginPath(); g.moveTo(scale * 0.4, -scale * 0.14); g.lineTo(scale * 0.62, 0); g.lineTo(scale * 0.4, scale * 0.14); g.fill();
+    } else if (ammo === 'firepot') { // a clay pot trailing fire
+      for (let k = 1; k < 6; k++) { g.fillStyle = `rgba(255,${200 - k * 25},60,${0.5 - k * 0.08})`; g.beginPath(); g.arc(-k * scale * 0.18, Math.sin(k + performance.now() / 60) * 2, scale * (0.32 - k * 0.04), 0, Math.PI * 2); g.fill(); }
+      g.fillStyle = '#a0583a'; g.beginPath(); g.arc(0, 0, scale * 0.3, 0, Math.PI * 2); g.fill();
+      g.fillStyle = '#ffb060'; g.fillRect(-scale * 0.08, -scale * 0.38, scale * 0.16, scale * 0.12);
+    } else { // a boulder, lit on its upper side
+      g.fillStyle = '#4a433b'; g.beginPath(); g.arc(0, 0, scale * 0.4, 0, Math.PI * 2); g.fill();
+      g.fillStyle = '#8c857a'; g.beginPath(); g.arc(-scale * 0.08, -scale * 0.08, scale * 0.3, 0, Math.PI * 2); g.fill();
+      g.fillStyle = '#b9b0a3'; g.beginPath(); g.arc(-scale * 0.14, -scale * 0.16, scale * 0.12, 0, Math.PI * 2); g.fill();
     }
     g.restore();
   }
@@ -267,6 +352,10 @@ function draw() {
     const x = a.x0 + (a.x1 - a.x0) * a.t, y = a.y0 + (a.y1 - a.y0) * a.t + Math.sin(a.t * Math.PI) * 3;
     g.beginPath(); g.moveTo(sx(x), sy(y)); g.lineTo(sx(x - 0.6), sy(y + 0.2)); g.stroke();
   }
+  // A soft vignette pulls the eye to the middle.
+  const vg = g.createRadialGradient(w / 2, h * 0.55, Math.min(w, h) * 0.35, w / 2, h * 0.55, Math.max(w, h) * 0.75);
+  vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, 'rgba(0,0,0,.45)');
+  g.fillStyle = vg; g.fillRect(-20, -20, w + 40, h + 40);
   // On an upright phone the sky is mostly empty: use it for a close-up window on the stronghold while you aim.
   if (h > w * 1.2 && camera.z < 1.05 && raid) {
     const xs = raid.level.cells.map((cl) => cl.bx + 0.5), ys = raid.level.cells.map((cl) => cl.by + 1);

@@ -305,10 +305,31 @@ function drawHill(g, night) {
   } else {
     disc(g, 1.2 * T, 1.2 * T, 9, '#ffe9b0');
   }
-  // the hill
+  // Clouds drifting by day; distant ridges fading into the haze behind the hill.
+  const t = performance.now() / 1000;
+  if (!night) {
+    for (let i = 0; i < 4; i++) {
+      const cx = ((i * 61 + t * (1.5 + i * 0.4)) % (W + 60)) - 30, cy = 10 + i * 9;
+      g.fillStyle = 'rgba(255,255,255,.55)';
+      for (let k = 0; k < 4; k++) { g.beginPath(); g.ellipse(cx + k * 6, cy + (k % 2), 7 - Math.abs(k - 1.5) * 1.5, 3, 0, 0, Math.PI * 2); g.fill(); }
+    }
+  }
+  for (const [col, base, amp, f] of night ? [['#141a2a', 0.5, 6, 0.05], ['#18211c', 0.56, 4, 0.08]] : [['#9fb0bf', 0.5, 6, 0.05], ['#7f9a8a', 0.56, 4, 0.08]]) {
+    g.fillStyle = col; g.beginPath(); g.moveTo(0, H);
+    for (let x = 0; x <= W; x += 4) g.lineTo(x, H * base - Math.sin(x * f + base * 10) * amp - Math.sin(x * f * 2.3) * amp * 0.4);
+    g.lineTo(W, H); g.fill();
+  }
+  // the hill, with a lighter crown, tufts of grass and a few wildflowers
   g.fillStyle = night ? '#1f2a1c' : '#5d7a3e';
   g.beginPath(); g.moveTo(0, H * 0.62); g.quadraticCurveTo(W * 0.5, H * 0.48, W, H * 0.62); g.lineTo(W, H); g.lineTo(0, H); g.fill();
-  for (let k = 0; k < 40; k++) rect(g, (k * 53) % W, H * 0.66 + ((k * 17) % (H * 0.3)), 2, 1, night ? '#2c3a28' : '#6f8f47');
+  g.fillStyle = night ? 'rgba(80,100,140,.12)' : 'rgba(220,230,150,.18)';
+  g.beginPath(); g.moveTo(W * 0.2, H * 0.6); g.quadraticCurveTo(W * 0.5, H * 0.47, W * 0.8, H * 0.6); g.quadraticCurveTo(W * 0.5, H * 0.56, W * 0.2, H * 0.6); g.fill();
+  for (let k = 0; k < 60; k++) {
+    const x = (k * 53 + (k % 7) * 11) % W, y = H * 0.64 + ((k * 17) % (H * 0.32));
+    const sway = Math.round(Math.sin(t * 1.6 + k) * 0.6);
+    rect(g, x + sway, y, 1, 2, night ? '#2c3a28' : '#78994c'); rect(g, x + 1 + sway, y - 1, 1, 3, night ? '#2a3826' : '#6f8f47');
+    if (!night && k % 9 === 0) rect(g, x + 3, y - 1, 1, 1, k % 2 ? '#f0e070' : '#e8a0c0');
+  }
 }
 
 function drawRoom() {
@@ -373,8 +394,10 @@ function drawRoom() {
   const d = dark.getContext('2d');
   d.fillStyle = exp.dark ? 'rgba(4,3,2,.9)' : 'rgba(4,3,2,.35)'; d.fillRect(0, 0, W, H);
   d.globalCompositeOperation = 'destination-out';
-  const lights = exp.props.filter((p) => p.light).map((p) => [(p.x + p.w / 2) * T, (p.y + p.h / 2) * T, 40]);
-  if (exp.lit) lights.push([W * 0.5, H * 0.55, 90]);
+  // Flames breathe: each light swells and shrinks a little, on its own beat.
+  const now = performance.now() / 1000;
+  const lights = exp.props.filter((p) => p.light).map((p, i) => [(p.x + p.w / 2) * T, (p.y + p.h / 2) * T, 40 * (0.92 + 0.05 * Math.sin(now * 9 + i * 2) + 0.03 * Math.sin(now * 23 + i))]);
+  if (exp.lit) lights.push([W * 0.5, H * 0.55, 90 * (0.96 + 0.04 * Math.sin(now * 7))]);
   for (const [lx, ly, r] of lights) {
     const grad = d.createRadialGradient(lx, ly, 2, lx, ly, r);
     grad.addColorStop(0, 'rgba(0,0,0,1)'); grad.addColorStop(1, 'rgba(0,0,0,0)');
@@ -483,9 +506,28 @@ function overlay() {
   const now = performance.now();
   const props = layers().filter((p) => p.w * p.h < 30); // skip the big backdrops
   if (!glint && now - lastGlint > 3500 && props.length) { glint = { p: props[Math.floor(Math.random() * props.length)], at: now }; lastGlint = now; }
-  if (!glint && !tapped) return;
   drawRoom();
   const g = $('exp-canvas').getContext('2d');
+  // Dust drifting in the air (pollen and seeds outdoors), catching the light.
+  const outdoors = exp.bg === 'cliff' || exp.bg === 'hill';
+  for (let i = 0; i < 26; i++) {
+    const sp = 0.5 + (i % 5) * 0.15;
+    const x = ((i * 37.7 + now / 1000 * 6 * sp) % (W + 10)) - 5, y = ((i * 23.3 + Math.sin(now / 1500 + i) * 6 + now / 1000 * (outdoors ? -2 : 1.5) * sp) % H + H) % H;
+    g.fillStyle = outdoors ? `rgba(255,250,220,${0.25 + 0.2 * Math.sin(now / 700 + i)})` : `rgba(255,225,170,${0.15 + 0.15 * Math.sin(now / 600 + i * 3)})`;
+    g.fillRect(Math.round(x), Math.round(y), 1, 1);
+  }
+  // Drips of water in the drowned temple.
+  if (exp.id === 'drowned-temple') {
+    for (let i = 0; i < 3; i++) {
+      const k = ((now / 1000 + i * 1.3) % 2.6) / 2.6, x = 30 + i * 61;
+      if (k < 0.7) { g.fillStyle = 'rgba(170,210,230,.7)'; g.fillRect(x, Math.round(k / 0.7 * (H - 20)), 1, 2); }
+      else { g.fillStyle = `rgba(170,210,230,${1 - (k - 0.7) / 0.3})`; g.fillRect(x - 2, H - 19, 1, 1); g.fillRect(x + 2, H - 19, 1, 1); }
+    }
+  }
+  // A soft vignette.
+  const vg = g.createRadialGradient(W / 2, H / 2, H * 0.35, W / 2, H / 2, W * 0.62);
+  vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, 'rgba(0,0,0,.4)');
+  g.fillStyle = vg; g.fillRect(0, 0, W, H);
   if (glint) {
     const k = (now - glint.at) / 700;
     if (k > 1) glint = null;
@@ -503,7 +545,7 @@ function overlay() {
 }
 
 export function initExpedition() {
-  setInterval(overlay, 60);
+  setInterval(overlay, 70);
   $('exp-canvas').addEventListener('click', tapRoom);
   $('exp-leave').onclick = close;
 }
