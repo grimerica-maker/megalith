@@ -514,6 +514,7 @@ export function view(exp, s, message = null) {
     .map(([id, p]) => ({ id, label: p.label || PROP_LABELS[id] || `the ${id.replace(/[_-]/g, ' ')}`, sprite: val(p.sprite, s), x: val(p.x, s), y: val(p.y, s), w: val(p.w, s), h: val(p.h, s), under: !!p.under, back: !!p.back, light: !!p.light, dial: p.dial ? (s.flags.dial ?? null) : undefined }));
   return {
     id: exp.id, title: exp.title, scene: s.scene, sceneName: sc.name, intro: sc.intro, bg: sc.bg || 'wall',
+    sceneNo: Object.keys(exp.scenes).indexOf(s.scene) + 1, sceneCount: Object.keys(exp.scenes).length,
     stars: s.scene === 'mouth' && s.flags.mirrorSet ? STAR_LAYOUT : null,
     dark: sc.dark ? sc.dark(s) : false, lit: s.items.includes('lit'),
     env: sc.env ? sc.env(s) : {},
