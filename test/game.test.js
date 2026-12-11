@@ -796,3 +796,22 @@ test('Ena gives a hint for the next step of every expedition', () => {
   }
   assert.match(expeditions.hint(db, id, 'drowned-temple').hint, /dark/);
 });
+
+test('admins can practise storming the Priesthood without spending moves; everyone else pays a move, once a day', () => {
+  const db = openDb(':memory:');
+  const now = Date.parse('2026-12-11T18:00:00Z');
+  priesthood.ensureStrongholds(db, now);
+  const npc = db.prepare('SELECT id FROM players WHERE npc = 1').get().id;
+  const id = newPlayer(db, 'tester@example.com', now);
+  game.joinHouse(db, id, 'Tester', 'atlas', now);
+  for (let i = 0; i < 4; i++) {
+    const r = raid.start(db, id, npc, now + i * 1000, { practice: true });
+    raid.finish(db, r.id, id, now + i * 1000);
+  }
+  assert.equal(game.playerView(db, id, now).movesLeft, 3, 'practice storms cost nothing');
+  const other = db.prepare('SELECT id FROM players WHERE npc = 1 AND id != ?').get(npc).id;
+  const r = raid.start(db, id, other, now + 9000);
+  raid.finish(db, r.id, id, now + 9000);
+  assert.equal(game.playerView(db, id, now).movesLeft, 2);
+  assert.throws(() => raid.start(db, id, other, now + 10000), /already stormed/);
+});
