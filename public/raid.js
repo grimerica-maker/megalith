@@ -40,6 +40,7 @@ export function setup(apiFn, done) {
   api = apiFn; onDone = done;
   const c = canvas();
   c.addEventListener('pointerdown', (e) => {
+    if (busy && !replayMode && raid && raid.status === 'live') { $('raid-msg').textContent = 'Reloading… wait for the dust to settle.'; return; }
     if (busy || replayMode || !raid || raid.status !== 'live') return;
     c.setPointerCapture(e.pointerId);
     aim = { sx: e.clientX, sy: e.clientY, x: e.clientX, y: e.clientY };
@@ -440,6 +441,7 @@ async function fire() {
     renderHud(); draw();
   } catch (e) { $('raid-msg').textContent = e.message; }
   busy = false;
+  if (raid && raid.status === 'live' && $('raid-msg').textContent.startsWith('Reloading')) $('raid-msg').textContent = 'Loaded. Drag back and let go to fire.';
 }
 
 async function retreat() {

@@ -524,6 +524,23 @@ function draw() {
     }
     ctx.restore();
   }
+  // Birds crossing the island by day, a few at a time, in loose V shapes (bats at night, flitting).
+  {
+    const span = world.size * TW, n = 3;
+    for (let f = 0; f < n; f++) {
+      const period = 60000 + f * 17000, k = ((t + f * 23000) % period) / period;
+      const x0 = -span * 0.6 + k * span * 1.2, y0 = (f - 1) * world.size * TH * 0.28 + world.size * TH * 0.5 + Math.sin(k * 6 + f) * 12;
+      const night = light.night > 0.5;
+      for (let b = 0; b < 5; b++) {
+        const bx = x0 - Math.abs(b - 2) * 6 + (night ? Math.sin(t / 90 + b) * 2 : 0), by = y0 + (b - 2) * 3 + (night ? Math.cos(t / 110 + b * 2) * 2 : 0);
+        const flap = Math.sin(t / (night ? 60 : 160) + b + f) > 0;
+        ctx.fillStyle = night ? 'rgba(20,16,24,.85)' : 'rgba(40,30,26,.75)';
+        ctx.fillRect(Math.round(bx), Math.round(by), 1, 1);
+        ctx.fillRect(Math.round(bx) - 2, Math.round(by) - (flap ? 1 : -1), 2, 1);
+        ctx.fillRect(Math.round(bx) + 1, Math.round(by) - (flap ? 1 : -1), 2, 1);
+      }
+    }
+  }
   // Names over the settlements when zoomed in close enough to read them.
   if (cam.zoom >= 2.2) {
     ctx.save();
