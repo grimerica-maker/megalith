@@ -398,3 +398,7 @@ button.dim { opacity: .6; }
 .raid-result .loot { background: #2a211b; border: 1px solid var(--line); border-radius: 8px; padding: 4px 9px; }
 .raid-result .loot b { color: #b8e07a; }
 .raid-result .secret { color: #ffcf8a; }
+.town-defence { font-size: 14px; margin: 2px 0 8px; }
+.def.strong { color: #b8e07a; } .def.good { color: #d9e07a; } .def.ok { color: #f0c860; } .def.weak { color: #ff9a7a; }
+.exp-bag button.fresh { animation: found 1.2s ease-out; border-color: #ffd770; }
+@keyframes found { 0% { transform: scale(.4) translateY(-30px); opacity: 0; } 40% { transform: scale(1.18); opacity: 1; box-shadow: 0 0 18px rgba(255,215,112,.8); } 100% { transform: scale(1); box-shadow: 0 0 0 rgba(255,215,112,0); } }

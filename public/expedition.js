@@ -30,6 +30,7 @@ export async function openExpedition(id, done) {
   onClose = done;
   exp = await post('/api/expedition/open', { id });
   picked = null;
+  bagSeen = new Set(exp.items.map((it) => it.id)); bagReady = true;
   $('exp').classList.remove('hidden');
   render();
 }
@@ -444,14 +445,17 @@ function itemIcon(icon, level = 0) {
   return c.toDataURL();
 }
 
+let bagSeen = new Set(), bagReady = false; // what was in the bag last time, so new finds can glow
 function render() {
   if (!exp) return;
   $('exp-title').textContent = exp.title;
   $('exp-room').textContent = exp.sceneName;
   $('exp-msg').textContent = exp.message || '';
   drawRoom();
+  const fresh = exp.items.filter((it) => !bagSeen.has(it.id)).map((it) => it.id);
+  bagSeen = new Set(exp.items.map((it) => it.id));
   $('exp-bag').innerHTML = exp.items.length
-    ? exp.items.map((it) => `<button data-i="${it.id}" class="${picked === it.id ? 'sel' : ''}" aria-label="${it.label}"><img src="${itemIcon(it.icon, it.level)}" alt=""><small>${it.label}</small></button>`).join('')
+    ? exp.items.map((it) => `<button data-i="${it.id}" class="${picked === it.id ? 'sel' : ''}${fresh.includes(it.id) && bagReady ? ' fresh' : ''}" aria-label="${it.label}"><img src="${itemIcon(it.icon, it.level)}" alt=""><small>${it.label}</small></button>`).join('')
     : '<p class="hint">Your bag is empty. Tap things in the room to look closer.</p>';
   $('exp-bag').querySelectorAll('button').forEach((b) => {
     b.onclick = async () => {

@@ -372,6 +372,13 @@ function draw() {
 
   const t = performance.now();
   // Water glints, each fading in and out on its own beat.
+  // Swell: faint wave lines rolling slowly across the open sea.
+  ctx.fillStyle = 'rgba(200,225,240,.10)';
+  for (let i = 0; i < waterSparks.length; i += 2) {
+    const [sx, sy, ph] = waterSparks[i];
+    const dx = Math.sin(t / 1800 + ph) * 3;
+    ctx.fillRect(Math.round(sx + dx - 3), Math.round(sy + 3), 6, 1);
+  }
   for (const [sx, sy, ph, sp] of waterSparks) {
     const a = Math.sin(t / 900 * sp + ph);
     if (a < 0.6) continue;
@@ -1125,6 +1132,13 @@ function renderPlot() {
   const granaries = me.blocks.filter((b) => b.kind === 'granary').length;
   $('town-stats').textContent = `Housing ${me.villagers} of ${me.housing} villagers · gathering +${Math.round(me.gatherBonus * 100)}%` +
     ` · stores hold ${me.storeCap || 150} each · ${granaries * 50} food safe from raids`;
+  // How a raider would find this settlement: towers shoot back, stone soaks up shots, timber burns.
+  const n = (k) => me.blocks.filter((b) => b.kind === k).length;
+  const towers = n('tower'), stoneW = n('wall_stone'), timberW = n('wall_timber'), temple = n('temple');
+  const score = towers * 3 + stoneW * 2 + timberW + temple * 2;
+  const rating = score >= 24 ? ['A fortress', 'strong'] : score >= 12 ? ['Well defended', 'good'] : score >= 5 ? ['Lightly defended', 'ok'] : ['Open to raiders', 'weak'];
+  $('town-defence').innerHTML = `<b class="def ${rating[1]}">${rating[0]}</b> · ${towers} ${towers === 1 ? 'tower shoots' : 'towers shoot'} back · ${stoneW} stone ${stoneW === 1 ? 'wall' : 'walls'} · ${timberW} timber` +
+    (towers === 0 ? ' <span class="hint">· tip: a tower or two makes raiders pay</span>' : '');
   const teach = me.tutorial && me.tutorial.step === 'build';
   if (teach && plotTool === 'wall_stone') $('build-info').innerHTML = '<b class="keeper-inline">Ena:</b> Tap a glowing square on the bottom row to raise your stone wall.';
   const at = Object.fromEntries(me.blocks.map((b) => [`${b.bx},${b.by}`, b.kind]));
@@ -1316,12 +1330,17 @@ $('btn-chat').onclick = async () => {
   renderChat(); markChatSeen();
 };
 $('chat-close').onclick = () => $('chat').classList.add('hidden');
+// Send only lights up when there is something to send.
+const chatReady = () => { $('chat-send').disabled = !$('chat-input').value.trim(); };
+$('chat-input').addEventListener('input', chatReady);
+chatReady();
 $('chat-form').onsubmit = async (e) => {
   e.preventDefault();
   const text = $('chat-input').value;
+  if (!text.trim()) return;
   try {
     const r = await api('/api/chat', { text });
-    $('chat-input').value = '';
+    $('chat-input').value = ''; chatReady();
     if (!chatLog.some((m) => m.id === r.message.id)) chatLog.push(r.message);
     say($('chat-msg'), ''); renderChat(); markChatSeen();
   } catch (err) { say($('chat-msg'), err.message, true); }
@@ -1513,7 +1532,7 @@ const CODEX = [
   ['The Dragon', 'A great comet returns about every 13,000 years. When it strikes, fire falls, the seas rise and the land shifts. The old peoples hid the warning in their stories, carvings and star alignments. This season lasts 84 days and ends with the Great Flood. Watch it grow in the sky.<br><br>' +
     '<b>Every seventh dawn a disaster strikes</b>: an earthquake, fire rain or a storm surge. Each one falls on the lands of two Houses. The red bar at the top counts down to the next one and shows how many walls you need: 3 for the first, 6 for the second, and so on. With enough walls you lose nothing. Without them you lose buildings and some of your stores (fire rain burns timber buildings and timber, quakes cost stone, surges spoil food). Your shelter, seed vault and banner always survive.<br><br>' +
     '<b>Where will it strike?</b> Only someone with an observatory in their settlement can read the omens. Build one and the bar shows which Houses are in danger.'],
-  ['Every day', 'A good day takes five minutes. Read the myth (✶ at the top). Spend your 3 moves: the bar at the top always suggests the next one. Put idle villagers to work in Gather supplies. Build with what you have; building never costs a move. Send your work party if your stores are full.<br><br>' +
+  ['Every day', 'A good day takes five minutes. (At a computer: G gathers, S opens your settlement, W raises the sea wall, M the myth, R storms a stronghold, T today\'s list, H takes you home, Esc closes things.)<br><br> Read the myth (✶ at the top). Spend your 3 moves: the bar at the top always suggests the next one. Put idle villagers to work in Gather supplies. Build with what you have; building never costs a move. Send your work party if your stores are full.<br><br>' +
     '<b>Streak:</b> come back the next day and your streak grows. The Keepers send gifts at 3, 7, 14 and 28 days in a row. Tap the bar at the top to see it.<br><br>' +
     '<b>The island keeps time:</b> it follows the clock in Mountain time. Night falls, windows light up, and dawn at 6 AM brings new moves and a new myth. In the last two weeks before the Flood, watch the sea creep over the beaches.'],
   ['The land', 'What the squares on the island are. Tap any square to see its name.<br><br>' +
@@ -1804,3 +1823,22 @@ $('myth-close').onclick = () => $('myth').classList.add('hidden');
 if (location.hostname === 'localhost') {
   window.__m = { get cam() { return cam; }, get world() { return world; }, get selected() { return selected; }, iso, HEIGHT, TW, TH, draw, doNext, todayList, get sparks() { return waterSparks.length; } };
 }
+
+// Keyboard, for players at a computer: Esc closes whatever sheet is open; letters open the main screens.
+//   G gather · S settlement · W sea wall · M myth · R storm a stronghold · T today · H home · ? Codex · + − zoom
+window.addEventListener('keydown', (e) => {
+  if (e.target.matches('input, textarea') || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (!$('raid').classList.contains('hidden') || !$('exp').classList.contains('hidden')) {
+    if (e.key === 'Escape' && !$('exp').classList.contains('hidden')) $('exp-leave').click();
+    return;
+  }
+  if (e.key === 'Escape') {
+    const open = ['report', 'flood', 'myth', 'supplies', 'today', 'codex', 'goals', 'plot', 'chat', 'tablet'].find((id) => !$(id).classList.contains('hidden'));
+    if (open) { const btn = $(`${open}-close`) || $(open).querySelector('button.secondary, button.link'); if (btn) btn.click(); else $(open).classList.add('hidden'); }
+    return;
+  }
+  if (!me || !me.house || [...document.querySelectorAll('section.screen')].some((s) => !s.classList.contains('hidden'))) return;
+  const keys = { g: 'btn-gather', s: 'btn-plot', w: 'btn-fortify', m: 'btn-myth', r: 'btn-raid', h: 'go-home', '?': 'btn-help', '+': 'zoom-in', '=': 'zoom-in', '-': 'zoom-out', t: 'next-text' };
+  const id = keys[e.key.toLowerCase()];
+  if (id && $(id)) { e.preventDefault(); $(id).click(); }
+});
