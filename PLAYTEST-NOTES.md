@@ -273,3 +273,27 @@ A bot plays a whole 84-day season three ways (every day, every other day, once a
 - Fixed: the report now covers everything since you last looked. It also opens with what your crews brought in meanwhile
   ("You were away 10 hours. Your crews brought in about +22 stone, +11 food."), warns if stores filled up, and colours
   each line: red edge for raids on you, orange for disaster losses, green for gifts, walls that held and things found.
+
+## Cycle 37 (Dec 11): a test that would have caught it
+- Added `test/http.test.js`: starts the real server on a spare port with its own database, puts a raid in a player's log
+  from two hours ago, and checks over HTTP that "While you were away" shows it, reports the hours away, and doesn't show
+  it a second time. Runs with `npm test` (45 tests now).
+
+## Cycle 38 (Dec 11): life over the island
+- Changed: small flocks of birds cross the island in loose V shapes by day, wings flapping; at night they become bats,
+  flitting. Three flocks on slow, staggered loops, so the sky is never busy.
+
+## Cycle 39 (Dec 11): full regression, and one raid wrinkle
+- Ran everything again on fresh data: 45 automated tests, the newcomer from sign-up through day one, work party, 120 map
+  taps (111 right; the rest covered by panel, hut or a taller square in front), Ask Ena, the House race, losing and
+  regaining signal, the small phone, today's myth wrong then right, a raid, and 150 more monkey taps. No script errors,
+  no server errors.
+- Found: in a raid, dragging to aim while the last shot was still landing (or the towers were answering) was silently
+  ignored, so a quick player lost their throw without knowing why.
+- Changed: it now says "Reloading… wait for the dust to settle", then "Loaded. Drag back and let go to fire."
+
+## Cycle 40 (Dec 11): ship it
+- Pushed everything and checked the live server picked it up. I deliberately did not open the game in Darren's own
+  browser, so his first look shows his real "While you were away" report.
+- Where things stand: 45 automated tests; bots for a whole season, the strongholds, the expeditions, newcomers and
+  random tapping, all clean. Balance (one season): daily player Unbroken, every other day Survived, weekly Scattered.
