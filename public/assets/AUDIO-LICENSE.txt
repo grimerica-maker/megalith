@@ -1,0 +1,12 @@
+The sounds and music in this folder (assets/snd-*.mp3) are from 0 A.D. by Wildfire Games (http://www.wildfiregames.com/),
+licensed under Creative Commons Attribution-Share Alike 3.0 (http://creativecommons.org/licenses/by-sa/3.0/).
+
+  snd-peaks-of-atlas.mp3          "Peaks of Atlas" (0 A.D. soundtrack)
+  snd-calm-before-the-storm.mp3   "Calm Before the Storm" (0 A.D. soundtrack)
+  snd-waves.mp3                   ambient/water/wave_21.ogg
+  snd-thunder.mp3                 ambient/weather/thunder_10.ogg
+  snd-catapult.mp3                attack/siege/onager_shooting_11.ogg
+  snd-stone.mp3                   resource/construction/con_stone_01.ogg
+
+Changes: converted from Ogg Vorbis to MP3 (so every browser can play them); the music and sounds are otherwise
+unchanged. These converted files are released under the same CC BY-SA 3.0 licence. Copyright (C) Wildfire Games.
