@@ -1,0 +1,14 @@
+Art from other people, all CC0 (public domain). Credit is not required, but here it is anyway.
+
+assets/fx/crack1.png, crack2.png, debris*.png
+  Cut from "Physics Assets" by Kenney (www.kenney.nl), CC0.
+  https://opengameart.org/content/physics-assets
+
+assets/fx/ruins.jpg
+  "Background with ruins" by Kutejnikov, CC0 (made greyscale and smaller).
+  https://opengameart.org/content/background-with-ruins
+
+assets/exp/walls-*.png
+  Wall tiles from "Dungeon Crawl Stone Soup" 32x32 tiles, by the Crawl and rltiles artists, CC0.
+  https://opengameart.org/content/dungeon-crawl-32x32-tiles
+  https://github.com/crawl/tiles
