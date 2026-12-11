@@ -391,7 +391,9 @@ button.dim { opacity: .6; }
 .ammo-strip .ammo.spent { opacity: .3; }
 .ammo-strip .ammo.next { border-color: #ffd770; box-shadow: 0 0 8px rgba(255,215,112,.6); transform: scale(1.15); }
 .raid-result { position: absolute; left: 50%; top: 40%; transform: translate(-50%, -50%); width: min(360px, 88vw); z-index: 3; text-align: center;
-  background: rgba(29,20,16,.94); border: 1px solid var(--gold); border-radius: 14px; padding: 16px; box-shadow: 0 12px 40px rgba(0,0,0,.6); animation: dropin .45s cubic-bezier(.2,1.4,.4,1); }
+  background: rgba(29,20,16,.94); border: 1px solid var(--gold); border-radius: 14px; padding: 16px; box-shadow: 0 12px 40px rgba(0,0,0,.6); animation: dropin-c .45s cubic-bezier(.2,1.4,.4,1); }
+/* The same drop-in, keeping the card centred while it plays. */
+@keyframes dropin-c { from { opacity: 0; transform: translate(-50%, calc(-50% - 30px)) scale(.95); } to { opacity: 1; transform: translate(-50%, -50%); } }
 .raid-result .grade { font-size: 26px; font-weight: bold; margin-bottom: 4px; }
 .raid-result .grade.win { color: #ffd770; text-shadow: 0 0 14px rgba(255,200,100,.6); } .raid-result .grade.good { color: #b8e07a; } .raid-result .grade.ok { color: #e8d9c0; } .raid-result .grade.bad { color: #ff9a7a; }
 .raid-result .loots { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; margin: 8px 0; }
@@ -496,3 +498,19 @@ button.dim { opacity: .6; }
 .news button { width: 100%; }
 #report-list .ri { display: inline-block; width: 18px; font-style: normal; color: #cdbf9f; }
 #report-list li.bad .ri { color: #ff9a7a; } #report-list li.warn .ri { color: #f0b050; } #report-list li.good .ri { color: #b8e07a; }
+
+/* The settlement sheet: the sea on the side waves come from, and what is coming next. */
+.plot-wrap { display: flex; align-items: stretch; gap: 4px; }
+.plot-wrap .plot-grid { flex: 1; }
+.plot-sea { width: 14px; border-radius: 6px; flex: none;
+  background: repeating-linear-gradient(180deg, #2f6f8f 0 6px, #3f86a8 6px 9px, #2a5f7c 9px 14px);
+  background-size: 100% 28px; animation: sea-roll 3s linear infinite; opacity: .85; }
+.plot-sea.right { order: 2; }
+@keyframes sea-roll { to { background-position: 0 28px; } }
+@media (prefers-reduced-motion: reduce) { .plot-sea { animation: none; } }
+.plot-threat { margin: 8px 0 2px; padding: 8px 10px; border-radius: 8px; background: rgba(60,90,110,.25); border: 1px solid rgba(120,170,200,.25); }
+.plot-threat p { margin: 0 0 6px; }
+.plot-threat button { width: 100%; }
+.plot-threat button small { display: block; opacity: .75; font-size: .78em; }
+.plot-grid div.seawall { background-color: #3a4048; }
+#moves i.saved { box-shadow: 0 0 0 1px rgba(255,215,112,.7); }

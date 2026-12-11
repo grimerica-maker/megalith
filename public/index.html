@@ -85,7 +85,7 @@
       <p id="panel-msg" class="msg"></p>
       <button id="btn-gather" class="gather-btn">Gather supplies<i class="dot hidden" id="gather-dot"></i></button>
       <div class="row">
-        <button id="btn-fortify">Sea wall <small>+1 · 1 move · 3 stone</small></button>
+        <button id="btn-fortify">Sea wall <small>+1 · 4 stone</small></button>
         <button id="btn-recruit">Recruit</button>
         <button id="btn-plot">Settlement</button>
         <button id="btn-goals">Goals</button>
@@ -97,14 +97,15 @@
   <section id="plot" class="screen hidden">
     <div class="card wide">
       <h2>Settlement &amp; defences</h2>
-      <div id="plot-grid" class="plot-grid"></div>
+      <div class="plot-wrap"><div id="plot-sea" class="plot-sea" aria-hidden="true"></div><div id="plot-grid" class="plot-grid"></div></div>
+      <div id="plot-threat" class="plot-threat"></div>
       <p id="build-info" class="hint"></p>
       <p id="plot-msg" class="msg"></p>
       <button id="plot-undo" class="hidden" type="button"></button>
       <div id="palette" class="palette"></div>
       <p id="town-defence" class="town-defence"></p>
       <p id="town-stats" class="hint"></p>
-      <p class="hint">Build up from the ground; it costs materials, never moves. Drag sideways along the ground to build a row. This is what raiders fire at: walls soak up shots, towers shoot back. Your sea wall against the disasters is separate.</p>
+      <p class="hint">Build up from the ground; it costs materials, never moves. Drag sideways along the ground to build a row. This is what raiders fire at, and what every disaster strikes: the sea wall on the sea side stops waves, stone stands up to fire, and low, wide buildings ride out a quake.</p>
       <button id="plot-close" class="secondary">Back to the island</button>
     </div>
   </section>

@@ -9,7 +9,7 @@ const calm = matchMedia('(prefers-reduced-motion: reduce)').matches; // no scree
 const COLORS = {
   wall_stone: '#a59a8a', tower: '#9b9184', temple: '#b8ad9c', observatory: '#a8a090',
   wall_timber: '#a06a35', workshop: '#9a6534', granary: '#b07a3e', home: '#c46a3c',
-  shelter: '#d9b24c', vault: '#d9b24c', banner: '#d9b24c', ruin: '#6e665e',
+  shelter: '#d9b24c', vault: '#d9b24c', banner: '#d9b24c', ruin: '#6e665e', seawall: '#5a626c',
 };
 const GRAV = 10;
 const IMG = {};
@@ -18,7 +18,15 @@ for (const k of Object.keys(COLORS)) {
   img.onload = () => { IMG[k] = img; };
   img.src = `/assets/${k}.png`;
 }
-const view = { x0: -19.5, x1: 13.5 }; // world metres shown across the screen
+const RAID_VIEW = { x0: -19.5, x1: 13.5 }; // world metres shown across the screen in a raid
+const STRIKE_VIEW = { x0: -6.5, x1: 18.5 };  // and when a disaster strikes a settlement: the sea, the plot, and beyond
+const STRIKE_VIEW_TALL = { x0: -3, x1: 15 };   // on an upright phone, closer in
+let view = RAID_VIEW;
+const isStrike = () => raid && raid.mode === 'strike';
+// A disaster as it plays: the water, the shaking ground, the burning stones in the air.
+let water = null;          // [height at sea, front, [level in each column], level beyond]
+let groundOff = [0, 0];
+let stones = new Map();    // key -> [x, y, angle]
 
 let api, onDone;
 let raid = null;          // the raid as the server last described it
@@ -81,7 +89,7 @@ function metrics() {
   const c = canvas();
   const w = c.clientWidth, h = c.clientHeight;
   // Fit the catapult and the settlement across the screen, with room above for high shots.
-  const base = Math.min(w / (view.x1 - view.x0), (h - 150) / 11);
+  const base = Math.min(w / (view.x1 - view.x0), (h - 150) / (isStrike() ? 10 : 11));
   const zMax = focusZoom(w, h);
   const k = Math.max(0, Math.min(1, (camera.z - 1) / (zMax - 1)));
   const scale = base * camera.z;
@@ -252,8 +260,15 @@ function draw() {
   if (shake) g.translate((Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake);
 
   drawBackdrop(g, w, h, groundY);
-  drawGround(g, w, h, groundY);
+  if (isStrike() && (groundOff[0] || groundOff[1])) { g.save(); g.translate(groundOff[0] * scale, -groundOff[1] * scale); drawGround(g, w, h, groundY); g.restore(); }
+  else drawGround(g, w, h, groundY);
   if (!raid) return;
+  if (!isStrike()) drawSiege(g, scale, sx, sy);
+  drawSettlement(g, w, h, scale, sx, sy, c, dpr);
+}
+
+// The attacker's side of a raid: the catapult, its health, the wind and where the aim points.
+function drawSiege(g, scale, sx, sy) {
 
   // The catapult: arm resting up and back, pulled low while you aim, thrown forward while a shot flies.
   const cx = sx(raid.catapult.x), cy = sy(0);
@@ -301,7 +316,9 @@ function draw() {
     g.font = 'bold 13px Georgia, serif'; g.fillStyle = '#f3e6cf'; g.textAlign = 'left';
     g.fillText(`${setting.deg}° · ${setting.power}%`, ex + 6, ey - 4);
   }
+}
 
+function drawSettlement(g, w, h, scale, sx, sy, c, dpr) {
   // Buildings
   { // the long shadow the settlement casts away from the Dragon
     const xs = raid.level.cells.filter((cl) => !gone.has(cl.id)).map((cl) => cl.bx + 0.5);
@@ -309,7 +326,7 @@ function draw() {
       const x0 = sx(Math.min(...xs) - 1.2), x1 = sx(Math.max(...xs) + 0.6);
       g.fillStyle = 'rgba(20,10,8,.35)'; g.beginPath(); g.ellipse((x0 + x1) / 2 - scale * 0.8, sy(0) + 2, (x1 - x0) / 2 + scale, scale * 0.22, 0, 0, Math.PI * 2); g.fill();
     }
-    g.fillStyle = 'rgba(20,10,8,.35)'; g.beginPath(); g.ellipse(sx(raid.catapult.x) - scale * 0.3, sy(0) + 2, scale * 1.8, scale * 0.2, 0, 0, Math.PI * 2); g.fill();
+    if (!isStrike()) { g.fillStyle = 'rgba(20,10,8,.35)'; g.beginPath(); g.ellipse(sx(raid.catapult.x) - scale * 0.3, sy(0) + 2, scale * 1.8, scale * 0.2, 0, 0, Math.PI * 2); g.fill(); }
   }
   for (const cell of raid.level.cells) {
     if (gone.has(cell.id)) continue;
@@ -379,6 +396,7 @@ function draw() {
     if (Math.random() < 0.35) raidFx.emit('smoke', ex, ey - scale * 0.2, 1, scale / 20);
   }
   raidFx.draw(g);
+  if (isStrike()) { drawWater(g, w, h, scale, sx, sy); drawStones(g, scale, sx, sy); }
 
   // The shot in flight
   if (proj) {
@@ -434,7 +452,7 @@ function draw() {
   vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, 'rgba(0,0,0,.45)');
   g.fillStyle = vg; g.fillRect(-20, -20, w + 40, h + 40);
   // On an upright phone the sky is mostly empty: use it for a close-up window on the stronghold while you aim.
-  if (h > w * 1.2 && camera.z < 1.05 && raid) {
+  if (h > w * 1.2 && camera.z < 1.05 && raid && !isStrike()) {
     const xs = raid.level.cells.map((cl) => cl.bx + 0.5), ys = raid.level.cells.map((cl) => cl.by + 1);
     const x0 = Math.min(...xs) - 1.2, x1 = Math.max(...xs) + 1.2, top = Math.max(...ys) + 1.5;
     const srcX = sx(x0), srcW = sx(x1) - sx(x0), srcY = sy(top), srcH = sy(-0.4) - sy(top);
@@ -450,8 +468,64 @@ function draw() {
   }
 }
 
+// The sea coming in: a deep band out past the edge, and in each column of the settlement the water that got that far.
+function drawWater(g, w, h, scale, sx, sy) {
+  if (!water) return;
+  const [W, front, cols, beyond] = water;
+  const right = raid.event && raid.event.side === 'right';
+  const PW = raid.plotW || 12;
+  const t = performance.now() / 1000;
+  // Levels from the sea inward: the sea, then column by column, then beyond the plot.
+  const strips = []; // [x0, x1, level] in world metres
+  const seaEdge = right ? PW : 0;
+  if (right) strips.push([PW, view.x1 + 2, W]); else strips.push([view.x0 - 2, 0, W]);
+  for (let c = 0; c < PW; c++) {
+    const lvl = c === 0 ? (front >= 0 ? W : 0) : cols[c - 1];
+    if (front < c) break;
+    const bx = right ? PW - 1 - c : c;
+    strips.push([bx, bx + 1, lvl]);
+  }
+  if (front >= PW && beyond > 0) strips.push(right ? [view.x0 - 2, 0, beyond] : [PW, view.x1 + 2, beyond]);
+  g.save();
+  for (const [x0, x1, lvl] of strips) {
+    if (lvl <= 0.02) continue;
+    const X0 = sx(Math.min(x0, x1)), X1 = sx(Math.max(x0, x1)), Y = sy(lvl), Y0 = sy(0);
+    const grad = g.createLinearGradient(0, Y, 0, Y0);
+    grad.addColorStop(0, 'rgba(90,150,180,.72)'); grad.addColorStop(1, 'rgba(25,60,85,.82)');
+    g.fillStyle = grad; g.fillRect(X0, Y, X1 - X0 + 1, Y0 - Y + 2);
+    // a ruffled, foamy surface
+    g.fillStyle = 'rgba(235,245,250,.75)';
+    for (let x = X0; x < X1; x += 6) g.fillRect(x, Y + Math.sin(x * 0.09 + t * 4) * 2 - 1, 4, 2);
+  }
+  // The crest at the leading edge of the wave.
+  const fx = right ? seaEdge - Math.max(0, front) : seaEdge + Math.max(0, front);
+  const lead = strips.length ? strips[strips.length - 1] : null;
+  if (lead && lead[2] > 0.05 && W > 0.05 && front < PW + 6) {
+    const X = sx(Math.min(fx, view.x1)), Y = sy(Math.min(W, lead[2] + 0.4));
+    for (let k = 0; k < 10; k++) {
+      g.fillStyle = `rgba(240,248,252,${0.55 - k * 0.04})`;
+      g.beginPath(); g.arc(X + (right ? 1 : -1) * k * 4 + Math.sin(t * 9 + k) * 2, Y + k * 3, 5 + (k % 3), 0, Math.PI * 2); g.fill();
+    }
+  }
+  g.restore();
+}
+
+// Burning stones falling out of the sky, each trailing fire.
+function drawStones(g, scale, sx, sy) {
+  for (const [, p] of stones) {
+    const X = sx(p[0]), Y = sy(p[1]);
+    for (let k = 1; k < 7; k++) {
+      g.fillStyle = `rgba(255,${190 - k * 22},70,${0.55 - k * 0.07})`;
+      g.beginPath(); g.arc(X - Math.sin(k) * 1.5, Y - k * scale * 0.2, scale * (0.3 - k * 0.03), 0, Math.PI * 2); g.fill();
+    }
+    g.fillStyle = '#5a3a28'; g.beginPath(); g.arc(X, Y, scale * 0.28, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#ffb35c'; g.beginPath(); g.arc(X - scale * 0.06, Y - scale * 0.06, scale * 0.13, 0, Math.PI * 2); g.fill();
+  }
+}
+
 function renderHud() {
   if (!raid) return;
+  if (isStrike()) return renderStrikeHud();
   $('raid-title').textContent = replayMode ? `Replay: ${raid.attacker} raids ${raid.defender}` : `Raiding ${raid.defender}`;
   const wind = raid.wind;
   $('raid-wind').textContent = Math.abs(wind) < 0.3 ? 'No wind' : `Wind ${wind > 0 ? '→' : '←'} ${Math.abs(wind).toFixed(1)}`;
@@ -494,6 +568,66 @@ function showResult(r) {
   $('raid-next').onclick = () => { close(); window.dispatchEvent(new CustomEvent('megalith:raid-next')); };
 }
 
+// ---------- disasters ----------
+// The bar along the top while a disaster plays: what it is, how strong, and which way it comes.
+function renderStrikeHud() {
+  const d = raid.strike;
+  $('raid-title').textContent = d.rehearsal ? `Rehearsal: ${d.label}` : `${d.label}, as it struck`;
+  const from = raid.event.kind === 'surge' ? ` from the ${raid.event.side === 'right' ? 'east' : 'west'}` : '';
+  $('raid-wind').textContent = `${d.words[0].toUpperCase()}${d.words.slice(1)}${from}`;
+  $('raid-ammo').innerHTML = '';
+  $('raid-retreat').classList.add('hidden');
+  $('raid-controls').classList.add('hidden');
+  $('raid-close').classList.remove('hidden');
+  $('raid-close').textContent = d.rehearsal ? 'Back to my settlement' : 'Back to the island';
+}
+
+const LABEL = { seawall: 'sea wall', wall_stone: 'stone wall', wall_timber: 'timber wall', home: 'home', granary: 'granary', workshop: 'workshop',
+  tower: 'tower', temple: 'temple', observatory: 'observatory', ruin: 'ruin', shelter: 'shelter', vault: 'seed vault' };
+function countList(kinds) {
+  const n = {};
+  for (const k of kinds) n[k] = (n[k] || 0) + 1;
+  return Object.entries(n).map(([k, c]) => { const l = LABEL[k] || k; return c === 1 ? `a ${l}` : `${c} ${l.endsWith('y') ? `${l.slice(0, -1)}ies` : `${l}s`}`; });
+}
+
+// When it is over, a card: what fell, and what to do about it.
+function showStrikeResult() {
+  const d = raid.strike, el = $('raid-result');
+  const lost = d.lostKinds.filter((k) => k !== 'banner');
+  const wet = raid.event.kind === 'surge' && d.flooded > 0.25;
+  const grade = !lost.length ? (wet ? ['Flooded, but standing', 'ok'] : ['It held', 'win']) : lost.length <= 2 ? ['Some damage', 'ok'] : ['A heavy blow', 'bad'];
+  play(lost.length ? 'fail' : 'success');
+  const list = countList(lost);
+  const said = list.length > 1 ? `${list.slice(0, -1).join(', ')} and ${list[list.length - 1]}` : list[0];
+  const fell = lost.length ? `${said[0].toUpperCase()}${said.slice(1)} fell.` : 'Nothing fell.';
+  const water = raid.event.kind === 'surge' ? (d.flooded > 0 ? ` The water got into ${Math.round(d.flooded * 100)}% of your plot${d.rehearsal ? ', and would spoil food in your stores' : ''}.` : ' Not a drop got past your wall.') : '';
+  const took = d.result && d.result.took ? Object.entries(d.result.took).map(([k, n]) => `${n} ${k === 'ore' ? 'orichalcum' : k}`).join(', ') : '';
+  el.innerHTML = `<div class="grade ${grade[1]}">${grade[0]}</div>` +
+    `<p>${fell}${water}${took ? ` It took ${took} from your stores.` : ''}</p>` +
+    (d.rehearsal ? '<p class="tip">This was a rehearsal: nothing has changed. If it struck today, this is what would happen.</p>' : '') +
+    (lost.length && d.defence ? `<p class="tip">${d.defence}</p>` : '') +
+    `<button id="raid-done">${d.rehearsal ? 'Change my settlement' : 'Back to the island'}</button>` +
+    `<button id="raid-again" class="secondary">Watch again</button>`;
+  el.classList.remove('hidden');
+  $('raid-done').onclick = () => { const r = d.rehearsal; close(); if (r) window.dispatchEvent(new CustomEvent('megalith:open-plot')); };
+  $('raid-again').onclick = () => { el.classList.add('hidden'); playStrike(d, raid.icons); };
+}
+
+// Play a disaster against a settlement: a rehearsal (from /api/rehearse) or one that struck (from /api/strike/:id).
+export async function playStrike(d, icons) {
+  view = window.innerHeight > window.innerWidth * 1.2 ? STRIKE_VIEW_TALL : STRIKE_VIEW;
+  water = null; groundOff = [0, 0]; stones = new Map();
+  show({ mode: 'strike', strike: d, event: d.event, level: d.level, icons, plotW: 12, status: 'done', catapult: { x: -16, y: 1.6 }, destroyed: [], poses: {} }, true);
+  $('raid-msg').textContent = d.rehearsal ? 'Watching what would happen if it struck today…' : '';
+  renderStrikeHud();
+  busy = true;
+  await playRecord(d.record);
+  water = null; groundOff = [0, 0]; stones = new Map(); draw();
+  busy = false;
+  $('raid-msg').textContent = '';
+  showStrikeResult();
+}
+
 // ---------- playing back what the server worked out ----------
 function setPoses(p) {
   poses = new Map(Object.entries(p || {}).map(([k, v]) => [Number(k), v]));
@@ -529,8 +663,14 @@ function playRecord(rec) {
         return new Promise((r) => setTimeout(r, 900)).then(() => { camera.target = 1; draw(); return new Promise((r) => setTimeout(r, 450)); })
           .then(() => towersFire(rec)).then(resolve);
       }
-      const [step, changes, burn] = rec.frames[i++];
+      const [step, changes, burn, extra] = rec.frames[i++];
+      if (extra) {
+        if (extra.w) { const was = water; water = extra.w; if (!was && water[0] > 0) play('splash'); }
+        if (extra.g) { groundOff = extra.g; shake = calm ? 0 : Math.max(shake, Math.hypot(...extra.g) * 40); }
+        if (extra.s) for (const k of [...stones.keys()]) if (!extra.s.includes(k)) { const p = stones.get(k); stones.delete(k); const M = metrics(); raidFx.emit('embers', M.sx(p[0]), M.sy(p[1]), 14, M.scale / 22); play('burn'); }
+      }
       for (const ch of changes) {
+        if (typeof ch[0] === 'string' && ch[0][0] === 's') { stones.set(ch[0], [ch[1], ch[2], ch[3]]); continue; }
         if (ch[0] === 'p') { proj = [ch[1], ch[2], ch[3]]; lastLand = [ch[1], ch[2]]; if (proj[0] > (raid.catapult.x + fortressX()) / 2) { const cv = canvas(); camera.target = focusZoom(cv.clientWidth, cv.clientHeight); } }
         else poses.set(ch[0], [ch[1], ch[2], ch[3]]);
       }
@@ -618,6 +758,7 @@ function towersFire(rec) {
 
 // ---------- actions ----------
 function show(r, replay) {
+  if (r.mode !== 'strike') view = RAID_VIEW;
   raid = r;
   raid.icons = raid.icons || {};
   replayMode = replay;
@@ -626,6 +767,7 @@ function show(r, replay) {
   burning = new Set(); proj = null; puffs = []; arrows = []; aim = null; parts = []; shake = 0; lastShot = null; lastLand = null; engineStone = null; camera.z = 1; camera.target = 1; showSetting();
   $('raid').classList.remove('hidden'); setTrack('raid');
   const portrait = window.innerHeight > window.innerWidth;
+  if (r.mode === 'strike') { $('raid-result').classList.add('hidden'); requestAnimationFrame(draw); return; }
   $('raid-msg').textContent = replay ? '' : `Set the angle and power, then Fire.${portrait ? ' Turn your phone sideways for a bigger view.' : ' Keys: ↑↓ angle, ←→ power, Space fires.'}`;
   renderHud();
   requestAnimationFrame(draw);
@@ -715,6 +857,7 @@ async function retreat() {
 
 function close() {
   setTrack('island');
+  view = RAID_VIEW; water = null; groundOff = [0, 0]; stones = new Map();
   $('raid').classList.add('hidden');
   $('raid-result').classList.add('hidden');
   raid = null;

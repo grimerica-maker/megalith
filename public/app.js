@@ -8,7 +8,7 @@ import { Particles } from './particles.js';
 // A tip on the loading screen while the island rises.
 {
   const tips = ['Building in your settlement never costs a move.', 'Fields beside a river give half as much food again.',
-    'Raise your sea wall before the red bar runs out.', 'Tap anything in the top bar to see what it is for.',
+    'Use Test my defences in your Settlement to watch the next disaster before it comes.', 'Tap anything in the top bar to see what it is for.',
     'Your crews keep working while you sleep.', 'Topple a Priesthood banner to find what they are hiding.',
     'A work party hauls a great stone without a move, once a day.', 'Every myth you read goes into your Fragments.'];
   const el = document.querySelector('#loading .loading-sub');
@@ -987,7 +987,7 @@ const RES_LABEL = { food: 'Food', stone: 'Stone', timber: 'Timber', ore: 'Oricha
 // Remember what the top bar last showed, so changes can float up as +3 / -20.
 let lastShown = null;
 function hudDeltas() {
-  const now = { ...me.resources, villagers: me.villagers, walls: me.fortify };
+  const now = { ...me.resources, villagers: me.villagers, walls: me.seaWall ? me.seaWall.height : 0 };
   const out = {};
   if (lastShown) for (const k of Object.keys(now)) { const d = Math.floor(now[k]) - Math.floor(lastShown[k] ?? now[k]); if (d) out[k] = d; }
   lastShown = now;
@@ -1035,9 +1035,10 @@ function renderHud() {
       const inc = full ? '<small class="inc full">full</small>' : me.income && me.income[k] ? `<small class="inc">+${me.income[k]}/hr</small>` : '';
       return `<span data-tip="${k}"${full ? ' class="full"' : ''}>${RES_LABEL[k]} <b>${v}</b>${inc}${pop(k)}</span>`;
     }).join('') +
-    `<span data-tip="villagers">Villagers <b>${me.villagers}</b>${me.idle ? ` <small>(${me.idle} free)</small>` : ''}${pop('villagers')}</span><span data-tip="walls">Sea wall <b>${me.fortify}</b>${pop('walls')}</span>`;
-  $('moves').innerHTML = Array.from({ length: me.movesPerDay }, (_, i) =>
-    `<i class="${i < me.movesLeft ? 'on' : ''}"></i>`).join('');
+    `<span data-tip="villagers">Villagers <b>${me.villagers}</b>${me.idle ? ` <small>(${me.idle} free)</small>` : ''}${pop('villagers')}</span><span data-tip="walls">Sea wall <b>${me.seaWall ? me.seaWall.height : 0}</b>${me.seaWall && me.seaWall.thick > 1 ? `<small>×${me.seaWall.thick}</small>` : ''}${pop('walls')}</span>`;
+  // Three dots for a day's moves; saved moves beyond that show as extra dots, up to six.
+  $('moves').innerHTML = Array.from({ length: Math.max(me.movesPerDay, me.movesLeft) }, (_, i) =>
+    `<i class="${i < me.movesLeft ? 'on' : ''}${i >= me.movesPerDay ? ' saved' : ''}"></i>`).join('');
   const noRoom = me.villagers >= me.housing;
   $('btn-recruit').innerHTML = noRoom ? 'Recruit <small>build a home first</small>' : `Recruit <small>${me.nextRecruitCost} food</small>`;
   $('btn-recruit').classList.toggle('dim', noRoom || me.resources.food < me.nextRecruitCost);
@@ -1060,16 +1061,16 @@ const RES_TIP = {
   timber: ['Timber', 'Homes, granaries, workshops, timber walls, and 5 per stone hauled.', 'Forest squares.', 'gather'],
   ore: ['Orichalcum', 'The rare metal for the temple, observatory and seed vault.', 'Orichalcum seams: rust-brown squares flecked with gold, high in the hills.', 'gather'],
   villagers: ['Villagers', 'Each one works a crew and brings in supplies every hour. Free villagers bring in nothing.', 'Recruit with food. Each home makes room for 2 more.', 'gather'],
-  walls: ['Sea wall', 'Protects your stores and buildings from the weekly disaster and counts at the Great Flood.', 'Raise it for 3 stone and a move.', 'fortify'],
+  walls: ['Sea wall', 'Heavy stone on the sea side of your settlement. A wave no higher than your wall stops at it; a bigger one pours over. Waves of 4 or more need it 2 blocks thick (shown as ×2).', 'The Sea wall button raises it a block for 4 stone, no move. You can also build it in your Settlement.', 'fortify'],
 };
 function showResTip(k, anchor) {
   let el = $('res-tip');
   if (!el) { el = document.createElement('div'); el.id = 'res-tip'; document.body.appendChild(el); }
   if (k === 'moves') {
     const left = me.movesLeft;
-    el.innerHTML = `<b>Moves: ${left} of ${me.movesPerDay} left</b><p>Moves change the island: a new crew, a sea wall, hauling a great stone, an expedition, a raid.</p>` +
+    el.innerHTML = `<b>Moves: ${left} left</b><p>Moves change the island: a new crew, a sea wall, hauling a great stone, an expedition, a raid.</p>` +
       `<p>Free, any time: building in your settlement, recruiting, moving villagers between crews, chat, myths.</p>` +
-      `<p><i>Back at</i> 6 AM Mountain time, all ${me.movesPerDay} at once. Unused moves don't carry over.</p><button type="button">What's worth a move today?</button>`;
+      `<p><i>New ones</i> at 6 AM Mountain time: ${me.movesPerDay} a day. Unused moves are saved, up to ${me.movesMax || 6}, so missing a day costs nothing.</p><button type="button">What's worth a move today?</button>`;
   } else {
     const t = RES_TIP[k]; if (!t) return;
     const full = me.storeCap && me.resources[k] >= me.storeCap ? `<p class="warn">Your stores are full (${me.storeCap}). Build a granary to hold more.</p>` : '';
@@ -1104,6 +1105,29 @@ function jumpTo(x, y) {
   draw(); renderPanel();
 }
 
+// The next thing coming for this settlement: a disaster (with what it needs), or the Great Flood.
+function nextThreat() {
+  const d = me && me.dragon; if (!d) return null;
+  const cut = me.waveCut || 0;
+  if (d.next) {
+    const n = d.next;
+    const need = n.kind === 'surge' ? Math.max(1, n.strength.height - cut) : 0;
+    return { ...n, words: n.kind === 'surge' ? `a wave ${need} ${need === 1 ? 'block' : 'blocks'} high` : n.words,
+      need, thick: need >= 4 ? 2 : 1, spared: !!(n.houses && !n.houses.includes(me.house)) };
+  }
+  const need = Math.max(1, (d.floodHeight || 6) - cut);
+  return { kind: 'surge', flood: true, label: 'The Great Flood', inDays: d.floodIn, need, thick: 2, words: `a wave ${need} blocks high`,
+    defence: 'A sea wall as tall as the wave and 2 thick, a shelter for your people and a seed vault for next year.' };
+}
+// Is the sea wall up to the next wave? null when the next thing isn't a wave.
+function wallReady(t) {
+  if (!t || t.kind !== 'surge') return null;
+  const w = me.seaWall || { height: 0, thick: 0 };
+  return w.height >= t.need && w.thick >= t.thick;
+}
+let rehearsedK = null;
+try { rehearsedK = localStorage.getItem('megalithRehearsed'); } catch {}
+
 function todayList() {
   if (!me || !me.house) return [];
   const items = [];
@@ -1112,16 +1136,18 @@ function todayList() {
   add(me.idle > 0 ? `Put your ${me.idle} idle ${me.idle === 1 ? 'villager' : 'villagers'} to work` : 'Every villager is working', me.idle === 0, 'gather');
   if (!me.crews.some((c) => c.res === 'stone' && c.villagers > 0)) add('Start a stone crew: nearly everything needs stone', false, 'gather');
   if (me.myth) add(me.myth.done ? 'Today\'s myth read' : 'Read today\'s myth (✶ at the top)', me.myth.done, 'myth');
-  const d = me.dragon && me.dragon.next;
-  if (d && d.houses && !d.houses.includes(me.house)) {
-    add(`The omens say the ${d.label.toLowerCase()} spares your House. Walls still count at the Flood.`, true, 'fortify');
-  } else if (d) {
-    const walls = me.fortify + (me.wallsBonus || 0);
-    const ready = walls >= d.wallsNeeded;
-    const when = d.inDays === 1 ? 'tomorrow' : `in ${d.inDays} days`;
-    if (ready) add(`Sea wall ready for the ${d.label.toLowerCase()} (${walls} of ${d.wallsNeeded})`, true, 'fortify');
-    else if (r.stone >= 3) add(`Raise your sea wall: ${d.label.toLowerCase()} ${when} needs ${d.wallsNeeded}, you have ${walls}`, false, 'fortify', moves > 0);
-    else add(`Gather stone for your sea wall: ${d.label.toLowerCase()} ${when} needs ${d.wallsNeeded}`, false, 'gather');
+  const t = nextThreat();
+  if (t && t.spared) {
+    add(`The omens say the ${t.label.toLowerCase()} spares your House`, true, 'rehearse');
+  } else if (t) {
+    const when = t.inDays === 1 ? 'tomorrow' : `in ${t.inDays} days`;
+    const ready = wallReady(t), w = me.seaWall || { height: 0, thick: 0 };
+    const cost = me.seawallCost || 4;
+    if (ready === true) add(`Sea wall ready for ${t.flood ? 'the Great Flood' : `the ${t.label.toLowerCase()}`} (${t.words}; yours stands ${w.height}${w.thick > 1 ? ` ×${w.thick}` : ''})`, true, 'fortify');
+    else if (ready === false && r.stone >= cost) add(`Raise your sea wall: ${t.flood ? 'the Great Flood' : `the ${t.label.toLowerCase()}`} ${when} is ${t.words}${t.thick > 1 ? ', 2 thick' : ''}; yours stands ${w.height}`, false, 'fortify');
+    else if (ready === false) add(`Gather stone for your sea wall: ${t.words} ${when}`, false, 'gather');
+    const tried = rehearsedK === String(t.k || 'flood');
+    add(`Test your defences against the ${t.flood ? 'Great Flood' : t.label.toLowerCase()} ${when}`, tried, 'rehearse');
   }
   const has = (k) => (me.blocks || []).some((b) => b.kind === k);
   if (!has('shelter')) add('Build a shelter: it keeps your people alive at the Great Flood', false, 'settlement', r.stone >= 8 && r.timber >= 4);
@@ -1142,7 +1168,7 @@ function todayList() {
   // What each costs, so a day's three moves can be planned at a glance.
   for (const it of items) {
     if (it.done) continue;
-    if (it.go === 'fortify') it.cost = 'move';
+    if (it.go === 'fortify' || it.go === 'rehearse') it.cost = 'free';
     else if (it.go === 'haul') it.cost = /no move/.test(it.text) ? 'free' : 'move';
     else if (it.go.startsWith('exp:')) it.cost = ex && ex.status === 'active' ? 'free' : 'move';
     else if (it.go === 'raid') it.cost = me.admin ? 'free' : 'move';
@@ -1157,6 +1183,7 @@ function doNext(go) {
   if (go === 'gather') return $('btn-gather').click();
   if (go === 'myth') return openMyth();
   if (go === 'fortify') return $('btn-fortify').click();
+  if (go === 'rehearse') return rehearse();
   if (go === 'goals') return openGoals();
   if (go === 'settlement') return $('btn-plot').click();
   if (go === 'recruit') return $('btn-recruit').click();
@@ -1248,42 +1275,58 @@ function renderDragon() {
   if (!d) { el.classList.add('hidden'); return; }
   el.classList.remove('hidden');
   el.style.setProperty('--season', `${Math.round(100 * d.day / d.days)}%`); // a thin line along the bottom: how far into the season
-  if (!d.next) {
-    el.innerHTML = `☄ <b>Day ${d.day} of ${d.days}</b> · <b>The Great Flood</b> ${d.floodIn === 1 ? 'comes at dawn' : `in ${d.floodIn} days`} · shelter, walls and your megalith decide who comes through`;
+  const t = nextThreat();
+  const small = innerWidth < 430;
+  const w = me.seaWall || { height: 0, thick: 0 };
+  const wallText = `${w.height}${w.thick > 1 ? ` ×${w.thick}` : ''}`;
+  if (t.flood) {
+    const ok = wallReady(t);
+    el.innerHTML = `☄ <b>Day ${d.day}${small ? '/' : ' of '}${d.days}</b> · <b>The Great Flood</b> ${d.floodIn === 1 ? 'at dawn' : `in ${d.floodIn}${small ? 'd' : ' days'}`}: ${t.words}` +
+      ` · your wall <b>${wallText}</b>${ok ? ' ✓' : ''}`;
     el.classList.add('near');
+    el.classList.toggle('urgent', d.floodIn <= 1 && !ok);
     return;
   }
-  const when = d.next.inDays === 1 ? 'tomorrow at dawn' : `in ${d.next.inDays} days`;
-  const where = d.next.houses ? ` on ${d.next.houses.map((h) => HOUSE_SHORT[h]).join(' & ')}` : ', place unknown';
-  const walls = me.fortify + (me.wallsBonus || 0);
-  const spared = d.next.houses && !d.next.houses.includes(me.house); // the omens say it falls elsewhere
-  const safe = spared || walls >= d.next.wallsNeeded;
-  if (spared) {
-    el.innerHTML = innerWidth < 430
-      ? `☄ <b>Day ${d.day}/${d.days}</b> · ${d.next.label} ${d.next.inDays === 1 ? 'tomorrow' : `in ${d.next.inDays}d`} · not on you ✓`
-      : `☄ <b>Day ${d.day} of ${d.days}</b> · ${d.next.label} ${when}${where} · the omens say your House is spared`;
-    el.classList.remove('near');
+  const when = t.inDays === 1 ? (small ? 'tomorrow' : 'tomorrow at dawn') : small ? `in ${t.inDays}d` : `in ${t.inDays} days`;
+  const where = t.houses ? ` on ${t.houses.map((h) => HOUSE_SHORT[h]).join(' & ')}` : small ? '' : ', place unknown';
+  if (t.spared) {
+    el.innerHTML = small
+      ? `☄ <b>Day ${d.day}/${d.days}</b> · ${t.label} ${when} · not on you ✓`
+      : `☄ <b>Day ${d.day} of ${d.days}</b> · ${t.label} ${when}${where} · the omens say your House is spared`;
+    el.classList.remove('near', 'urgent');
     return;
   }
-  if (innerWidth < 430) {
-    // Short form for small phones.
-    const whenS = d.next.inDays === 1 ? 'tomorrow' : `in ${d.next.inDays}d`;
-    const whereS = d.next.houses ? ` · ${d.next.houses.map((h) => HOUSE_SHORT[h]).join(' & ')}` : '';
-    el.innerHTML = `☄ <b>Day ${d.day}/${d.days}</b> · ${d.next.label} ${whenS}${whereS} · sea wall <b>${walls}/${d.next.wallsNeeded}</b>${safe ? ' ✓' : ''}`;
-  } else {
-    el.innerHTML = `☄ <b>Day ${d.day} of ${d.days}</b> · ${d.next.label} ${when}${where} · ` +
-      (safe ? `your sea wall of ${walls} is enough` : `needs a sea wall of ${d.next.wallsNeeded}, you have <b>${walls}</b>`);
-  }
-  el.classList.toggle('near', d.next.inDays <= 2 && !safe);
-  // The day before it strikes, short of walls: the bar pulses and a tap goes straight to raising the wall.
-  const urgent = d.next.inDays === 1 && !safe;
+  const ready = wallReady(t);
+  const tail = ready === null ? (small ? ' · <u>test</u>' : ' · <u>test your defences</u>')
+    : ready ? ` · your wall <b>${wallText}</b> ✓` : ` · your wall <b>${wallText}</b>${t.thick > 1 && w.height >= t.need ? ' (needs 2 thick)' : ''}`;
+  el.innerHTML = `☄ <b>Day ${d.day}${small ? '/' : ' of '}${d.days}</b> · ${t.label} ${when}${where}: ${t.words}${tail}`;
+  el.classList.toggle('near', t.inDays <= 2 && ready !== true);
+  // The day before a wave, with the wall short: the bar pulses and a tap goes straight to raising the wall.
+  const urgent = t.inDays === 1 && ready === false;
   el.classList.toggle('urgent', urgent);
-  if (urgent) el.innerHTML += me.movesLeft > 0 && me.resources.stone >= 3 ? ' · <u>tap to raise it</u>' : me.resources.stone < 3 ? ' · <u>gather stone</u>' : '';
+  if (urgent) el.innerHTML += me.resources.stone >= (me.seawallCost || 4) ? ' · <u>tap to raise it</u>' : ' · <u>gather stone</u>';
 }
 $('dragon').onclick = () => {
-  if ($('dragon').classList.contains('urgent')) return doNext(me.resources.stone >= 3 ? 'fortify' : 'gather');
+  const t = nextThreat();
+  if ($('dragon').classList.contains('urgent')) return doNext(me.resources.stone >= (me.seawallCost || 4) ? 'fortify' : 'gather');
+  if (t && !t.spared) return rehearse();
   codexPage = 0; renderCodex(); $('codex').classList.remove('hidden');
 };
+
+// Test my defences: run the next disaster (or the Flood) against the settlement as it stands. Changes nothing.
+async function rehearse(flood = false) {
+  try {
+    say($('plot-msg'), 'Rehearsing…');
+    const r = await api('/api/rehearse', { flood });
+    say($('plot-msg'), '');
+    const t = nextThreat();
+    rehearsedK = String(flood || !t || t.flood ? 'flood' : t.k);
+    try { localStorage.setItem('megalithRehearsed', rehearsedK); } catch {}
+    raidUI.playStrike(r, icons());
+  } catch (e) { say($('plot-msg'), e.message, true); say($('panel-msg'), e.message, true); }
+}
+window.addEventListener('megalith:open-plot', () => { $('plot').classList.remove('hidden'); renderPlot(); });
+
 
 function renderPanel() {
   const info = $('tile-info'), acts = $('tile-actions');
@@ -1509,7 +1552,7 @@ async function act(path, data, okText) {
     const movesBefore = me ? me.movesLeft : 0;
     me = await api(path, data || {});
     if (movesBefore > 0 && me.movesLeft === 0 && !me.tutorial) {
-      setTimeout(() => toast('A full day\'s work', 'All three moves spent. Your crews work on overnight, and building is still free. New moves at 6 AM.'), 900);
+      setTimeout(() => toast('A full day\'s work', 'All your moves are spent. Your crews work on overnight, and building is still free. New moves at 6 AM.'), 900);
     }
     play({ '/api/block': 'build', '/api/fortify': 'splash', '/api/haul': 'haul', '/api/haul/party': 'haul', '/api/gather': 'knock', '/api/recruit': 'recruit' }[path] || 'ui');
     say($('panel-msg'), okText);
@@ -1521,7 +1564,7 @@ async function act(path, data, okText) {
     renderHud(); renderPanel(); renderKeeper();
     if (!$('plot').classList.contains('hidden')) renderPlot();
     // A word over the island where it happened.
-    if (me.plot && path === '/api/fortify') { floatText(me.plot.x, me.plot.y, '+1 sea wall', '#e8d9c0'); burst(me.plot.x, me.plot.y, 'wall'); }
+    if (me.plot && path === '/api/fortify') { floatText(me.plot.x, me.plot.y, `sea wall ${me.seaWall ? me.seaWall.height : ''}`, '#e8d9c0'); burst(me.plot.x, me.plot.y, 'wall'); }
     if (me.plot && path === '/api/recruit') { floatText(me.plot.x, me.plot.y, '+1 villager', '#b8e07a'); burst(me.plot.x, me.plot.y, 'recruit'); }
     if (me.plot && path === '/api/block') burst(me.plot.x, me.plot.y, 'build');
     if (me.work && (path === '/api/haul' || path === '/api/haul/party')) { floatText(me.work.x, me.work.y, '+1 great stone', '#ffd770'); burst(me.work.x, me.work.y, 'haul'); }
@@ -1629,7 +1672,12 @@ function floatText(x, y, text, color) {
   requestAnimationFrame(draw);
 }
 
-$('btn-fortify').onclick = () => act('/api/fortify', {}, 'Your sea wall is one higher. It holds back the disasters and the Flood (it does nothing against raids: build walls and towers in your settlement for that).');
+$('btn-fortify').onclick = async () => {
+  await act('/api/fortify', {}, null);
+  const w = me.seaWall || { height: 0, thick: 0 }, t = nextThreat();
+  const need = t && t.kind === 'surge' ? ` The ${t.flood ? 'Great Flood' : 'next wave'} is ${t.words}${t.thick > 1 ? ' and needs it 2 thick' : ''}.` : '';
+  if (!$('panel-msg').classList.contains('err')) say($('panel-msg'), `Your sea wall stands ${w.height} high${w.thick > 1 ? `, ${w.thick} thick` : ''}, on the sea side of your settlement.${need}`);
+};
 $('btn-recruit').onclick = () => {
   // No room for another villager: take them straight to building a home.
   if (me.villagers >= me.housing) {
@@ -1672,6 +1720,19 @@ function renderPlot() {
   const rating = score >= 24 ? ['A fortress', 'strong'] : score >= 12 ? ['Well defended', 'good'] : score >= 5 ? ['Lightly defended', 'ok'] : ['Open to raiders', 'weak'];
   $('town-defence').innerHTML = `<b class="def ${rating[1]}">${rating[0]}</b> · ${towers} ${towers === 1 ? 'tower shoots' : 'towers shoot'} back · ${stoneW} stone ${stoneW === 1 ? 'wall' : 'walls'} · ${timberW} timber` +
     (towers === 0 ? ' <span class="hint">· tip: a tower or two makes raiders pay</span>' : '');
+  // The sea, on the side it comes from, and what is coming next: test the settlement against it from here.
+  const side = (me.dragon && me.dragon.side) || 'left';
+  $('plot-sea').className = `plot-sea ${side}`;
+  $('plot-sea').title = `The sea is on this side. Waves come in from here.`;
+  const t = nextThreat();
+  if (t) {
+    const when = t.inDays === 1 ? 'tomorrow' : `in ${t.inDays} days`;
+    const w = me.seaWall || { height: 0, thick: 0 };
+    const wallNote = t.kind === 'surge' ? ` Your sea wall stands <b>${w.height}</b>${w.thick > 1 ? `, ${w.thick} thick` : ''}${wallReady(t) ? ' ✓' : ''}.` : '';
+    $('plot-threat').innerHTML = `<p><b>${t.flood ? 'The Great Flood' : t.label}</b> ${when}: ${t.words}.${t.spared ? ' The omens say it spares your House.' : ''}${wallNote}</p>` +
+      `<p class="hint">${t.defence || ''}</p><button id="plot-test" type="button">Test my defences <small>free · changes nothing</small></button>`;
+    $('plot-test').onclick = () => rehearse(!!t.flood);
+  } else $('plot-threat').innerHTML = '';
   const teach = me.tutorial && me.tutorial.step === 'build';
   if (teach && plotTool === 'wall_stone') $('build-info').innerHTML = '<b class="keeper-inline">Ena:</b> Tap a glowing square on the bottom row to raise your stone wall.';
   const at = Object.fromEntries(me.blocks.map((b) => [`${b.bx},${b.by}`, b.kind]));
@@ -1762,12 +1823,15 @@ function showReport() {
     Object.entries(away.gathered).map(([k, n]) => `<b>+${n}</b> ${RES_LABEL[k].toLowerCase()}`).join(', ') + '.' +
     (Object.values(me.resources).some((v) => me.storeCap && v >= me.storeCap) ? ' <span class="warn">Some of your stores are full: build a granary, or spend.</span>' : '') : '';
   $('report-list').innerHTML = me.report.map((r) => {
-    const m = r.text.match(/\[replay:(\d+)\]/);
-    const text = escapeHtml(r.text.replace(/\s*\[replay:\d+\]/, ''));
+    const m = r.text.match(/\[replay:(\d+)\]/), st = r.text.match(/\[strike:(\d+)\]/);
+    const text = escapeHtml(r.text.replace(/\s*\[(replay|strike):\d+\]/, ''));
     const kind = /raided your/.test(r.text) ? 'bad' : /lost|flooded|burned|shook|ruins/.test(r.text) ? 'warn' : /gift|held|spared|found/.test(r.text) ? 'good' : '';
     const icon = /raided your/.test(r.text) ? '⚔' : kind === 'warn' ? '☄' : kind === 'good' ? '✦' : /hauled|great stone/.test(r.text) ? '◆' : /villager/.test(r.text) ? '☺' : '·';
-    return `<li class="${kind}"><i class="ri">${icon}</i>${text}${m ? `<br><button data-replay="${m[1]}">Watch the replay</button>` : ''}</li>`;
+    return `<li class="${kind}"><i class="ri">${icon}</i>${text}${m ? `<br><button data-replay="${m[1]}">Watch the replay</button>` : ''}${st ? `<br><button data-strike="${st[1]}">Watch what happened</button>` : ''}</li>`;
   }).join('');
+  $('report-list').querySelectorAll('button[data-strike]').forEach((b) => {
+    b.onclick = async () => { try { raidUI.playStrike(await api(`/api/strike/${b.dataset.strike}`), icons()); } catch (e) { say($('panel-msg'), e.message, true); } };
+  });
   $('report-list').querySelectorAll('button[data-replay]').forEach((b) => {
     b.onclick = () => raidUI.replay(Number(b.dataset.replay), icons());
   });
@@ -1852,12 +1916,12 @@ async function refreshWorld() {
 }
 
 // "New on the island": once per update, a short card of what changed, for players who were here before.
-const NEWS_VERSION = '2026-12-11';
-const NEWS = ['◈ Minimap: the whole island in a corner; tap to go anywhere (N at a computer).',
-  'Drag sideways in your settlement to build a row of walls at once.',
-  'Goals: "If the Flood came today", progress bars, and new goals once the first are done.',
-  'Rivers: fields beside them give half as much food again.',
-  'Invite friends into your House from Goals. See who else is on in the roster.'];
+const NEWS_VERSION = '2026-12-11b';
+const NEWS = ['Disasters now strike your real settlement, block by block. Watch what happened from the report.',
+  'The sea wall is real stone on the sea side of your settlement: as tall as the wave stops it. Raising it costs 4 stone and no move. Any wall you had raised is already there.',
+  'Test my defences (in your Settlement, or tap the red bar): watch the next disaster hit before it comes. Free, and it changes nothing.',
+  'Earthquakes topple tall thin stacks; fire rain burns wood. Stone roofs and low, wide buildings help.',
+  'Unused moves are saved, up to 6.'];
 function showNews() {
   let seen = null; try { seen = localStorage.getItem('megalithNews'); } catch {}
   if (seen !== NEWS_VERSION && me && !me.tutorial && (!$('report').classList.contains('hidden') || !$('flood').classList.contains('hidden'))) {
@@ -2078,7 +2142,7 @@ const KEEPER = {
     button: 'Good',
   },
   moves: {
-    text: 'You get three moves a day, new every dawn at 6 AM Mountain time. Moves change the island: starting a new crew, fortifying, hauling the great stones, setting out to explore. Not sure what to do? The bar at the top always shows your next step.',
+    text: 'You get three moves a day, new every dawn at 6 AM Mountain time, and unused ones are saved (up to six). Moves change the island: starting a new crew, hauling the great stones, setting out to explore, raiding. Building, including your sea wall, never costs a move. Not sure what to do? The bar at the top always shows your next step.',
     button: 'Understood',
   },
   build: {
@@ -2208,7 +2272,7 @@ const CODEX = [
      ['water', 'Sea', 'It will not stay where it is.']]
       .map(([k, n, d]) => `<span class="swatch" style="background:${COLORS[k][0]};border-color:${COLORS[k][1]}"></span><b>${n}</b>: ${d}`).join('<br>') +
     '<br><br><b>On the land:</b> pale grey towers with red flags are Priesthood strongholds (storm them with ⚔). Stone circles with a pennant are the Houses\' megaliths. Huts with a flag are players; yours has a white ring.'],
-  ['Moves', 'You get 3 moves a day. They come back every morning at 6 AM Mountain time, the same moment for everyone. Moves change the shared island: starting a work crew, fortifying, hauling great stones and raiding. Decoding, reading and building on your own plot never cost a move.'],
+  ['Moves', 'You get 3 new moves every morning at 6 AM Mountain time, the same moment for everyone. Unused moves are saved, up to 6, so missing a day costs you nothing. Moves change the shared island: starting a work crew, hauling great stones, setting out on an expedition and raiding. Decoding, reading and building on your own plot (the sea wall included) never cost a move.'],
   ['Gathering', 'Everything comes from your villagers. <b>The easy way: tap Gather supplies</b> at the bottom, pick food, timber, stone or orichalcum, and set how many villagers work on it. The game picks the nearest right land for you. (You can also tap a patch of your House\'s land on the map and start a crew there.)<br><br>' +
     '<b>Fields</b> give food · <b>Forest</b> gives timber · <b>Quarry</b> gives stone · <b>Orichalcum seams</b> (rare, flecked with gold) give orichalcum. Meadow, beach and high ground give nothing.<br><br>' +
     'Each villager brings in 1 an hour, day and night, while you are away. You can run several crews at once, say 2 on the fields and 1 in the quarry.<br><br>' +
@@ -2225,11 +2289,15 @@ const CODEX = [
     '<b>Send a work party</b>: once a day, without a move, a party fed and equipped from your stores hauls a stone for you: 60 stone, 20 timber and 30 food. It is the best use for full stores.<br><br>' +
     'Goals shows the race of the Houses: whose megalith stands highest.<br><br>' +
     '<b>Each finished stage helps the whole House, for the rest of the season:</b><br>' +
-    '8 stones, the foundation: gathering +5%.<br>20, the stone ring: 2 extra walls against every disaster.<br>36, the pillars: everyone sees where the next disaster lands.<br>56, the lintels: gathering +10% more.<br>80, the sky stone: counts the most when the Flood comes.'],
+    '8 stones, the foundation: gathering +5%.<br>20, the stone ring: every wave on your House\'s lands comes in a block lower, the Flood\'s too.<br>36, the pillars: everyone sees where the next disaster lands.<br>56, the lintels: gathering +10% more.<br>80, the sky stone: counts the most when the Flood comes.'],
   ['Expeditions', 'There are places to explore on your House\'s lands: broken columns at the water\'s edge, a cave high in a cliff. Tap your hut to find them.<br><br>' +
     'Setting out costs 1 move. After that, come and go as you like until you finish. Tap things in a room to look at them, take them or go through them. Tap something in your bag, then tap something in the room to use it there, or tap another thing in your bag to put the two together. Everything you need is in the rooms.<br><br>' +
     'Each expedition pays out once, and brings back a fragment of the hidden story. Stuck? Press <b>Ask Ena</b> at the top for a nudge toward the next step.'],
-  ['The sea wall', 'Raising your sea wall (the Sea wall button) costs a move and 3 stone and adds one to it. It is not a building: it is how high your defences against the sea stand, and it does nothing in a raid (for raids, build walls and towers in your settlement). Walls are kept for the whole season. Each weekly disaster needs more of them to hold: 3 for the first, then 6, 9 and so on. The red bar at the top shows what the next one needs and what you have.'],
+  ['Disasters and the sea wall', 'Every seventh dawn a disaster strikes two of the four Houses, and it strikes your real settlement, block by block, the same as a raid. You can watch it afterwards from the report (Watch what happened), and before it comes with <b>Test my defences</b> in your Settlement: a free rehearsal that changes nothing.<br><br>' +
+    '<b>Storm surge:</b> a wave comes in from the sea side (the water strip beside your settlement). A sea wall at least as tall as the wave stops it; a lower one only slows it. Waves of 4 or more need the wall 2 blocks thick. The Sea wall button raises it a block for 4 stone, no move.<br>' +
+    '<b>Earthquake:</b> the ground shakes. Tall, thin stacks topple first; low, wide buildings ride it out.<br>' +
+    '<b>Fire rain:</b> burning stones fall. Wood catches and fire spreads to wood touching it; stone doesn\'t burn. Roof wooden buildings with stone and keep gaps between them.<br><br>' +
+    'They grow stronger as the Dragon nears, and the Great Flood at the end of the season is the biggest wave of all. What falls is gone, with some of your stores, though never below what you started with.'],
   ['Houses', 'There are four Houses, named for the kings of Atlantis: Atlas, Gadeirus, Mneseus and Azaes. Each holds a quarter of the island, and every quarter has the same land. Work with your House; compete with the others.'],
   ['Raids', 'Tap a rival House\'s hut on the island to raid it. A raid costs one of your 3 moves and gives you 5 catapult shots at their real settlement: boulders smash timber, fire pots burn wooden buildings, and the orichalcum bolt pierces stone. Set the angle with ▲▼ and the power with − +, then Fire (on a keyboard: arrow keys and Space). Only the angle is shown, not the flight path: a small cross marks where your last stone landed. They fight back: arrows from every standing tower, and a stone from their war engine while their banner stands. Every building you knock down adds to your loot, and toppling their banner sends their villagers running. Shelters and seed vaults can never be damaged, new players are shielded for two weeks, and peaceful mode means no raiding and no being raided.<br><br>' +
     '<b>The Priesthood</b> holds a dark-towered stronghold in each House\'s lands. Anyone can storm them, even in peaceful mode, once a day each. They are rebuilt and restocked every dawn and grow stronger as the weeks pass. Topple a stronghold\'s banner and you find one of the secrets the priests keep, plus a little orichalcum.'],
@@ -2312,7 +2380,7 @@ function openGoals() {
     const parts = Object.entries(f.parts).filter(([, n]) => n > 0).map(([k, n]) => `${PART_LABEL[k] || k} ${n}`).join(' · ') || 'nothing yet';
     $('flood-preview').innerHTML = `<b>If the Flood came today:</b> ${f.score} points, <span class="tier ${f.tier.id}">${f.tier.label}</span>` +
       (f.next ? ` · ${f.next.at - f.score} more for <i>${f.next.label}</i>` : '') + `<small>${parts}</small>` +
-      '<small>Each sea wall 2 · each megalith stage 25 · shelter 40 · seed vault 25 · each great stone 3 · each fragment 4 · each secret 8</small>';
+      '<small>Each block of sea wall 2 · each megalith stage 25 · shelter 40 · seed vault 25 · each great stone 3 · each fragment 4 · each secret 8</small>';
   }).catch(() => {});
   // Who else is in your House: stones hauled, roughly when they were last here, and a dot if they're on now.
   api('/api/house').then((r) => {
@@ -2373,9 +2441,8 @@ function renderSupplies() {
   // One tap for the usual case: idle villagers onto the crew that needs them most, free.
   let quick = '';
   if (me.idle > 0) {
-    const d = me.dragon && me.dragon.next;
-    const walls = me.fortify + (me.wallsBonus || 0);
-    const want = (d && walls < d.wallsNeeded) ? 'stone'
+    const t = nextThreat();
+    const want = (t && wallReady(t) === false) ? 'stone'
       : me.resources.food < me.nextRecruitCost && me.housing > me.villagers ? 'food'
       : ['stone', 'timber', 'food'].sort((a, b) => (me.income[a] || 0) - (me.income[b] || 0))[0];
     const has = me.crews.find((c) => c.res === want) || me.crews.find((c) => c.res === 'stone') || me.crews[0];
