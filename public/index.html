@@ -51,6 +51,11 @@
     </div>
   </section>
 
+  <div id="mapctl" class="mapctl hidden">
+    <button id="zoom-in" aria-label="Zoom in">+</button>
+    <button id="zoom-out" aria-label="Zoom out">−</button>
+    <button id="go-home" aria-label="Back to your hut">⌂</button>
+  </div>
   <div id="toasts" class="toasts"></div>
   <div id="offline" class="offline hidden">No connection. Your island is safe; we'll catch up when you're back online.</div>
 
@@ -77,7 +82,7 @@
       <p id="panel-msg" class="msg"></p>
       <button id="btn-gather" class="gather-btn">Gather supplies<i class="dot hidden" id="gather-dot"></i></button>
       <div class="row">
-        <button id="btn-fortify">Fortify <small>1 move · 3 stone</small></button>
+        <button id="btn-fortify">Sea wall <small>+1 · 1 move · 3 stone</small></button>
         <button id="btn-recruit">Recruit</button>
         <button id="btn-plot">Settlement</button>
         <button id="btn-goals">Goals</button>
@@ -88,7 +93,8 @@
   <!-- Plot editor -->
   <section id="plot" class="screen hidden">
     <div class="card wide">
-      <h2>Your settlement</h2>
+      <h2>Settlement &amp; defences</h2>
+      <p class="hint">What you build here is what raiders fire at: walls soak up shots, towers shoot back. (Your sea wall against the disasters is separate.)</p>
       <p id="town-stats" class="hint"></p>
       <div id="palette" class="palette"></div>
       <p id="build-info" class="hint"></p>
@@ -244,6 +250,7 @@
       <b id="raid-title"></b>
       <span id="raid-wind"></span>
     </div>
+    <div id="raid-result" class="raid-result hidden"></div>
     <div class="raid-bottom">
       <p id="raid-ammo"></p>
       <p id="raid-msg" class="msg"></p>

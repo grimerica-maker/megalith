@@ -230,6 +230,14 @@ function draw() {
   g.fillStyle = raid.catapultHp > 4 ? '#7fae5a' : '#c2553d';
   g.fillRect(cx - hpw / 2, cy - scale * 3.9, hpw * raid.catapultHp / raid.catapultMaxHp, 6);
 
+  { // A wind pennant on a pole beside the catapult: it streams the way the wind blows, longer when it's stronger.
+    const wx = sx(raid.catapult.x + 2.6), wy = sy(0), wind = raid.wind || 0, len = Math.min(1, Math.abs(wind) / 3) * scale * 1.6 + 4;
+    g.fillStyle = '#4a3220'; g.fillRect(wx - 1, wy - scale * 2.6, 2, scale * 2.6);
+    const tt = performance.now() / 1000, dir = Math.sign(wind) || 1;
+    g.fillStyle = '#e8d9c0'; g.beginPath(); g.moveTo(wx, wy - scale * 2.6);
+    for (let k = 1; k <= 5; k++) g.lineTo(wx + dir * len * k / 5, wy - scale * 2.6 + scale * 0.12 * k / 5 + Math.sin(tt * 6 - k) * 2 * (k / 5));
+    g.lineTo(wx, wy - scale * 2.6 + scale * 0.45); g.fill();
+  }
   // Only the angle, no flight path: a pointer from the catapult, longer with more power. Where your last stone
   // came down is marked with a small cross, so you can judge the next one yourself.
   if (lastLand && !proj) {
@@ -379,9 +387,12 @@ function renderHud() {
   const wind = raid.wind;
   $('raid-wind').textContent = Math.abs(wind) < 0.3 ? 'No wind' : `Wind ${wind > 0 ? '→' : '←'} ${Math.abs(wind).toFixed(1)}`;
   const left = raid.shotsTotal - raid.shotsFired;
-  $('raid-ammo').textContent = raid.status === 'live' && raid.nextAmmo
-    ? `Shot ${raid.shotsFired + 1} of ${raid.shotsTotal}: ${raid.ammo[raid.nextAmmo].label} (${raid.ammo[raid.nextAmmo].note})`
-    : raid.status === 'live' ? `${left} shots left` : raid.catapultHp <= 0 ? 'Your catapult was wrecked by their towers.' : 'All shots fired.';
+  // The five shots in order, as little icons: spent ones faded, the loaded one lit up, with what it is good for.
+  const ICON = { boulder: '●', firepot: '✹', bolt: '➶' };
+  const strip = (raid.order || []).map((a, i) => `<i class="ammo ${a}${i < raid.shotsFired ? ' spent' : i === raid.shotsFired && raid.status === 'live' ? ' next' : ''}" title="${raid.ammo[a].label}">${ICON[a] || '●'}</i>`).join('');
+  $('raid-ammo').innerHTML = `<span class="ammo-strip">${strip}</span> ` + (raid.status === 'live' && raid.nextAmmo
+    ? `<b>${raid.ammo[raid.nextAmmo].label}</b>: ${raid.ammo[raid.nextAmmo].note}`
+    : raid.status === 'live' ? `${left} shots left` : raid.catapultHp <= 0 ? 'Your catapult was wrecked by their towers.' : left > 0 ? 'You pulled back with what you had taken.' : 'All shots fired.');
   $('raid-retreat').classList.toggle('hidden', replayMode || raid.status !== 'live');
   $('raid-controls').classList.toggle('hidden', replayMode || raid.status !== 'live');
   $('raid-close').classList.toggle('hidden', !replayMode && raid.status === 'live');
@@ -390,7 +401,23 @@ function renderHud() {
     const loot = Object.entries(r.loot).filter(([, n]) => n > 0).map(([k, n]) => `${n} ${k === 'ore' ? 'orichalcum' : k}`).join(', ') || 'nothing';
     $('raid-msg').textContent = `Raid over. ${r.buildingsLost} buildings down${r.bannerDown ? ', banner toppled' : ''}. Loot: ${loot}.` +
       (r.secret ? ` In the inner room: a sealed text, "${r.secret.title}". It is in your Codex under Fragments.` : '');
-  }
+    showResult(r);
+  } else $('raid-result').classList.add('hidden');
+}
+
+// The end of a raid, as a card: how it went, what you carried off.
+function showResult(r) {
+  const el = $('raid-result');
+  const grade = r.bannerDown ? ['Banner toppled!', 'win'] : r.buildingsLost >= 6 ? ['A heavy blow', 'good'] : r.buildingsLost >= 1 ? ['Some damage', 'ok'] : ['They held', 'bad'];
+  const RES = { stone: 'Stone', timber: 'Timber', food: 'Food', ore: 'Orichalcum' };
+  const items = Object.entries(r.loot).filter(([, n]) => n > 0).map(([k, n]) => `<span class="loot"><b>+${n}</b> ${RES[k] || k}</span>`).join('') || '<span class="loot">nothing</span>';
+  el.innerHTML = `<div class="grade ${grade[1]}">${grade[0]}</div>` +
+    `<p>${r.buildingsLost} ${r.buildingsLost === 1 ? 'building' : 'buildings'} down${r.catapultHp <= 0 ? ' before their towers wrecked your catapult' : ''}.</p>` +
+    `<div class="loots">${items}</div>` +
+    (r.secret ? `<p class="secret">In the inner room you found a sealed text: <b>${r.secret.title}</b>. Read it in the Codex, under Fragments.</p>` : '') +
+    `<button id="raid-done">Back to the island</button>`;
+  el.classList.remove('hidden');
+  $('raid-done').onclick = close;
 }
 
 // ---------- playing back what the server worked out ----------
@@ -583,6 +610,7 @@ async function retreat() {
 
 function close() {
   $('raid').classList.add('hidden');
+  $('raid-result').classList.add('hidden');
   raid = null;
   onDone && onDone();
 }

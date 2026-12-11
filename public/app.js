@@ -710,7 +710,7 @@ function renderHud() {
       const inc = full ? '<small class="inc full">full</small>' : me.income && me.income[k] ? `<small class="inc">+${me.income[k]}/hr</small>` : '';
       return `<span${full ? ' class="full" title="Your stores are full. Build a granary to hold more."' : ''}>${RES_LABEL[k]} <b>${v}</b>${inc}${pop(k)}</span>`;
     }).join('') +
-    `<span>Villagers <b>${me.villagers}</b>${me.idle ? ` <small>(${me.idle} free)</small>` : ''}${pop('villagers')}</span><span>Walls <b>${me.fortify}</b>${pop('walls')}</span>`;
+    `<span>Villagers <b>${me.villagers}</b>${me.idle ? ` <small>(${me.idle} free)</small>` : ''}${pop('villagers')}</span><span title="Your sea wall against the weekly disasters and the Flood">Sea wall <b>${me.fortify}</b>${pop('walls')}</span>`;
   $('moves').innerHTML = Array.from({ length: me.movesPerDay }, (_, i) =>
     `<i class="${i < me.movesLeft ? 'on' : ''}"></i>`).join('');
   const noRoom = me.villagers >= me.housing;
@@ -749,9 +749,9 @@ function todayList() {
     const walls = me.fortify + (me.wallsBonus || 0);
     const ready = walls >= d.wallsNeeded;
     const when = d.inDays === 1 ? 'tomorrow' : `in ${d.inDays} days`;
-    if (ready) add(`Walls ready for the ${d.label.toLowerCase()} (${walls} of ${d.wallsNeeded})`, true, 'fortify');
-    else if (r.stone >= 3) add(`Fortify: ${d.label.toLowerCase()} ${when} needs ${d.wallsNeeded} walls, you have ${walls}`, false, 'fortify', moves > 0);
-    else add(`Gather stone for walls: ${d.label.toLowerCase()} ${when} needs ${d.wallsNeeded}`, false, 'gather');
+    if (ready) add(`Sea wall ready for the ${d.label.toLowerCase()} (${walls} of ${d.wallsNeeded})`, true, 'fortify');
+    else if (r.stone >= 3) add(`Raise your sea wall: ${d.label.toLowerCase()} ${when} needs ${d.wallsNeeded}, you have ${walls}`, false, 'fortify', moves > 0);
+    else add(`Gather stone for your sea wall: ${d.label.toLowerCase()} ${when} needs ${d.wallsNeeded}`, false, 'gather');
   }
   const has = (k) => (me.blocks || []).some((b) => b.kind === k);
   if (!has('shelter')) add('Build a shelter: it keeps your people alive at the Great Flood', false, 'settlement', r.stone >= 8 && r.timber >= 4);
@@ -882,10 +882,10 @@ function renderDragon() {
     // Short form for small phones.
     const whenS = d.next.inDays === 1 ? 'tomorrow' : `in ${d.next.inDays}d`;
     const whereS = d.next.houses ? ` · ${d.next.houses.map((h) => HOUSE_SHORT[h]).join(' & ')}` : '';
-    el.innerHTML = `☄ <b>Day ${d.day}/${d.days}</b> · ${d.next.label} ${whenS}${whereS} · walls <b>${walls}/${d.next.wallsNeeded}</b>${safe ? ' ✓' : ''}`;
+    el.innerHTML = `☄ <b>Day ${d.day}/${d.days}</b> · ${d.next.label} ${whenS}${whereS} · sea wall <b>${walls}/${d.next.wallsNeeded}</b>${safe ? ' ✓' : ''}`;
   } else {
     el.innerHTML = `☄ <b>Day ${d.day} of ${d.days}</b> · ${d.next.label} ${when}${where} · ` +
-      (safe ? `your ${walls} walls are enough` : `needs ${d.next.wallsNeeded} walls, you have <b>${walls}</b>`);
+      (safe ? `your sea wall of ${walls} is enough` : `needs a sea wall of ${d.next.wallsNeeded}, you have <b>${walls}</b>`);
   }
   el.classList.toggle('near', d.next.inDays <= 2 && !safe);
 }
@@ -1084,7 +1084,7 @@ async function act(path, data, okText) {
     renderHud(); renderPanel(); renderKeeper();
     if (!$('plot').classList.contains('hidden')) renderPlot();
     // A word over the island where it happened.
-    if (me.plot && path === '/api/fortify') floatText(me.plot.x, me.plot.y, '+1 wall', '#e8d9c0');
+    if (me.plot && path === '/api/fortify') floatText(me.plot.x, me.plot.y, '+1 sea wall', '#e8d9c0');
     if (me.plot && path === '/api/recruit') floatText(me.plot.x, me.plot.y, '+1 villager', '#b8e07a');
     if (me.work && (path === '/api/haul' || path === '/api/haul/party')) floatText(me.work.x, me.work.y, '+1 great stone', '#ffd770');
     if (path === '/api/gather' && data) floatText(data.x, data.y, `${data.villagers} at work`, '#b8e07a');
@@ -1098,7 +1098,7 @@ function floatText(x, y, text, color) {
   requestAnimationFrame(draw);
 }
 
-$('btn-fortify').onclick = () => act('/api/fortify', {}, 'Your sea wall is stronger.');
+$('btn-fortify').onclick = () => act('/api/fortify', {}, 'Your sea wall is one higher. It holds back the disasters and the Flood (it does nothing against raids: build walls and towers in your settlement for that).');
 $('btn-recruit').onclick = () => act('/api/recruit', {}, 'A new villager joins you.');
 $('btn-plot').onclick = () => { $('plot').classList.remove('hidden'); renderPlot(); };
 $('plot-close').onclick = () => $('plot').classList.add('hidden');
@@ -1235,6 +1235,7 @@ function enterGame() {
   $('signin').classList.add('hidden');
   $('hud').classList.remove('hidden');
   $('panel').classList.remove('hidden');
+  $('mapctl').classList.remove('hidden');
   if (me.plot) {
     centreOn(me.plot.x, me.plot.y);
     cam.zoom = 2;
@@ -1515,6 +1516,17 @@ const CODEX = [
   ['Every day', 'A good day takes five minutes. Read the myth (✶ at the top). Spend your 3 moves: the bar at the top always suggests the next one. Put idle villagers to work in Gather supplies. Build with what you have; building never costs a move. Send your work party if your stores are full.<br><br>' +
     '<b>Streak:</b> come back the next day and your streak grows. The Keepers send gifts at 3, 7, 14 and 28 days in a row. Tap the bar at the top to see it.<br><br>' +
     '<b>The island keeps time:</b> it follows the clock in Mountain time. Night falls, windows light up, and dawn at 6 AM brings new moves and a new myth. In the last two weeks before the Flood, watch the sea creep over the beaches.'],
+  ['The land', 'What the squares on the island are. Tap any square to see its name.<br><br>' +
+    [['quarry', 'Quarry', 'Light grey, with little rock piles. Gives <b>stone</b>.'],
+     ['forest', 'Forest', 'Dark green, with pines. Gives <b>timber</b>.'],
+     ['farm', 'Fields', 'Yellow, striped. Gives <b>food</b>.'],
+     ['ore', 'Orichalcum seam', 'Brown, flecked with gold. Gives <b>orichalcum</b>, rare and precious.'],
+     ['peak', 'High ground', 'Tall, darker grey. Gives nothing, but the Priesthood builds its strongholds here.'],
+     ['grass', 'Meadow', 'Plain green. Where huts are built.'],
+     ['sand', 'Beach', 'Pale sand. The first land the sea takes before the Flood.'],
+     ['water', 'Sea', 'It will not stay where it is.']]
+      .map(([k, n, d]) => `<span class="swatch" style="background:${COLORS[k][0]};border-color:${COLORS[k][1]}"></span><b>${n}</b>: ${d}`).join('<br>') +
+    '<br><br><b>On the land:</b> pale grey towers with red flags are Priesthood strongholds (storm them with ⚔). Stone circles with a pennant are the Houses\' megaliths. Huts with a flag are players; yours has a white ring.'],
   ['Moves', 'You get 3 moves a day. They come back every morning at 6 AM Mountain time, the same moment for everyone. Moves change the shared island: starting a work crew, fortifying, hauling great stones and raiding. Decoding, reading and building on your own plot never cost a move.'],
   ['Gathering', 'Everything comes from your villagers. <b>The easy way: tap Gather supplies</b> at the bottom, pick food, timber, stone or orichalcum, and set how many villagers work on it. The game picks the nearest right land for you. (You can also tap a patch of your House\'s land on the map and start a crew there.)<br><br>' +
     '<b>Fields</b> give food · <b>Forest</b> gives timber · <b>Quarry</b> gives stone · <b>Orichalcum seams</b> (rare, flecked with gold) give orichalcum. Meadow, beach and high ground give nothing.<br><br>' +
@@ -1536,7 +1548,7 @@ const CODEX = [
   ['Expeditions', 'There are places to explore on your House\'s lands: broken columns at the water\'s edge, a cave high in a cliff. Tap your hut to find them.<br><br>' +
     'Setting out costs 1 move. After that, come and go as you like until you finish. Tap things in a room to look at them, take them or go through them. Tap something in your bag, then tap something in the room to use it there, or tap another thing in your bag to put the two together. Everything you need is in the rooms.<br><br>' +
     'Each expedition pays out once, and brings back a fragment of the hidden story. Stuck? Press <b>Ask Ena</b> at the top for a nudge toward the next step.'],
-  ['Fortifying', 'Fortifying costs a move and 3 stone and adds one wall. Walls are kept for the whole season. Each weekly disaster needs more of them to hold: 3 for the first, then 6, 9 and so on. The red bar at the top shows what the next one needs and what you have.'],
+  ['The sea wall', 'Raising your sea wall (the Sea wall button) costs a move and 3 stone and adds one to it. It is not a building: it is how high your defences against the sea stand, and it does nothing in a raid (for raids, build walls and towers in your settlement). Walls are kept for the whole season. Each weekly disaster needs more of them to hold: 3 for the first, then 6, 9 and so on. The red bar at the top shows what the next one needs and what you have.'],
   ['Houses', 'There are four Houses, named for the kings of Atlantis: Atlas, Gadeirus, Mneseus and Azaes. Each holds a quarter of the island, and every quarter has the same land. Work with your House; compete with the others.'],
   ['Raids', 'Tap a rival House\'s hut on the island to raid it. A raid costs one of your 3 moves and gives you 5 catapult shots at their real settlement: boulders smash timber, fire pots burn wooden buildings, and the orichalcum bolt pierces stone. Set the angle with ▲▼ and the power with − +, then Fire (on a keyboard: arrow keys and Space). Only the angle is shown, not the flight path: a small cross marks where your last stone landed. They fight back: arrows from every standing tower, and a stone from their war engine while their banner stands. Every building you knock down adds to your loot, and toppling their banner sends their villagers running. Shelters and seed vaults can never be damaged, new players are shielded for two weeks, and peaceful mode means no raiding and no being raided.<br><br>' +
     '<b>The Priesthood</b> holds a dark-towered stronghold in each House\'s lands. Anyone can storm them, even in peaceful mode, once a day each. They are rebuilt and restocked every dawn and grow stronger as the weeks pass. Topple a stronghold\'s banner and you find one of the secrets the priests keep, plus a little orichalcum.'],
@@ -1772,6 +1784,11 @@ $('myth-check').onclick = async () => {
   } catch (e) { say($('myth-msg'), e.message, true); }
 };
 $('btn-myth').onclick = openMyth;
+// Map buttons for mice and for anyone who doesn't pinch: zoom in and out, and back home.
+const zoomBy = (f) => { cam.zoom = Math.min(4, Math.max(0.5, cam.zoom * f)); requestAnimationFrame(draw); };
+$('zoom-in').onclick = () => zoomBy(1.25);
+$('zoom-out').onclick = () => zoomBy(0.8);
+$('go-home').onclick = () => { if (me && me.plot) jumpTo(me.plot.x, me.plot.y); };
 // ⚔: straight to the nearest stronghold you can storm today (or a rival's hut, if you pick one on the map).
 $('btn-raid').onclick = () => {
   if (!me || !me.house) return;
