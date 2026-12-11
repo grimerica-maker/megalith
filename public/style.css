@@ -458,3 +458,4 @@ button.dim { opacity: .6; }
 #raid-controls .last, .ctl .last { display: block; font-style: normal; font-size: 10px; color: #b9a98a; line-height: 1; min-height: 10px; }
 /* Text size (Codex → Text size): scales the panels and sheets, never the map. */
 #panel, #keeper, #toasts, section.screen > .card, #exp-msg, #exp-bag, #chat { zoom: var(--ui, 1); }
+#raid-result .tip { font-size: 13px; color: #cdbf9f; margin: 6px 0 10px; }

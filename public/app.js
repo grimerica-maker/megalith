@@ -704,6 +704,18 @@ function draw() {
     }
     ctx.restore();
   }
+  // Zoomed out, each House's name lies faintly across its lands.
+  if (cam.zoom < 1.15) {
+    const n = world.size, at = { atlas: [n / 4, n / 4], gadeirus: [3 * n / 4, n / 4], mneseus: [3 * n / 4, 3 * n / 4], azaes: [n / 4, 3 * n / 4] };
+    ctx.save(); ctx.textAlign = 'center'; ctx.font = `italic ${Math.round(15 / cam.zoom)}px Georgia, serif`;
+    ctx.globalAlpha = Math.min(0.75, (1.15 - cam.zoom) * 2.5);
+    for (const h of world.houses) {
+      const [x, y] = iso(...at[h.id]);
+      ctx.lineWidth = 3 / cam.zoom; ctx.strokeStyle = 'rgba(15,10,8,.7)'; ctx.strokeText(h.name, x, y);
+      ctx.fillStyle = h.id === (me && me.house) ? '#ffe3a0' : h.color; ctx.fillText(h.name, x, y);
+    }
+    ctx.restore();
+  }
   // Hearth smoke drifting up from the settlements, now and then.
   if (Math.random() < 0.25) {
     const p = world.plots[Math.floor(Math.random() * world.plots.length)];
@@ -1482,7 +1494,16 @@ function floatText(x, y, text, color) {
 }
 
 $('btn-fortify').onclick = () => act('/api/fortify', {}, 'Your sea wall is one higher. It holds back the disasters and the Flood (it does nothing against raids: build walls and towers in your settlement for that).');
-$('btn-recruit').onclick = () => act('/api/recruit', {}, 'A new villager joins you.');
+$('btn-recruit').onclick = () => {
+  // No room for another villager: take them straight to building a home.
+  if (me.villagers >= me.housing) {
+    plotTool = 'home'; $('plot').classList.remove('hidden'); renderPlot();
+    say($('plot-msg'), `Every home is full (${me.villagers} of ${me.housing}). A home makes room for 2 more: tap a lit square to build one.`);
+    return;
+  }
+  if (me.resources.food < me.nextRecruitCost) { say($('panel-msg'), `The next villager needs ${me.nextRecruitCost} food; you have ${Math.floor(me.resources.food)}. Put more villagers on the fields.`, true); return; }
+  act('/api/recruit', {}, 'A new villager joins you.');
+};
 $('btn-plot').onclick = () => { $('plot').classList.remove('hidden'); renderPlot(); };
 $('plot-close').onclick = () => $('plot').classList.add('hidden');
 
@@ -2236,6 +2257,7 @@ const zoomBy = (f) => { cam.zoom = Math.min(4, Math.max(0.5, cam.zoom * f)); req
 $('zoom-in').onclick = () => zoomBy(1.25);
 $('zoom-out').onclick = () => zoomBy(0.8);
 $('go-home').onclick = () => { if (me && me.plot) jumpTo(me.plot.x, me.plot.y); };
+window.addEventListener('megalith:raid-next', async () => { try { me = await api('/api/me'); renderHud(); } catch {} doNext('raid'); });
 
 // The whole island at a glance: each House's lands tinted, every settlement a dot (yours white, strongholds red),
 // and a box for what you're looking at. Tap it to go there. Remembered between visits.

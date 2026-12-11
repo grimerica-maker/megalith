@@ -474,9 +474,13 @@ function showResult(r) {
     `<p>${r.buildingsLost} ${r.buildingsLost === 1 ? 'building' : 'buildings'} down${r.catapultHp <= 0 ? ' before their towers wrecked your catapult' : ''}.</p>` +
     `<div class="loots">${items}</div>` +
     (r.secret ? `<p class="secret">In the inner room you found a sealed text: <b>${r.secret.title}</b>. Read it in the Codex, under Fragments.</p>` : '') +
-    `<button id="raid-done">Back to the island</button>`;
+    (r.bannerDown ? '' : `<p class="tip">${r.buildingsLost ? 'Tip: their banner stands at the back. A higher angle drops stones behind the walls.'
+      : 'Tip: watch the cross where each stone lands and the note under it ("short", "over"), then nudge the power a few points at a time.'}</p>`) +
+    `<button id="raid-done">Back to the island</button>` +
+    '<button id="raid-next" class="secondary">Find another stronghold</button>';
   el.classList.remove('hidden');
   $('raid-done').onclick = close;
+  $('raid-next').onclick = () => { close(); window.dispatchEvent(new CustomEvent('megalith:raid-next')); };
 }
 
 // ---------- playing back what the server worked out ----------

@@ -493,7 +493,7 @@ let bagSeen = new Set(), bagReady = false; // what was in the bag last time, so 
 function render() {
   if (!exp) return;
   $('exp-title').textContent = exp.title;
-  $('exp-room').textContent = exp.sceneName;
+  $('exp-room').textContent = exp.sceneCount > 1 ? `${exp.sceneName} (room ${exp.sceneNo} of ${exp.sceneCount})` : exp.sceneName;
   $('exp-msg').textContent = exp.message || '';
   drawRoom();
   const fresh = exp.items.filter((it) => !bagSeen.has(it.id)).map((it) => it.id);
