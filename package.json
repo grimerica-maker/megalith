@@ -4,13 +4,16 @@
   "description": "Megalith: Before the Flood. Prototype server and client.",
   "type": "module",
   "private": true,
-  "engines": { "node": ">=22.13" },
+  "engines": {
+    "node": ">=22.13"
+  },
   "scripts": {
     "start": "node --no-warnings server/index.js",
     "dev": "DEV=1 node --no-warnings server/index.js",
     "test": "node --no-warnings --test test/*.test.js"
   },
   "dependencies": {
+    "planck": "^1.4.2",
     "ws": "^8.18.0"
   }
 }
