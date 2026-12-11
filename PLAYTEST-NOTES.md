@@ -350,3 +350,17 @@ A bot plays a whole 84-day season three ways (every day, every other day, once a
 - 49. The map's sea has a faint swell rolling across it.
 - 50. Monkey test again (300 taps): clean, except Send in House chat could be pressed with nothing typed. It's now dimmed
   until you write something.
+
+## Round 4: Cycles 51–55
+- 51. Tap anything in the top bar (Food, Stone, Timber, Orichalcum, Villagers, Sea wall) for a little card: what it's for,
+  where it comes from on the map, how much is coming in, a warning if the store is full, and a button to go get more.
+  (The top bar ignored taps before, so the map underneath got them.)
+- 52. Undo for buildings. Put something in the wrong place? "↶ Undo that tower (everything back)" shows under the
+  settlement for a few minutes. On the server, anything cleared within 5 minutes of being built is refunded in full;
+  after that, clearing still gives nothing back (ruins still give 3 stone). New test covers both.
+- 53. The raid happens under the island's sky: blue day with pale hills, red dusk, and a dark blue night with brighter
+  stars and the whole field dimmed. Follows the same Mountain-time clock as the map.
+- 54. The catapult kicks: the arm whips over on release, the frame rocks back and settles, dust puffs from the wheels,
+  and the view jolts a little.
+- 55. QA: phone and desktop raids at 1 pm, 7 pm and 11 pm, top-bar card, build-then-undo. Found and fixed: status messages
+  everywhere broke words in half at the end of a line ("fo / r a bigger view"); they now wrap between words.
