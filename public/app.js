@@ -148,6 +148,23 @@ function decoSprite(g, name, fx, fy, h) {
   g.drawImage(img, Math.round(fx - w / 2), Math.round(fy - h), w, h);
 }
 
+// Batched tiny rects: queue them by colour and (rounded) alpha, then fill each batch as one path.
+const rectBatches = new Map();
+function rq(x, y, rw, rh, rgb, a) {
+  if (a <= 0.03) return;
+  const k = `${rgb},${Math.min(1, Math.round(a * 10) / 10)}`;
+  let L = rectBatches.get(k); if (!L) rectBatches.set(k, (L = []));
+  L.push(x, y, rw, rh);
+}
+function rflush() {
+  for (const [k, L] of rectBatches) {
+    ctx.fillStyle = `rgba(${k})`; ctx.beginPath();
+    for (let i = 0; i < L.length; i += 4) ctx.rect(L[i], L[i + 1], L[i + 2], L[i + 3]);
+    ctx.fill();
+  }
+  rectBatches.clear();
+}
+
 function buildIslandImage() {
   const n = world.size;
   const w = n * TW + TW, h = n * TH + TH + 40;
@@ -321,6 +338,16 @@ function drawCave([tx, ty]) {
 // A House megalith, drawn in a few chunky pixels, growing with each finished stage.
 function drawMegalith(wk, [tx, ty], color) {
   const g = ctx, st = wk.stage;
+  // A ring on the ground filling toward the next stage, in the House's colour.
+  const stages = (me && me.work && me.work.stages) || [];
+  const next = stages[st], prevAt = st ? (stages[st - 1] || { at: 0 }).at : 0;
+  if (next) {
+    const k = Math.max(0, Math.min(1, (wk.stones - prevAt) / (next.at - prevAt)));
+    g.save(); g.translate(tx, ty + TH / 2); g.scale(1, 0.5);
+    g.strokeStyle = 'rgba(20,14,10,.45)'; g.lineWidth = 3; g.beginPath(); g.arc(0, 0, 24, 0, Math.PI * 2); g.stroke();
+    if (k > 0) { g.strokeStyle = color; g.lineWidth = 3; g.beginPath(); g.arc(0, 0, 24, -Math.PI / 2, -Math.PI / 2 + k * Math.PI * 2); g.stroke(); }
+    g.restore();
+  }
   g.save(); g.translate(tx, ty + TH / 2); g.scale(1.7, 1.7);
   const cx = 0, base = 0;
   try { drawMegalithAt(g, st, cx, base, color); } finally { g.restore(); }
@@ -472,7 +499,17 @@ function draw() {
   ctx.scale(cam.zoom, cam.zoom);
   ctx.translate(-cam.x, -cam.y);
   ctx.imageSmoothingEnabled = false;
-  ctx.drawImage(islandImage.canvas, -islandImage.ox, -islandImage.oy);
+  // Zoomed out, draw from a half-size copy: the same picture on screen for a quarter of the pixels.
+  const dprNow = Math.min(2, window.devicePixelRatio || 1);
+  if (cam.zoom * dprNow < 0.95) {
+    if (!islandImage.half) {
+      const c = document.createElement('canvas'), src = islandImage.canvas;
+      c.width = Math.ceil(src.width / 2); c.height = Math.ceil(src.height / 2);
+      const g2 = c.getContext('2d'); g2.imageSmoothingQuality = 'high'; g2.drawImage(src, 0, 0, c.width, c.height);
+      islandImage.half = c;
+    }
+    ctx.drawImage(islandImage.half, -islandImage.ox, -islandImage.oy, islandImage.canvas.width, islandImage.canvas.height);
+  } else ctx.drawImage(islandImage.canvas, -islandImage.ox, -islandImage.oy);
 
   const houseColor = Object.fromEntries(world.houses.map((h) => [h.id, h.color]));
   const tileTop = (x, y) => { const [cx, cy] = iso(x, y); return [cx, cy - HEIGHT[world.tiles[y * world.size + x]]]; };
@@ -480,17 +517,18 @@ function draw() {
   const t = performance.now();
   // Water glints, each fading in and out on its own beat.
   // Swell: faint wave lines rolling slowly across the open sea.
-  ctx.fillStyle = 'rgba(200,225,240,.10)';
+  // (Thousands of tiny rects: only those in view, and batched into one fill per shade.)
+  const vw = w / 2 / cam.zoom + 40, vh = h / 2 / cam.zoom + 40;
+  const seen = (x, y) => Math.abs(x - cam.x) < vw && Math.abs(y - cam.y) < vh;
   for (let i = 0; i < waterSparks.length; i += 2) {
     const [sx, sy, ph] = waterSparks[i];
-    const dx = Math.sin(t / 1800 + ph) * 3;
-    ctx.fillRect(Math.round(sx + dx - 3), Math.round(sy + 3), 6, 1);
+    if (!seen(sx, sy)) continue;
+    rq(Math.round(sx + Math.sin(t / 1800 + ph) * 3 - 3), Math.round(sy + 3), 6, 1, '200,225,240', 0.1);
   }
   for (const [sx, sy, ph, sp] of waterSparks) {
     const a = Math.sin(t / 900 * sp + ph);
-    if (a < 0.6) continue;
-    ctx.fillStyle = `rgba(210,235,245,${(a - 0.6) * 2})`;
-    ctx.fillRect(Math.round(sx), Math.round(sy), 2, 1);
+    if (a < 0.6 || !seen(sx, sy)) continue;
+    rq(Math.round(sx), Math.round(sy), 2, 1, '210,235,245', (a - 0.6) * 2);
   }
   // The borders between the four Houses' lands: a faint dashed line over land, brighter around your own.
   {
@@ -511,10 +549,10 @@ function draw() {
   // The current: glints drifting down each river.
   for (const [rx, ry, ph] of riverPoints) {
     const a = Math.sin(t / 420 - ph);
-    if (a < 0.55) continue;
-    ctx.fillStyle = `rgba(220,240,250,${(a - 0.55) * 1.6})`;
-    ctx.fillRect(Math.round(rx - 1), Math.round(ry), 2, 1);
+    if (a < 0.55 || !seen(rx, ry)) continue;
+    rq(Math.round(rx - 1), Math.round(ry), 2, 1, '220,240,250', (a - 0.55) * 1.6);
   }
+  rflush();
   // Now and then a fish leaps from the sea and drops back with a splash.
   if (waterSparks.length && Math.random() < 0.03 && fish.length < 3) {
     const [fx0, fy0] = waterSparks[Math.floor(Math.random() * waterSparks.length)];
@@ -541,10 +579,10 @@ function draw() {
   // Surf breaking along the shore, a few pixels at a time.
   for (const [sx, sy, ph] of surf) {
     const a = Math.sin(t / 650 + ph);
-    if (a < 0.2) continue;
-    ctx.fillStyle = `rgba(235,245,250,${(a - 0.2) * 0.8})`;
-    ctx.fillRect(Math.round(sx), Math.round(sy + (1 - a)), 2, 1);
+    if (a < 0.2 || !seen(sx, sy)) continue;
+    rq(Math.round(sx), Math.round(sy + (1 - a)), 2, 1, '235,245,250', (a - 0.2) * 0.8);
   }
+  rflush();
   const rise = seaRise();
   if (rise > 0) { // the sea creeps onto the beaches, then the low fields
     const lap = 0.5 + 0.5 * Math.sin(t / 1100);
@@ -586,7 +624,17 @@ function draw() {
     }
   }
   for (const wk of world.works || []) drawMegalith(wk, tileTop(wk.x, wk.y), houseColor[wk.house]);
-  for (const ex of world.expeditions || []) ({ 'scribes-cave': drawCave, 'watchers-hill': drawRing }[ex.id] || drawRuin)(tileTop(ex.x, ex.y));
+  for (const ex of world.expeditions || []) {
+    ({ 'scribes-cave': drawCave, 'watchers-hill': drawRing }[ex.id] || drawRuin)(tileTop(ex.x, ex.y));
+    // Your House's unexplored places catch the eye: a slow sparkle above the entrance.
+    const st = me && ex.house === me.house && (me.expeditions || []).find((e) => e.id === ex.id);
+    if (st && st.status !== 'done') {
+      const [ex0, ey0] = tileTop(ex.x, ex.y), k = 0.5 + 0.5 * Math.sin(t / 380 + ex.x);
+      ctx.fillStyle = `rgba(255,235,160,${0.35 + 0.6 * k})`;
+      const r = 1 + 2 * k, y0 = ey0 - 14 - Math.sin(t / 900) * 2;
+      ctx.fillRect(Math.round(ex0 - r), Math.round(y0), Math.round(r * 2 + 1), 1); ctx.fillRect(Math.round(ex0), Math.round(y0 - r), 1, Math.round(r * 2 + 1));
+    }
+  }
   // The marks of the latest disaster, for a day after it strikes.
   const af = world.aftermath;
   if (af) {
@@ -1799,6 +1847,29 @@ async function refreshWorld() {
   requestAnimationFrame(draw);
 }
 
+// "New on the island": once per update, a short card of what changed, for players who were here before.
+const NEWS_VERSION = '2026-12-11';
+const NEWS = ['◈ Minimap: the whole island in a corner; tap to go anywhere (N at a computer).',
+  'Drag sideways in your settlement to build a row of walls at once.',
+  'Goals: "If the Flood came today", progress bars, and new goals once the first are done.',
+  'Rivers: fields beside them give half as much food again.',
+  'Invite friends into your House from Goals. See who else is on in the roster.'];
+function showNews() {
+  let seen = null; try { seen = localStorage.getItem('megalithNews'); } catch {}
+  if (seen !== NEWS_VERSION && me && !me.tutorial && (!$('report').classList.contains('hidden') || !$('flood').classList.contains('hidden'))) {
+    setTimeout(showNews, 3000); // wait until the overnight report is closed
+    return;
+  }
+  if (seen === NEWS_VERSION || !me || me.tutorial) {
+    if (!seen) try { localStorage.setItem('megalithNews', NEWS_VERSION); } catch {} // brand-new players learn it all as they go
+    return;
+  }
+  const el = document.createElement('div'); el.className = 'news';
+  el.innerHTML = `<b>New on the island</b><ul>${NEWS.map((n) => `<li>${n}</li>`).join('')}</ul><button type="button">Got it</button>`;
+  document.body.appendChild(el);
+  el.querySelector('button').onclick = () => { el.remove(); try { localStorage.setItem('megalithNews', NEWS_VERSION); } catch {} };
+}
+
 function enterGame() {
   $('join').classList.add('hidden');
   $('signin').classList.add('hidden');
@@ -1814,6 +1885,7 @@ function enterGame() {
   }
   renderHud(); renderPanel(); renderKeeper();
   if (me.flood) showFlood(); else showReport();
+  setTimeout(showNews, 1500);
   loadChat();
   if (me.liveRaid) raidUI.open(me.liveRaid, icons());
   requestAnimationFrame(draw);
@@ -2230,6 +2302,14 @@ function renderStandings() {
 
 function openGoals() {
   renderStandings();
+  // If the Flood came today: the same reckoning as the real one, and how far to the next tier.
+  api('/api/flood/preview').then((f) => {
+    if (f.score == null) return;
+    const parts = Object.entries(f.parts).filter(([, n]) => n > 0).map(([k, n]) => `${PART_LABEL[k] || k} ${n}`).join(' · ') || 'nothing yet';
+    $('flood-preview').innerHTML = `<b>If the Flood came today:</b> ${f.score} points, <span class="tier ${f.tier.id}">${f.tier.label}</span>` +
+      (f.next ? ` · ${f.next.at - f.score} more for <i>${f.next.label}</i>` : '') + `<small>${parts}</small>` +
+      '<small>Each sea wall 2 · each megalith stage 25 · shelter 40 · seed vault 25 · each great stone 3 · each fragment 4 · each secret 8</small>';
+  }).catch(() => {});
   // Who else is in your House: stones hauled, roughly when they were last here, and a dot if they're on now.
   api('/api/house').then((r) => {
     const h = world.houses.find((x) => x.id === me.house);

@@ -486,3 +486,11 @@ button.dim { opacity: .6; }
 #codex-search { width: 100%; margin: 4px 0 8px; padding: 9px 11px; border-radius: 8px; border: 1px solid #5d4a33; background: #1a1510; color: #eadfc4; font: inherit; font-size: 14px; }
 .codex-hit { display: block; width: 100%; text-align: left; margin: 0 0 6px; padding: 8px 10px; }
 .codex-hit small { display: block; color: var(--muted); font-size: 12px; margin-top: 3px; }
+.flood-preview { margin: 12px 0 4px; padding: 10px 12px; border-radius: 10px; background: #2a1a14; border: 1px solid #6a3a2a; font-size: 14px; }
+.flood-preview small { display: block; margin-top: 4px; color: var(--muted); font-size: 12px; }
+.flood-preview .tier { font-weight: bold; } .flood-preview .tier.lost { color: #ff9a7a; } .flood-preview .tier.scattered { color: #f0b050; }
+.flood-preview .tier.survived { color: #b8e07a; } .flood-preview .tier.unbroken { color: #ffd770; }
+.news { position: fixed; left: 50%; bottom: calc(env(safe-area-inset-bottom) + 16px); transform: translateX(-50%); z-index: 45; width: min(94vw, 440px);
+  background: #1d1a14f7; border: 1px solid #8a7440; border-radius: 12px; padding: 12px 14px; color: #eadfc4; box-shadow: 0 10px 34px #000b; font-size: 14px; }
+.news b { color: #f2c66a; font-size: 15px; } .news ul { margin: 6px 0 10px; padding-left: 18px; } .news li { margin: 3px 0; }
+.news button { width: 100%; }
