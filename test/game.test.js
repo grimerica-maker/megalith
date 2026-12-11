@@ -997,3 +997,46 @@ test('the Flood preview scores like the real Flood and says how far to the next 
   assert.equal(f.next.at, 120);
   assert.equal(f.score, Object.values(f.parts).reduce((a, b) => a + b, 0));
 });
+
+test('glyph tablets: only learned marks are listed; new marks are worked out, and learned once the tablet is done', () => {
+  const m = myths.MYTHS.find((x) => x.id === 'dragon-returns'); // ✶ ✕ ↺ ∴: fire and many years are new to a beginner
+  const pub = myths.publicMyth(m);
+  assert.deepEqual(pub.unknown, ['✕', '∴']);
+  assert.ok(!pub.lexicon.some((l) => l.glyph === '✕' || l.glyph === '∴'), 'new marks are not paired with their words');
+  assert.ok(pub.unread.includes('fire') && pub.unread.includes('many years'));
+  assert.ok(pub.unread.length <= 4);
+  assert.equal(pub.answer, undefined);
+  // Someone who knows them sees a plain list.
+  assert.deepEqual(myths.publicMyth(m, new Set([...myths.STARTING_GLYPHS, '✕', '∴'])).unknown, []);
+  assert.equal(myths.marksRight(m, ['the star', 'the moon', 'return', 'many years']), 3);
+  // Finishing a tablet teaches its marks.
+  const db = openDb(':memory:');
+  const now = Date.parse('2026-12-08T18:00:00Z'); // day 2: the comet tablet
+  const pid = newPlayer(db, 'glyph@example.com', now);
+  game.joinHouse(db, pid, 'Scribe', 'atlas', now);
+  assert.equal(daily.todayView(db, pid, now).myth.id, 'dragon-returns');
+  assert.ok(!daily.knownGlyphs(db, pid).has('✕'));
+  const r = daily.answer(db, pid, ['the star', 'the moon', 'return', 'many years'], now);
+  assert.equal(r.right, false); assert.equal(r.marksRight, 3);
+  daily.answer(db, pid, m.answer, now);
+  assert.ok(daily.knownGlyphs(db, pid).has('✕') && daily.knownGlyphs(db, pid).has('∴'));
+});
+
+test('expeditions fill in the season forecast', () => {
+  const db = openDb(':memory:'); migrate(db);
+  const now = Date.parse('2026-12-08T18:00:00Z');
+  const pid = newPlayer(db, 'f@example.com', now);
+  game.joinHouse(db, pid, 'Fen', 'atlas', now);
+  const fc = () => game.playerView(db, pid, now).forecast;
+  const first = fc();
+  assert.ok(first.length >= 3);
+  assert.ok(first[0].kind, 'the next disaster is public');
+  assert.ok(first.slice(1).every((d) => d.kind === null && d.houses === null), 'the rest are hidden');
+  db.prepare('INSERT INTO lore (player_id, key, at) VALUES (?, ?, ?)').run(pid, 'exp:drowned-temple', now);
+  const surges = fc().slice(1).filter((d) => d.kind);
+  assert.ok(surges.every((d) => d.kind === 'surge' && /wave/.test(d.words)));
+  db.prepare('INSERT INTO lore (player_id, key, at) VALUES (?, ?, ?)').run(pid, 'exp:scribes-cave', now);
+  assert.ok(fc().every((d) => d.kind));
+  db.prepare('INSERT INTO lore (player_id, key, at) VALUES (?, ?, ?)').run(pid, 'exp:watchers-hill', now);
+  assert.ok(fc().every((d) => d.houses && d.houses.length === 2));
+});
