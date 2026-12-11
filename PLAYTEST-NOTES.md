@@ -403,3 +403,14 @@ A bot plays a whole 84-day season three ways (every day, every other day, once a
 - Fixed while testing: the expedition room had shrunk to a fraction of its width after the label was added.
 - Waiting on network access: Kenney's CC0 art (kenney.nl, opengameart.org) and 0 A.D.'s CC BY-SA sounds
   (gitea.wildfiregames.com) can't be fetched from the build workspace yet.
+
+## Round 5, part 2: Kenney art and 0 A.D. audio
+- **Kenney (CC0):** Priesthood strongholds are now proper castles on the map. The island has several kinds of tree,
+  boulder and ore pile mixed together instead of one of each, with bushes and the odd log on the meadows. A settlement
+  with a granary gets a windmill with turning sails; one with a workshop, a market stall.
+- **0 A.D. (CC BY-SA 3.0, credited in the Codex, CREDITS.md and assets/AUDIO-LICENSE.txt):** with sound on, "Peaks of
+  Atlas" plays quietly over the island and "Calm Before the Storm" in raids. Recorded sounds for the catapult's
+  throw, stones being laid, waves for the sea wall and now and then on the shore, and thunder with disasters and the Flood.
+  The synthesized drone is quieter now so it sits under the music.
+- The server now sends audio as audio/mpeg and answers byte-range requests, which Safari needs before it will play
+  music (tested).
