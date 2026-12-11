@@ -479,9 +479,50 @@ test('the Drowned Temple can be solved, costs one move to start, and pays once',
 
 test('expedition entrances do not collide with plots, strongholds or megaliths', () => {
   const sites = expeditions.allSites();
-  assert.equal(sites.length, 4);
+  assert.equal(sites.length, 4 * Object.keys(expeditions.EXPEDITIONS).length);
+  assert.equal(new Set(sites.map((s) => `${s.x},${s.y}`)).size, sites.length, 'no two entrances share a tile');
   for (const s of sites) {
     assert.equal(game.island[s.y * 64 + s.x].region, s.house);
     assert.ok(!works.isSite(s.x, s.y));
   }
+});
+
+test('the Scribe\'s Cave: combine items, read the ceiling, press the stars in order', () => {
+  const db = openDb(':memory:');
+  const now = Date.parse('2026-12-11T18:00:00Z');
+  const pid = newPlayer(db, 'climber@example.com', now);
+  game.joinHouse(db, pid, 'Climber', 'azaes', now);
+  const id = 'scribes-cave';
+  const A = (prop, item) => expeditions.act(db, pid, id, prop, item, now);
+  let v = expeditions.open(db, pid, id, now);
+  assert.equal(v.bg, 'cliff');
+  A('rope'); A('jar');
+  assert.match(A('ladder', 'rope').message, /Nothing for it to catch/);
+  assert.match(A('bag:hook', 'rope').message, /knot/);
+  v = A('ladder', 'grapnel');
+  assert.match(v.message, /rattling down/);
+  v = A('ladder');
+  assert.equal(v.scene, 'mouth');
+  assert.equal(v.dark, true);
+  assert.match(A('ceiling').message, /too dim/);
+  A('mirror'); A('stand', 'mirror');
+  v = A('ceiling');
+  assert.match(v.message, /five stars/);
+  assert.deepEqual(v.stars.order, expeditions.STAR_LAYOUT.order);
+  // A wrong press resets; the right order opens the door.
+  const order = expeditions.STAR_LAYOUT.order;
+  A(`star${order[0]}`);
+  assert.match(A(`star${order[2]}`).message, /Wrong order/);
+  for (const i of order) v = A(`star${i}`);
+  assert.match(v.message, /rolls aside/);
+  // Take the mirror back off its stand: it's needed in the last room.
+  A('stand');
+  v = A('door');
+  assert.equal(v.scene, 'library');
+  assert.match(A('jar').message, /hard as stone/);
+  A('jar', 'mirror');
+  v = A('jar');
+  assert.equal(v.done, true);
+  assert.ok(daily.loreOf(db, pid).some((l) => l.title === 'The Scribe\'s Book'));
+  assert.equal(game.playerView(db, pid, now).movesLeft, 2, 'only setting out cost a move');
 });
