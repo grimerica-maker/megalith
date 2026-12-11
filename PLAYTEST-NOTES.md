@@ -302,3 +302,16 @@ A bot plays a whole 84-day season three ways (every day, every other day, once a
 - Admins (ADMIN_EMAILS) can storm Priesthood strongholds as often as they like, without spending moves. The button says
   "practice: free and unlimited for admins"; the Next bar and Today list always offer a storm. Loot and secrets still
   count, so this is for testing only. Raids on real players are unchanged.
+
+## Darren's first raids (Dec 11)
+- Asked for: defenders that fight back; arrows (up/down) instead of drag-and-release; only the angle shown, not the flight
+  path (too easy).
+- Changed:
+  - Aiming is now ▲▼ for the angle (5–85°) and − + for power (10–100%), held down to keep turning, then a big Fire button.
+    On a keyboard: ↑↓ angle, ←→ power, Space or Enter fires. Your setting stays between shots, so you adjust from the last one.
+  - No flight path and no ghost of the last throw: just an arrow from the catapult showing angle (and power by its length),
+    and a small cross where your last stone landed.
+  - The defenders fight back after every shot: arrows from each standing tower (1 damage each), and their war engine lobs
+    a stone at your catapult while their banner stands. You see it fly; it hits about 40% of the time for 3 damage, less as
+    the settlement falls. Topple the banner and the engine falls silent. Your catapult has 12 health (was 10).
+  - Messages say what happened: "Their war engine hit your catapult! Arrows from 2 towers too. −5".
