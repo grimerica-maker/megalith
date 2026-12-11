@@ -273,6 +273,13 @@ export function gather(db, playerId, x, y, villagers, now = Date.now()) {
   return getPlayer(db, playerId);
 }
 
+// The best square of the right land for a new crew: the nearest to your hut, except that fields beside a river
+// (half as much food again) win unless they're much further away.
+function bestTile(p, kinds, res) {
+  const score = (t) => Math.hypot(t.x - p.plot_x, t.y - p.plot_y) - (res === 'food' && isRiverside(t.x, t.y) ? 10 : 0);
+  return island.filter((t) => t.region === p.house && kinds.includes(t.terrain)).sort((a, b) => score(a) - score(b))[0];
+}
+
 // The Gather sheet: set how many villagers gather one resource, without hunting the map.
 // Uses your crew for that resource if you have one (changing it is free); otherwise starts one
 // on the nearest tile of the right land to your hut (1 move).
@@ -284,9 +291,7 @@ export function gatherResource(db, playerId, res, villagers, now = Date.now()) {
   const crew = crewsOf(db, playerId).find((c) => c.res === res);
   if (crew) return gather(db, playerId, crew.x, crew.y, villagers, now);
   if (Number(villagers) === 0) fail('Nobody is gathering that.');
-  const near = island
-    .filter((t) => t.region === p.house && kinds.includes(t.terrain))
-    .sort((a, b) => Math.hypot(a.x - p.plot_x, a.y - p.plot_y) - Math.hypot(b.x - p.plot_x, b.y - p.plot_y))[0];
+  const near = bestTile(p, kinds, res);
   if (!near) fail(`Your House's lands have no ${TERRAIN[kinds[0]].label.toLowerCase()}.`);
   return gather(db, playerId, near.x, near.y, villagers, now);
 }
@@ -299,8 +304,7 @@ export function starterCrews(db, playerId, now = Date.now()) {
   const plan = [['stone', 2], ['food', 1]];
   for (const [res, n] of plan) {
     const kinds = Object.entries(TERRAIN).filter(([, t]) => t.yields === res).map(([k]) => k);
-    const near = island.filter((t) => t.region === p.house && kinds.includes(t.terrain))
-      .sort((a, b) => Math.hypot(a.x - p.plot_x, a.y - p.plot_y) - Math.hypot(b.x - p.plot_x, b.y - p.plot_y))[0];
+    const near = bestTile(p, kinds, res);
     if (near) db.prepare('INSERT OR IGNORE INTO crews (player_id, x, y, villagers) VALUES (?, ?, ?, ?)').run(playerId, near.x, near.y, n);
   }
   log(db, playerId, 'Your three villagers went straight to work: two in the quarry, one in the fields.', now);
