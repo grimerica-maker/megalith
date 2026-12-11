@@ -35,7 +35,7 @@ button small { display: block; color: var(--muted); font-size: 12px; }
 .hint { color: var(--muted); font-size: 14px; }
 
 .houses { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 12px; }
-.houses button { margin: 0; text-align: left; border-width: 2px; }
+.houses button { text-align: left; }
 
 #hud { position: fixed; top: 0; left: 0; right: 0; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center;
   gap: 8px; padding: calc(env(safe-area-inset-top) + 8px) 12px 8px; background: linear-gradient(#1d1410ee, #1d141000);
@@ -275,3 +275,12 @@ button.icon { position: relative; }
 .stage-box { margin-top: 10px; }
 .stage-box summary { cursor: pointer; color: var(--gold); padding: 6px 0; }
 #party { margin-top: 8px; }
+/* House picker cards */
+.houses .house-card { display: grid; margin: 6px 0 !important; border-width: 1px 1px 1px 4px !important; grid-template-columns: 14px 1fr auto; column-gap: 10px; text-align: left; padding: 10px 12px;
+  border: 1px solid var(--hc); border-left-width: 4px; background: linear-gradient(90deg, color-mix(in srgb, var(--hc) 22%, #1d1411), #1d1411); margin: 6px 0; width: 100%; }
+.house-card .hc-flag { grid-row: 1 / span 3; width: 12px; height: 18px; background: var(--hc); clip-path: polygon(0 0, 100% 0, 100% 75%, 50% 55%, 0 75%); margin-top: 3px; }
+.house-card b { font-size: 16px; color: #f3e6cf; }
+.house-card em { font-style: normal; font-size: 11px; color: #1d1411; background: var(--gold); border-radius: 8px; padding: 1px 7px; align-self: center; }
+.house-card .hc-lore { grid-column: 2 / span 2; font-size: 13px; color: #d8c8ad; margin: 3px 0; line-height: 1.35; }
+.house-card small { grid-column: 2 / span 2; font-size: 12px; color: #a99a80; }
+.houses { display: block; }

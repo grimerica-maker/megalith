@@ -834,9 +834,28 @@ $('signin-form').onsubmit = async (e) => {
   } catch (err) { say($('signin-msg'), err.message, true); }
 };
 
+// Before entering the game, frame the whole island in the top half of the screen.
+function showIslandBehind() {
+  cam.zoom = Math.min(innerWidth / (world.size * TW), innerHeight / (world.size * TH)) * 1.76;
+  const [cx, cy] = iso(world.size / 2, world.size / 2);
+  cam.x = cx; cam.y = cy + innerHeight * 0.22 / cam.zoom;
+  requestAnimationFrame(draw);
+}
+
 function renderJoin() {
-  $('houses').innerHTML = world.houses.map((h) =>
-    `<button data-h="${h.id}" style="border-color:${h.color}">${h.name}</button>`).join('');
+  const people = (id) => (world.plots || []).filter((p) => p.house === id && !p.npc).length;
+  const fewest = Math.min(...world.houses.map((h) => people(h.id)));
+  const mid = world.size / 2;
+  // Directions as the island appears on screen.
+  const side = (w) => { if (!w) return ''; const sx = w.x - w.y, sy = w.x + w.y - 2 * mid; return Math.abs(sx) > Math.abs(sy) ? (sx < 0 ? 'west' : 'east') : (sy < 0 ? 'north' : 'south'); };
+  $('houses').innerHTML = world.houses.map((h) => {
+    const w = (world.works || []).find((x) => x.house === h.id);
+    const n = people(h.id);
+    return `<button class="house-card" data-h="${h.id}" style="--hc:${h.color}">` +
+      `<span class="hc-flag"></span><b>${h.name}</b>${n === fewest ? '<em>Needs people</em>' : ''}` +
+      `<span class="hc-lore">${h.lore || ''}</span>` +
+      `<small>${side(w) ? `The ${side(w)} of the island · ` : ''}${n} ${n === 1 ? 'keeper' : 'keepers'} · megalith ${w ? w.stones : 0} stones</small></button>`;
+  }).join('');
   $('houses').querySelectorAll('button').forEach((b) => {
     b.onclick = async () => {
       try {
@@ -975,15 +994,12 @@ async function start() {
   }
   try {
     me = await api('/api/me');
-    if (!me.house) { renderJoin(); $('join').classList.remove('hidden'); }
+    if (!me.house) { showIslandBehind(); renderJoin(); $('join').classList.remove('hidden'); }
     else enterGame();
   } catch {
     // Signed out: show the island big in the top half, behind the title.
-    cam.zoom *= 1.1;
-    const [cx, cy] = iso(world.size / 2, world.size / 2);
-    cam.x = cx; cam.y = cy + innerHeight * 0.22 / cam.zoom;
+    showIslandBehind();
     $('signin').classList.remove('hidden');
-    requestAnimationFrame(draw);
   }
   connectLive();
   // Refresh resources every minute so gathering shows up without reloading.
