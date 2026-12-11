@@ -1,0 +1,18 @@
+[Unit]
+Description=Megalith: Before the Flood game server
+After=network.target
+
+[Service]
+Type=simple
+User=megalith
+WorkingDirectory=/opt/megalith
+EnvironmentFile=/etc/megalith.env
+ExecStart=/usr/bin/node --no-warnings server/index.js
+Restart=always
+RestartSec=3
+NoNewPrivileges=true
+ProtectSystem=full
+ReadWritePaths=/var/lib/megalith
+
+[Install]
+WantedBy=multi-user.target

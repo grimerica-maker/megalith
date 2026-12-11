@@ -1,0 +1,6 @@
+# Serves the game on port 80. When megalith.game points at this droplet,
+# replace ":80" with "megalith.game" and Caddy will set up HTTPS by itself.
+:80 {
+	encode gzip
+	reverse_proxy localhost:3000
+}
