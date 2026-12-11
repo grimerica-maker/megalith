@@ -1,0 +1,57 @@
+// The Great Works: one megalith per House, raised stone by stone by everyone in that House.
+// Each player's hauled stones are kept on their row; a House's total is the sum of its members.
+// Every stage finished gives the whole House something lasting.
+import { HOUSES } from './world.js';
+
+export const HAUL_COST = { stone: 20, timber: 5 };
+
+// Stones needed to finish each stage (running totals), and what it gives every member of the House.
+export const STAGES = [
+  { at: 8, name: 'The foundation', gives: 'Gathering +5% for everyone in the House.' },
+  { at: 20, name: 'The stone ring', gives: 'Counts as 2 extra walls against every disaster.' },
+  { at: 36, name: 'The pillars', gives: 'Its shadows read the omens: everyone sees where the next disaster will land.' },
+  { at: 56, name: 'The lintels', gives: 'Gathering +10% more for everyone in the House.' },
+  { at: 80, name: 'The sky stone', gives: 'Aligned to the Dragon\'s return. It will count for the most when the Flood comes.' },
+];
+
+// The four sites sit around the middle of the island, one in each House's quarter, matching the island's symmetry.
+const N = 64;
+const ATLAS_SITE = [27, 27];
+export const SITES = {};
+{
+  let [x, y] = ATLAS_SITE;
+  for (const h of HOUSES) { SITES[h.id] = { x, y }; [x, y] = [N - 1 - y, x]; }
+}
+export const isSite = (x, y) => Object.values(SITES).some((s) => s.x === x && s.y === y);
+
+export function stonesOf(db, house) {
+  return db.prepare('SELECT COALESCE(SUM(hauled), 0) AS n FROM players WHERE house = ? AND npc = 0').get(house).n;
+}
+
+export function stageOf(stones) {
+  let s = 0;
+  for (const st of STAGES) if (stones >= st.at) s++;
+  return s;
+}
+
+// What finished stages give.
+export const gatherBonus = (stage) => (stage >= 1 ? 0.05 : 0) + (stage >= 4 ? 0.1 : 0);
+export const extraWalls = (stage) => (stage >= 2 ? 2 : 0);
+export const seesOmens = (stage) => stage >= 3;
+
+export function houseStage(db, house) { return house ? stageOf(stonesOf(db, house)) : 0; }
+
+// Everything about one House's work, for the map and the panel.
+export function view(db, house) {
+  const stones = stonesOf(db, house);
+  const stage = stageOf(stones);
+  const top = db.prepare('SELECT name, hauled FROM players WHERE house = ? AND hauled > 0 AND npc = 0 ORDER BY hauled DESC LIMIT 5').all(house);
+  return { house, ...SITES[house], stones, stage, stages: STAGES, next: STAGES[stage] || null, top };
+}
+
+export function allViews(db) {
+  return HOUSES.map((h) => {
+    const stones = stonesOf(db, h.id);
+    return { house: h.id, ...SITES[h.id], stones, stage: stageOf(stones) };
+  });
+}

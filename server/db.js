@@ -117,6 +117,7 @@ export function migrate(db) {
     'ALTER TABLE players ADD COLUMN npc INTEGER NOT NULL DEFAULT 0',
     'ALTER TABLE players ADD COLUMN npc_day TEXT',
     'ALTER TABLE players ADD COLUMN secrets INTEGER NOT NULL DEFAULT 0',
+    'ALTER TABLE players ADD COLUMN hauled INTEGER NOT NULL DEFAULT 0',
   ]) {
     try { db.exec(sql); } catch { /* already there */ }
   }

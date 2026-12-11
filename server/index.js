@@ -91,11 +91,12 @@ const actions = {
   'POST /api/gather': (pid, b) => game.gather(db, pid, b.x, b.y, b.villagers),
   'POST /api/fortify': (pid) => game.fortify(db, pid),
   'POST /api/recruit': (pid) => game.recruit(db, pid),
+  'POST /api/haul': (pid) => game.haul(db, pid),
   'POST /api/block': (pid, b) => game.placeBlock(db, pid, b.bx, b.by, b.kind),
   'POST /api/tutorial': (pid, b) => (b.skip ? tut.skip(db, pid) : tut.advance(db, pid, b.answer)),
   'POST /api/goal': (pid, b) => tut.claimGoal(db, pid, b.id),
 };
-const changesWorld = new Set(['POST /api/join', 'POST /api/gather']);
+const changesWorld = new Set(['POST /api/join', 'POST /api/gather', 'POST /api/haul']);
 
 async function handleApi(req, res, url) {
   const key = `${req.method} ${url.pathname}`;

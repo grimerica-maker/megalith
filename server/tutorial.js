@@ -92,6 +92,7 @@ export const GOALS = [
   { id: 'blocks6', label: 'Raise 6 buildings in your settlement', reward: { food: 10 }, test: (p, s) => s.blocks >= 6 },
   { id: 'home', label: 'Build a home', reward: { stone: 8, timber: 4 }, test: (p, s) => s.homes >= 1 },
   { id: 'tower', label: 'Build a tower to guard your settlement', reward: { timber: 6 }, test: (p, s) => s.towers >= 1 },
+  { id: 'haul1', label: 'Haul a great stone to your House\'s megalith', reward: { stone: 10, food: 10 }, test: (p) => p.hauled >= 1 },
 ];
 
 function stats(db, playerId) {

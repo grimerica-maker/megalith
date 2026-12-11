@@ -1,6 +1,7 @@
 // Game rules: moves, villagers, gathering and your settlement.
 import { HOUSES, TERRAIN, SIZE, generateIsland, tileAt, rng } from './world.js';
 import * as season from './season.js';
+import * as works from './works.js';
 import * as town from './settlement.js';
 
 export const MOVES_PER_DAY = 3;
@@ -68,7 +69,8 @@ export function crewsOf(db, playerId) {
 
 // What a player's crews bring in per hour, by resource, with the workshop bonus.
 export function incomeOf(db, playerId) {
-  const bonus = 1 + town.gatherBonus(cellsOf(db, playerId));
+  const house = db.prepare('SELECT house FROM players WHERE id = ?').get(playerId)?.house;
+  const bonus = 1 + town.gatherBonus(cellsOf(db, playerId)) + works.gatherBonus(works.houseStage(db, house));
   const out = {};
   for (const c of crewsOf(db, playerId)) {
     if (c.res) out[c.res] = (out[c.res] || 0) + c.villagers * YIELD_PER_VILLAGER_HOUR * bonus;
@@ -104,9 +106,10 @@ function catchUpDisasters(db, playerId, now) {
       continue;
     }
     const cur = getPlayer(db, playerId);
-    const hit = season.damage(dis, cur.fortify, cellsOf(db, playerId), cur, rng(playerId * 31 + k));
+    const walls = cur.fortify + works.extraWalls(works.houseStage(db, cur.house));
+    const hit = season.damage(dis, walls, cellsOf(db, playerId), cur, rng(playerId * 31 + k));
     if (hit.spared) {
-      log(db, playerId, `${dis.label} struck the lands of the ${where}. Your ${cur.fortify} walls held. Nothing was lost.`, now);
+      log(db, playerId, `${dis.label} struck the lands of the ${where}. Your ${walls} walls held. Nothing was lost.`, now);
       continue;
     }
     for (const c of hit.buildings) {
@@ -118,7 +121,7 @@ function catchUpDisasters(db, playerId, now) {
     const names = hit.buildings.map((c) => town.BUILDINGS[c.kind].label.toLowerCase());
     const res = Object.entries(hit.lost).filter(([, n]) => n > 0).map(([k2, n]) => `${n} ${k2 === 'ore' ? 'orichalcum' : k2}`);
     const lostText = [names.length ? `${names.length === 1 ? 'a' : names.length} ${names.length === 1 ? names[0] : 'buildings (' + names.join(', ') + ')'}` : '', ...res].filter(Boolean).join(' and ');
-    log(db, playerId, `${dis.label} ${season.KINDS[dis.kind].verb} the lands of the ${where}. You had ${cur.fortify} of the ${dis.wallsNeeded} walls needed, and lost ${lostText || 'little'}.`, now);
+    log(db, playerId, `${dis.label} ${season.KINDS[dis.kind].verb} the lands of the ${where}. You had ${walls} of the ${dis.wallsNeeded} walls needed, and lost ${lostText || 'little'}.`, now);
   }
   db.prepare('UPDATE players SET disasters_seen = ? WHERE id = ?').run(due, playerId);
 }
@@ -130,7 +133,7 @@ function findPlot(db, house) {
   );
   // Prefer meadow and beach, closest to the House's own corner of the island.
   const candidates = island
-    .filter((t) => t.region === house && (t.terrain === 'grass' || t.terrain === 'sand'))
+    .filter((t) => t.region === house && (t.terrain === 'grass' || t.terrain === 'sand') && !works.isSite(t.x, t.y))
     .filter((t) => !taken.has(`${t.x},${t.y}`));
   const c = SIZE / 2;
   candidates.sort((a, b) => Math.hypot(a.x - c, a.y - c) - Math.hypot(b.x - c, b.y - c));
@@ -198,6 +201,30 @@ export function fortify(db, playerId, now = Date.now()) {
   return getPlayer(db, playerId);
 }
 
+// Move: haul a great stone to your House's megalith. Costs stone and timber (for the sledge and rollers).
+export function haul(db, playerId, now = Date.now()) {
+  const p = settle(db, playerId, now);
+  if (!p.house) fail('Join a House first.');
+  const need = works.HAUL_COST;
+  for (const [res, n] of Object.entries(need)) {
+    if (p[res] < n) fail(`Hauling a great stone takes ${need.stone} stone and ${need.timber} timber. You have ${Math.floor(p.stone)} stone and ${Math.floor(p.timber)} timber.`);
+  }
+  const before = works.stonesOf(db, p.house);
+  spendMove(db, p, now);
+  db.prepare('UPDATE players SET stone = stone - ?, timber = timber - ?, hauled = hauled + 1 WHERE id = ?').run(need.stone, need.timber, playerId);
+  const after = before + 1;
+  const house = HOUSES.find((h) => h.id === p.house);
+  log(db, playerId, `You hauled a great stone to the ${house.name}'s megalith. It now has ${after}.`, now);
+  const was = works.stageOf(before), is = works.stageOf(after);
+  if (is > was) {
+    const st = works.STAGES[is - 1];
+    for (const m of db.prepare('SELECT id FROM players WHERE house = ? AND npc = 0').all(p.house)) {
+      log(db, m.id, `The ${house.name} finished ${st.name.toLowerCase()} of its megalith. ${st.gives}`, now);
+    }
+  }
+  return getPlayer(db, playerId);
+}
+
 // Free: recruit a villager with food. Each one costs more than the last.
 export function recruit(db, playerId, now = Date.now()) {
   const p = settle(db, playerId, now);
@@ -252,7 +279,10 @@ export function playerView(db, playerId, now = Date.now()) {
     movesLeft: movesLeft(p, now), movesPerDay: MOVES_PER_DAY,
     nextRecruitCost: recruitCost(p.villagers),
     housing: town.housing(blocks), gatherBonus: town.gatherBonus(blocks), peaceful: !!p.peaceful,
-    dragon: season.dragonView(gameDay(now), blocks.some((b) => b.kind === 'observatory')),
+    dragon: season.dragonView(gameDay(now), blocks.some((b) => b.kind === 'observatory') || works.seesOmens(works.houseStage(db, p.house))),
+    work: p.house ? works.view(db, p.house) : null,
+    wallsBonus: works.extraWalls(works.houseStage(db, p.house)),
+    hauled: p.hauled, haulCost: works.HAUL_COST,
     crews, idle: p.villagers - crews.reduce((a, c) => a + c.villagers, 0), income, blocks, report,
   };
 }
@@ -266,7 +296,7 @@ export function worldView(db) {
     houses: HOUSES,
     terrain: TERRAIN,
     tiles: island.map((t) => t.terrain),
-    plots, crews,
+    plots, crews, works: works.allViews(db),
     buildings: town.BUILDINGS, plotW: town.PLOT_W, plotH: town.PLOT_H,
   };
 }
