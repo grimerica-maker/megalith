@@ -11,6 +11,9 @@ let exp = null;          // the room as the server last described it
 let picked = null;       // the item chosen to use
 let onClose = null;
 let busy = false;
+// The explorer: a little figure who walks to whatever you tap, in the manner of the old point-and-click games.
+const ex = { x: 28, tx: 28, face: 1, step: 0, last: 0 };
+let hoverProp = null;
 
 const tiles = {};
 for (const n of ['112']) {
@@ -31,6 +34,7 @@ export async function openExpedition(id, done) {
   exp = await post('/api/expedition/open', { id });
   picked = null;
   bagSeen = new Set(exp.items.map((it) => it.id)); bagReady = true;
+  ex.x = ex.tx = 28; ex.face = 1;
   $('exp').classList.remove('hidden');
   render();
 }
@@ -386,8 +390,15 @@ function drawRoom() {
     for (let x = 0; x < W; x += 12) rect(g, x + ((x / 12) % 2) * 6, floorY + 4, 7, 1, 'rgba(255,235,200,.06)'); // flagstones
     rect(g, 0, floorY, W, 1, 'rgba(0,0,0,.6)');
   }
-  // Things in the room: the back layer, then the rest, then water over everything it covers.
-  for (const p of layers()) drawProp(g, p);
+  // Things in the room: the back layer, things standing behind the explorer, the explorer, things in front of
+  // them (anything whose foot is nearer the viewer), then water over everything it covers, so they wade.
+  const feet = feetY();
+  const L = layers(), standing = L.filter((q) => !q.back && !q.under);
+  for (const p of L.filter((q) => q.back)) drawProp(g, p);
+  for (const p of standing.filter((q) => (q.y + q.h) * T <= feet + 1)) drawProp(g, p);
+  drawExplorer(g, feet);
+  for (const p of standing.filter((q) => (q.y + q.h) * T > feet + 1)) drawProp(g, p);
+  for (const p of L.filter((q) => q.under)) drawProp(g, p);
   if (exp.bg === 'cliff' || exp.bg === 'hill') return; // outdoors: the sky is the light
   // Torch on the wall when you're carrying a lit one, for atmosphere.
   // Darkness, with holes where the light is.
@@ -398,7 +409,7 @@ function drawRoom() {
   // Flames breathe: each light swells and shrinks a little, on its own beat.
   const now = performance.now() / 1000;
   const lights = exp.props.filter((p) => p.light).map((p, i) => [(p.x + p.w / 2) * T, (p.y + p.h / 2) * T, 40 * (0.92 + 0.05 * Math.sin(now * 9 + i * 2) + 0.03 * Math.sin(now * 23 + i))]);
-  if (exp.lit) lights.push([W * 0.5, H * 0.55, 90 * (0.96 + 0.04 * Math.sin(now * 7))]);
+  if (exp.lit) lights.push([ex.x + ex.face * 4, feet - 12, 90 * (0.96 + 0.04 * Math.sin(now * 7))]); // the torch you carry
   for (const [lx, ly, r] of lights) {
     const grad = d.createRadialGradient(lx, ly, 2, lx, ly, r);
     grad.addColorStop(0, 'rgba(0,0,0,1)'); grad.addColorStop(1, 'rgba(0,0,0,0)');
@@ -413,6 +424,38 @@ function drawRoom() {
     g.fillStyle = grad; g.fillRect(0, 0, W, H);
   }
   g.globalCompositeOperation = 'source-over';
+}
+
+function feetY() { return exp.bg === 'cliff' || exp.bg === 'hill' ? H - 7 : (ROWS - 1) * T + 9; }
+// Pixel by pixel: hood, face, tunic in a House-neutral ochre, two legs that swap while walking, and a torch if lit.
+function drawExplorer(g, feet) {
+  const x = Math.round(ex.x), f = ex.face, walking = Math.abs(ex.tx - ex.x) > 0.5;
+  const leg = walking ? Math.floor(ex.step / 4) % 2 : 0, bob = walking && leg ? 1 : 0;
+  const y = feet - 14 - bob;
+  g.fillStyle = 'rgba(0,0,0,.35)'; g.fillRect(x - 3, feet - 1, 7, 1);           // shadow
+  rect(g, x - 1, feet - 4, 1, 4 - (leg ? 1 : 0), '#3a2a1c');                     // legs
+  rect(g, x + 1, feet - 4, 1, 4 - (leg ? 0 : 1), '#3a2a1c');
+  rect(g, x - 2, y + 5, 5, 6, '#a87a3a'); rect(g, x - 2, y + 9, 5, 1, '#6b4a22'); // tunic and belt
+  rect(g, x - 2, y, 5, 5, '#5a3a24');                                            // hood
+  rect(g, x + (f > 0 ? 0 : -1), y + 2, 2, 2, '#e8c9a0');                          // face
+  rect(g, x + (f > 0 ? 3 : -3), y + 6, 1, 3, '#e8c9a0');                          // a hand
+  if (exp.lit) {
+    rect(g, x + (f > 0 ? 3 : -3), y + 2, 1, 5, '#6b4a2a');                        // torch
+    const fl = Math.sin(performance.now() / 70) > 0;
+    rect(g, x + (f > 0 ? 3 : -3), y - (fl ? 1 : 0), 1, 2, '#ffd36a'); rect(g, x + (f > 0 ? 2 : -4) + (fl ? 1 : 0), y + 1, 1, 1, '#ff8a3a');
+  }
+}
+// Walk towards the target at about 50 pixels a second (the room is 192 wide).
+function stepExplorer(now) {
+  const dt = Math.min(0.1, (now - (ex.last || now)) / 1000); ex.last = now;
+  const d = ex.tx - ex.x;
+  if (Math.abs(d) <= 0.5) { ex.x = ex.tx; return; }
+  ex.face = Math.sign(d); ex.x += Math.sign(d) * Math.min(Math.abs(d), 50 * dt); ex.step++;
+}
+function walkTo(px) {
+  ex.tx = Math.max(6, Math.min(W - 6, px));
+  const ms = Math.min(700, Math.abs(ex.tx - ex.x) / 50 * 1000);
+  return new Promise((r) => setTimeout(r, ms));
 }
 
 // Item pictures for the bag, drawn the same way at 16 x 16.
@@ -489,14 +532,22 @@ async function tapRoom(e) {
   const r = e.target.getBoundingClientRect();
   const px = (e.clientX - r.left) / r.width * COLS, py = (e.clientY - r.top) / r.height * ROWS;
   const p = hit(px, py);
-  if (!p) { exp.message = picked ? 'Use it where? Tap something in the room.' : 'Nothing there. Try tapping the things in the room.'; render(); return; }
+  if (!p) { // empty floor: just walk there
+    walkTo(px * T);
+    if (picked) { exp.message = 'Use it where? Tap something in the room.'; render(); }
+    return;
+  }
   tapped = { p, at: performance.now() };
   busy = true;
   try {
     const had = exp.items.length, scene = exp.scene;
+    const cx = (p.x + p.w / 2) * T;
+    await walkTo(p.w > 8 ? px * T : cx + (cx > ex.x ? -6 : 6)); // stop just short of it, or where you tapped a big one
+    ex.face = Math.sign(cx - ex.x) || ex.face;
     exp = await post('/api/expedition/act', { id: exp.id, prop: p.id, item: picked });
+    if (exp.scene !== scene) { ex.x = ex.tx = cx > W / 2 ? 14 : W - 14; ex.face = cx > W / 2 ? 1 : -1; } // through the door, in from the other side
     picked = null;
-    play(exp.done ? 'success' : exp.items.length > had ? 'chime' : exp.scene !== scene ? 'knock' : 'ui');
+    play(exp.done ? 'success' : exp.items.length > had ? 'chime' : exp.scene !== scene ? 'door' : 'ui');
     if (navigator.vibrate) navigator.vibrate(8);
   } catch (err) { exp.message = err.message; }
   busy = false;
@@ -510,6 +561,7 @@ function overlay() {
   const now = performance.now();
   const props = layers().filter((p) => p.w * p.h < 30); // skip the big backdrops
   if (!glint && now - lastGlint > 3500 && props.length) { glint = { p: props[Math.floor(Math.random() * props.length)], at: now }; lastGlint = now; }
+  stepExplorer(now);
   drawRoom();
   const g = $('exp-canvas').getContext('2d');
   // Dust drifting in the air (pollen and seeds outdoors), catching the light.
@@ -541,6 +593,10 @@ function overlay() {
       g.fillRect(Math.round(x - r), Math.round(y), Math.round(r * 2 + 1), 1); g.fillRect(Math.round(x), Math.round(y - r), 1, Math.round(r * 2 + 1));
     }
   }
+  if (hoverProp && !tapped) { // what's under the pointer, as the old adventure games named it
+    g.strokeStyle = 'rgba(255,240,200,.45)'; g.lineWidth = 1;
+    g.strokeRect(hoverProp.x * T - 0.5, hoverProp.y * T - 0.5, hoverProp.w * T + 1, hoverProp.h * T + 1);
+  }
   if (tapped) {
     const k = (now - tapped.at) / 450;
     if (k > 1) tapped = null;
@@ -551,6 +607,16 @@ function overlay() {
 export function initExpedition() {
   setInterval(overlay, 70);
   $('exp-canvas').addEventListener('click', tapRoom);
+  $('exp-canvas').addEventListener('pointermove', (e) => {
+    if (!exp || e.pointerType === 'touch') return;
+    const r = e.target.getBoundingClientRect();
+    const p = hit((e.clientX - r.left) / r.width * COLS, (e.clientY - r.top) / r.height * ROWS);
+    hoverProp = p && p.w * p.h < 30 ? p : null;
+    const verb = picked ? `Use the ${(exp.items.find((i) => i.id === picked) || {}).label?.toLowerCase() || 'thing'} on` : 'Look at';
+    $('exp-label').textContent = hoverProp ? `${verb} ${hoverProp.label}` : '';
+    e.target.style.cursor = hoverProp ? 'pointer' : 'default';
+  });
+  $('exp-canvas').addEventListener('pointerleave', () => { hoverProp = null; $('exp-label').textContent = ''; });
   $('exp-leave').onclick = close;
 }
 function draw() { if (exp) drawRoom(); }

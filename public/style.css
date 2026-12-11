@@ -422,3 +422,11 @@ button.dim { opacity: .6; }
 #today-list .cost { display: inline-block; margin-left: 4px; padding: 0 6px; border-radius: 8px; font-size: 11px; line-height: 17px; vertical-align: 1px; white-space: nowrap; }
 #today-list .cost.move { background: #5a4520; color: #f2cf7a; border: 1px solid #8a6a30; }
 #today-list .cost.free { background: #2c3a22; color: #b8d890; border: 1px solid #4b6236; }
+.river-note { color: #8fd0e6; }
+.online { pointer-events: auto; cursor: pointer; font-size: 12px; color: #cfe8b0; display: flex; align-items: center; gap: 5px; margin-right: 4px; white-space: nowrap; }
+.online i { width: 8px; height: 8px; border-radius: 50%; background: #8fd06a; box-shadow: 0 0 6px #8fd06a; animation: onlinePulse 2s infinite; }
+.online.hidden { display: none; }
+@keyframes onlinePulse { 50% { opacity: .45; } }
+.exp-stage { position: relative; width: 100%; max-width: 900px; margin: 0 auto; }
+.exp-stage #exp-canvas { display: block; }
+.exp-label { position: absolute; left: 8px; top: 6px; font-size: 13px; color: #f3e6cf; text-shadow: 0 1px 2px #000, 0 0 4px #000; pointer-events: none; }

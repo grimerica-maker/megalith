@@ -1,5 +1,40 @@
 // Sound, made in the browser with Web Audio: no files to download. Off until the player turns it on.
-// Ambient: a low drone, wind, the sea, and now and then a soft plucked note. Effects: short and quiet.
+// Ambient: a low drone, wind, the sea, and now and then a soft plucked note.
+// Effects: synthesized with ZzFX (MIT, public/zzfx.js), built once and cached, played through our own mixer.
+import { zzfxBuild, ZZFX_RATE } from './zzfx.js';
+
+// ZzFX settings: [volume, randomness, frequency, attack, sustain, release, shape, shapeCurve, slide, deltaSlide,
+//   pitchJump, pitchJumpTime, repeatTime, noise, modulation, bitCrush, delay, sustainVolume, decay, tremolo, filter]
+const FX = {
+  ui: [0.25, 0, 880, 0, 0.01, 0.05, 1, , , , , , , , , , , , 0.5],
+  knock: [0.7, 0.1, 140, , 0.02, 0.09, 4, 1.5, -5, , , , , 0.8, , , , 0.6],
+  build: [0.9, 0.1, 80, 0.01, 0.05, 0.25, 4, 2, -2, , , , , 1.2, , 0.1, , 0.5],
+  fire: [0.6, 0.1, 150, 0.05, 0.05, 0.3, 4, 1, 15, , , , , 3, , , , 0.5],
+  hit: [1, 0.2, 60, , 0.1, 0.6, 4, 2, -1, , , , , 2, , 0.2, 0.1, 0.6],
+  crumble: [0.9, 0.3, 45, 0.01, 0.2, 0.8, 4, 3, , , , , , 4, , 0.3, 0.15, 0.5, , 0.3],
+  arrow: [0.35, 0.1, 900, , 0.02, 0.12, 4, 0, -40, , , , , , , , , 0.3],
+  burn: [0.5, 0.2, 200, 0.1, 0.4, 0.6, 4, 1, , , , , , 5, , , , , 0.4, 0.6],
+  chime: [0.4, 0, 1320, , 0.04, 0.3, , 2, , , , , , , , , 0.08, 0.5],
+  loot: [0.5, , 1400, , 0.02, 0.2, 1, 1.5, , , 400, 0.05],
+  fail: [0.4, , 200, 0.02, 0.08, 0.2, 2, 1, -3, , , , , , , , , 0.6],
+  dragon: [0.9, 0.1, 40, 0.5, 1, 2, 0, 1, , , , , , 0.6, 5, , , 0.4, , 0.3],
+  splash: [0.7, 0.2, 300, 0.01, 0.1, 0.5, 4, 1, -8, , , , , 4],
+  door: [0.6, 0.1, 90, 0.02, 0.15, 0.3, 2, 2, -1, , , , , 0.5, , , , 0.6],
+  recruit: [0.4, , 523, , 0.05, 0.2, 1, , , , 262, 0.06],
+  haul: [0.9, 0.1, 55, 0.05, 0.4, 0.6, 2, 3, -0.5, , , , , 0.6, , 0.1, , 0.7],
+};
+const fxCache = {};
+function fx(name, vol = 1) {
+  if (!FX[name]) return false;
+  const samples = fxCache[name] || (fxCache[name] = zzfxBuild(...FX[name]));
+  const b = ctx.createBuffer(1, samples.length, ZZFX_RATE);
+  b.getChannelData(0).set(samples);
+  const src = ctx.createBufferSource(); src.buffer = b;
+  src.playbackRate.value = 1 + (Math.random() - 0.5) * 0.08; // a little variety each time
+  const g = ctx.createGain(); g.gain.value = 0.55 * vol;
+  src.connect(g).connect(master); src.start();
+  return true;
+}
 
 let ctx = null, master = null, ambient = null, enabled = false;
 const KEY = 'megalithSound';
@@ -96,16 +131,10 @@ export function play(name) {
   if (!enabled || !ensure()) return;
   if (ctx.state === 'suspended') ctx.resume();
   switch (name) {
-    case 'ui': pluck(660, 0.05); break;
-    case 'knock': thud(220, 0.2, 0.12); thud(180, 0.15, 0.12, 0.09); break;
-    case 'build': thud(70, 0.4, 0.3); hiss(1200, 300, 0.12, 0.25, 0.8); break;
     case 'success': [392, 493.9, 587.3, 784].forEach((f, i) => pluck(f, 0.1, master, i * 0.09)); break;
-    case 'fail': pluck(196, 0.1); pluck(185, 0.1, master, 0.18); break;
-    case 'chime': pluck(987.8, 0.08); pluck(1318.5, 0.06, master, 0.06); break;
-    case 'fire': hiss(300, 2400, 0.25, 0.5, 0.7); break;
-    case 'hit': thud(60, 0.5, 0.4); hiss(900, 120, 0.25, 0.4, 0.6); break;
-    case 'flood': hiss(150, 60, 0.4, 3, 0.4); thud(40, 0.4, 2.5); break;
-    default: break;
+    case 'flood': hiss(150, 60, 0.4, 3, 0.4); thud(40, 0.4, 2.5); fx('dragon'); break;
+    case 'hit': fx('hit'); thud(60, 0.35, 0.4); break;
+    default: if (!fx(name)) pluck(660, 0.05);
   }
 }
 

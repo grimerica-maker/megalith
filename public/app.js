@@ -3,6 +3,7 @@ import * as raidUI from './raid.js';
 import { openExpedition, initExpedition } from './expedition.js';
 import { play, setEnabled as setSound, isEnabled as soundOn, initSound } from './sound.js';
 import { pickTile } from './pick.js';
+import { Particles } from './particles.js';
 const $ = (id) => document.getElementById(id);
 
 const COLORS = {
@@ -20,7 +21,8 @@ let crewSize = null; // defaults to all your villagers
 let plotTool = 'wall_stone';
 let islandImage = null;
 let waterSparks = [];
-let oreGlints = []; // spots on orichalcum seams that flash gold now and then
+let oreGlints = [];
+let riverPoints = []; // points along the rivers, for the current's glints // spots on orichalcum seams that flash gold now and then
 
 // Kenney sprites (CC0), loaded once.
 const SPRITES = {};
@@ -149,6 +151,44 @@ function buildIslandImage() {
         g.drawImage(SPRITES[deco], px - sz / 2, py + TH / 2 - sz + 4, sz, sz);
       }
     }
+  }
+  // The sea gets deeper away from the shore: shallows stay bright, open water darkens (distance by flood fill).
+  {
+    const dist = new Array(n * n).fill(99), q = [];
+    for (let i = 0; i < n * n; i++) if (world.tiles[i] !== 'water') { dist[i] = 0; q.push(i); }
+    for (let h = 0; h < q.length; h++) {
+      const i = q[h], x = i % n, y = (i / n) | 0;
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const a = x + dx, b = y + dy, j = b * n + a;
+        if (a < 0 || b < 0 || a >= n || b >= n || dist[j] <= dist[i] + 1) continue;
+        dist[j] = dist[i] + 1; q.push(j);
+      }
+    }
+    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+      const d = dist[y * n + x];
+      if (d === 0) continue;
+      const [cx, cy] = iso(x, y), px = ox + cx, py = oy + cy;
+      g.fillStyle = d === 1 ? 'rgba(120,200,210,.16)' : `rgba(8,24,40,${Math.min(0.42, (d - 2) * 0.07)})`;
+      if (d === 2) continue;
+      g.beginPath(); g.moveTo(px, py); g.lineTo(px + TW / 2, py + TH / 2); g.lineTo(px, py + TH); g.lineTo(px - TW / 2, py + TH / 2); g.closePath(); g.fill();
+    }
+  }
+  // Rivers: a ribbon from the spring to the sea, thin in the hills and wider near the mouth.
+  riverPoints = [];
+  for (const path of world.rivers || []) {
+    const pts = path.map(([x, y]) => { const [cx, cy] = iso(x, y); return [ox + cx, oy + cy + TH / 2 - HEIGHT[world.tiles[y * n + x]]]; });
+    const ribbon = (w0, w1, color) => {
+      for (let i = 1; i < pts.length; i++) {
+        const a = i === 1 ? pts[0] : [(pts[i - 2][0] + pts[i - 1][0]) / 2, (pts[i - 2][1] + pts[i - 1][1]) / 2];
+        const b = [(pts[i - 1][0] + pts[i][0]) / 2, (pts[i - 1][1] + pts[i][1]) / 2];
+        g.strokeStyle = color; g.lineCap = 'round'; g.lineWidth = w0 + (w1 - w0) * i / pts.length;
+        g.beginPath(); g.moveTo(a[0], a[1]); g.quadraticCurveTo(pts[i - 1][0], pts[i - 1][1], b[0], b[1]); g.stroke();
+      }
+    };
+    ribbon(4, 9, '#2f5f78');   // banks, darker
+    ribbon(2.5, 6.5, '#3f86a8'); // the water
+    ribbon(0.8, 2, 'rgba(170,220,235,.5)'); // a bright thread down the middle
+    for (let i = 1; i < pts.length - 1; i++) riverPoints.push([pts[i][0] - ox, pts[i][1] - oy, i * 0.9]);
   }
   islandImage = { canvas: off, ox, oy };
   // Spots on the water that glint now and then (about one tile in three).
@@ -410,6 +450,13 @@ function draw() {
     }
     ctx.restore();
   }
+  // The current: glints drifting down each river.
+  for (const [rx, ry, ph] of riverPoints) {
+    const a = Math.sin(t / 420 - ph);
+    if (a < 0.55) continue;
+    ctx.fillStyle = `rgba(220,240,250,${(a - 0.55) * 1.6})`;
+    ctx.fillRect(Math.round(rx - 1), Math.round(ry), 2, 1);
+  }
   // Gold glints on the orichalcum seams: a brief four-point twinkle.
   for (const [gx, gy, ph, sp] of oreGlints) {
     const a = Math.sin(t / 1100 * sp + ph);
@@ -605,6 +652,14 @@ function draw() {
     }
     ctx.restore();
   }
+  // Hearth smoke drifting up from the settlements, now and then.
+  if (Math.random() < 0.25) {
+    const p = world.plots[Math.floor(Math.random() * world.plots.length)];
+    if (p) { const [cx, cy] = tileTop(p.x, p.y); mapFx.emit('smoke', cx + 3, cy - 6, 1, 0.5); }
+  }
+  drawOthers(t);
+  mapFx.draw(ctx);
+  if (mapFx.list.some((q) => q.p.gravity > 0 || q.p.additive) && !fxFrame) fxFrame = requestAnimationFrame(() => { fxFrame = 0; draw(); });
   for (let i = floaters.length - 1; i >= 0; i--) {
     const f = floaters[i], age = (t - f.born) / 1800;
     if (age > 1) { floaters.splice(i, 1); continue; }
@@ -1016,7 +1071,8 @@ function renderPanel() {
   const expHere = (world.expeditions || []).find((e) => e.x === selected.x && e.y === selected.y);
   if (expHere) { renderExpeditionPanel(expHere); return; }
   const crew = world.crews.find((c) => c.x === selected.x && c.y === selected.y);
-  const yields = terrain.yields ? `Gives <b>${RES_LABEL[terrain.yields].toLowerCase()}</b>.` : 'Nothing to gather.';
+  const wet = terrain.yields === 'food' && riversideAt(selected.x, selected.y);
+  const yields = terrain.yields ? `Gives <b>${RES_LABEL[terrain.yields].toLowerCase()}</b>.${wet ? ` <span class="river-note">Riverside: +${Math.round((world.riverBonus || 0.5) * 100)}% food.</span>` : ''}` : 'Nothing to gather.';
   info.innerHTML = `<span class="label">${terrain.label}</span> · ${region.name} lands · ${selected.x},${selected.y}<br>${yields}` +
     (plotHere && plotHere.npc ? `<br><b>${escapeHtml(plotHere.name)}</b>. Rebuilt and restocked every dawn. Topple its banner to find what the priests are hiding.` : '') +
     (plotHere && !plotHere.npc ? `<br>Home of <b>${escapeHtml(plotHere.name)}</b>.` : '') +
@@ -1165,6 +1221,15 @@ function wireCrewLinks() {
   });
 }
 
+let riverSet = null;
+function riversideAt(x, y) {
+  if (!riverSet) {
+    riverSet = new Set();
+    for (const p of world.rivers || []) for (const [a, b] of p) for (const [dx, dy] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) riverSet.add(`${a + dx},${b + dy}`);
+  }
+  return riverSet.has(`${x},${y}`);
+}
+
 function regionOf(x, y) {
   const n = world.size, left = x < n / 2, upper = y < n / 2;
   if (upper && left) return 'atlas';
@@ -1182,7 +1247,7 @@ const STEP_FOR_ACTION = { '/api/gather': 'gather', '/api/block': 'build', '/api/
 async function act(path, data, okText) {
   try {
     me = await api(path, data || {});
-    play(path === '/api/block' ? 'build' : path === '/api/fortify' || path === '/api/haul' ? 'build' : path === '/api/gather' ? 'knock' : 'ui');
+    play({ '/api/block': 'build', '/api/fortify': 'splash', '/api/haul': 'haul', '/api/haul/party': 'haul', '/api/gather': 'knock', '/api/recruit': 'recruit' }[path] || 'ui');
     say($('panel-msg'), okText);
     say($('plot-msg'), '');
     if (me.tutorial && me.tutorial.step === STEP_FOR_ACTION[path]) {
@@ -1192,15 +1257,95 @@ async function act(path, data, okText) {
     renderHud(); renderPanel(); renderKeeper();
     if (!$('plot').classList.contains('hidden')) renderPlot();
     // A word over the island where it happened.
-    if (me.plot && path === '/api/fortify') floatText(me.plot.x, me.plot.y, '+1 sea wall', '#e8d9c0');
-    if (me.plot && path === '/api/recruit') floatText(me.plot.x, me.plot.y, '+1 villager', '#b8e07a');
-    if (me.work && (path === '/api/haul' || path === '/api/haul/party')) floatText(me.work.x, me.work.y, '+1 great stone', '#ffd770');
-    if (path === '/api/gather' && data) floatText(data.x, data.y, `${data.villagers} at work`, '#b8e07a');
+    if (me.plot && path === '/api/fortify') { floatText(me.plot.x, me.plot.y, '+1 sea wall', '#e8d9c0'); burst(me.plot.x, me.plot.y, 'wall'); }
+    if (me.plot && path === '/api/recruit') { floatText(me.plot.x, me.plot.y, '+1 villager', '#b8e07a'); burst(me.plot.x, me.plot.y, 'recruit'); }
+    if (me.plot && path === '/api/block') burst(me.plot.x, me.plot.y, 'build');
+    if (me.work && (path === '/api/haul' || path === '/api/haul/party')) { floatText(me.work.x, me.work.y, '+1 great stone', '#ffd770'); burst(me.work.x, me.work.y, 'haul'); }
+    if (path === '/api/gather' && data) { floatText(data.x, data.y, `${data.villagers} at work`, '#b8e07a'); burst(data.x, data.y, 'gather'); }
   } catch (e) { play('fail'); say($('panel-msg'), e.message, true); say($('plot-msg'), e.message, true); }
 }
 
 // Words that rise from a square of the island and fade, drawn with the map.
 const floaters = [];
+// ---------- who else is on the island ----------
+// Each page reports the tile it is looking at (the tapped square, else the middle of the view); everyone sees a
+// little cloaked figure for every other player, gliding to wherever they look.
+let liveWs = null, lastLookSent = '', others = new Map();
+const houseHex = (h) => (world && world.houses.find((x) => x.id === h) || {}).color || '#e8d9c0';
+function lookTile() {
+  if (selected) return [selected.x, selected.y];
+  const a = cam.x / (TW / 2), b = cam.y / (TH / 2);
+  return [Math.round((a + b) / 2), Math.round((b - a) / 2)];
+}
+function reportLook() {
+  if (!liveWs || liveWs.readyState !== 1 || !me || !me.house || !world || document.hidden) return;
+  const [x, y] = lookTile();
+  const k = `${x},${y}`;
+  if (k === lastLookSent) return;
+  lastLookSent = k;
+  liveWs.send(JSON.stringify({ type: 'look', x, y }));
+}
+setInterval(reportLook, 1500);
+function setPresence(list) {
+  const now = performance.now(), keep = new Map();
+  for (const p of list) {
+    if (me && p.pid === me.id) continue;
+    const o = others.get(p.pid);
+    const [tx, ty] = [p.x, p.y];
+    if (o) { o.fx = o.x; o.fy = o.y; o.tx = tx; o.ty = ty; o.t0 = now; o.name = p.name; o.house = p.house; keep.set(p.pid, o); }
+    else keep.set(p.pid, { x: tx, y: ty, fx: tx, fy: ty, tx, ty, t0: now - 2000, name: p.name, house: p.house, born: now });
+  }
+  others = keep;
+  const n = others.size;
+  $('online').classList.toggle('hidden', !n);
+  $('online').innerHTML = n ? `<i></i>${n} here` : '';
+  $('online').title = n ? `On the island now: ${[...others.values()].map((o) => o.name).join(', ')}` : '';
+  requestAnimationFrame(draw);
+}
+$('online').addEventListener('click', (e) => {
+  e.stopPropagation();
+  const names = [...others.values()].map((o) => `${o.name} (${(world.houses.find((h) => h.id === o.house) || {}).name || o.house})`);
+  if (names.length) toast(`${names.length} on the island now`, names.join(', '));
+});
+const walking0 = (o, t) => t - o.t0 < 1400;
+function drawOthers(t) {
+  for (const o of others.values()) {
+    const k = Math.min(1, (t - o.t0) / 1400), e = k * k * (3 - 2 * k); // ease along over 1.4 s
+    o.x = o.fx + (o.tx - o.fx) * e; o.y = o.fy + (o.ty - o.fy) * e;
+    const ix = Math.floor(o.x), iy = Math.floor(o.y);
+    const hgt = HEIGHT[world.tiles[Math.max(0, Math.min(world.size - 1, iy)) * world.size + Math.max(0, Math.min(world.size - 1, ix))]] || 0;
+    const onHut = !walking0(o, t) && world.plots.some((p) => p.x === o.tx && p.y === o.ty);
+    const [cx0, cy0] = iso(o.x, o.y), cy = cy0 - hgt + TH / 2 + (onHut ? 4 : 0), cx = cx0 + (onHut ? 11 : 0); // stand beside a hut, not in it
+    const walking = k < 1, bob = walking ? Math.abs(Math.sin(t / 110)) * 1.5 : 0;
+    const col = houseHex(o.house);
+    ctx.fillStyle = 'rgba(0,0,0,.3)'; ctx.beginPath(); ctx.ellipse(cx, cy + 1, 4, 1.6, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = col; ctx.globalAlpha = 0.5 + 0.3 * Math.sin(t / 400); ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.ellipse(cx, cy + 1, 7, 3, 0, 0, Math.PI * 2); ctx.stroke(); ctx.globalAlpha = 1;
+    ctx.fillStyle = col; ctx.fillRect(Math.round(cx - 2), Math.round(cy - 6 - bob), 5, 6);       // cloak
+    ctx.fillStyle = '#e8c9a0'; ctx.fillRect(Math.round(cx - 1), Math.round(cy - 9 - bob), 3, 3); // head
+    ctx.fillStyle = '#6b4a2a'; ctx.fillRect(Math.round(cx + 3), Math.round(cy - 10 - bob), 1, 10); // staff
+    if (cam.zoom >= 1.3) {
+      ctx.save(); ctx.font = `${Math.max(5, 9 / Math.sqrt(cam.zoom))}px Georgia, serif`; ctx.textAlign = 'center';
+      ctx.lineWidth = 2 / cam.zoom; ctx.strokeStyle = 'rgba(20,12,8,.85)'; ctx.strokeText(o.name, cx, cy - 13 - bob);
+      ctx.fillStyle = '#f3e6cf'; ctx.fillText(o.name, cx, cy - 13 - bob); ctx.restore();
+    }
+  }
+}
+
+// Little bursts on the map when something happens there.
+const mapFx = new Particles();
+let fxFrame = 0;
+function burst(x, y, kind) {
+  const [cx, cy0] = iso(x, y), cy = cy0 - HEIGHT[world.tiles[y * world.size + x]];
+  const by = cy + TH / 2;
+  if (kind === 'wall') { mapFx.emit('splash', cx, by, 18); mapFx.emit('spray', cx, by, 8); }
+  else if (kind === 'build') { mapFx.emit('dust', cx, by, 10, 0.8); }
+  else if (kind === 'gather') { mapFx.emit('dust', cx, by, 6, 0.6); }
+  else if (kind === 'haul') { mapFx.emit('dust', cx, by, 14); mapFx.emit('gold', cx, by - 8, 12); }
+  else if (kind === 'recruit') { mapFx.emit('gold', cx, by - 6, 10, 0.8); }
+  requestAnimationFrame(draw);
+}
+
 function floatText(x, y, text, color) {
   floaters.push({ x, y, text, color, born: performance.now() });
   requestAnimationFrame(draw);
@@ -1320,6 +1465,8 @@ function showReport() {
     b.onclick = () => raidUI.replay(Number(b.dataset.replay), icons());
   });
   $('report').classList.remove('hidden');
+  if (me.report.some((r) => /lost|flooded|burned|shook/.test(r.text))) play('dragon');
+  else if (me.report.some((r) => /raided your/.test(r.text))) play('crumble');
 }
 $('report-close').onclick = async () => {
   $('report').classList.add('hidden');
@@ -1482,13 +1629,21 @@ function connectLive() {
   ws.onmessage = (m) => {
     const data = JSON.parse(m.data);
     if (data.type === 'world') refreshWorld();
+    if (data.type === 'presence') setPresence(data.list);
+    if (data.type === 'act' && me && data.pid !== me.id && world) {
+      burst(data.x, data.y, data.kind);
+      const what = { gather: 'set a crew to work', wall: 'raised a sea wall', haul: 'hauled a great stone', recruit: 'took in a villager', build: 'built' }[data.kind];
+      if (what) floatText(data.x, data.y, `${data.name} ${what}`, houseHex(data.house));
+    }
     if (data.type === 'chat') {
       if (!chatLog.some((x) => x.id === data.message.id)) chatLog.push(data.message);
       if (!$('chat').classList.contains('hidden')) { renderChat(); markChatSeen(); }
       else if (data.message.pid !== me?.id) $('chat-dot').classList.remove('hidden');
     }
   };
-  ws.onclose = () => setTimeout(connectLive, 5000);
+  liveWs = ws;
+  ws.onopen = () => { lastLookSent = ''; reportLook(); };
+  ws.onclose = () => { liveWs = null; setTimeout(connectLive, 5000); };
 }
 
 // Back to the game after a while away (the phone slept, or the tab was hidden): catch up at once,
@@ -1672,7 +1827,7 @@ const CODEX = [
   ['The land', 'What the squares on the island are. Tap any square to see its name.<br><br>' +
     [['quarry', 'Quarry', 'Light grey, with little rock piles. Gives <b>stone</b>.'],
      ['forest', 'Forest', 'Dark green, with pines. Gives <b>timber</b>.'],
-     ['farm', 'Fields', 'Yellow, striped. Gives <b>food</b>.'],
+     ['farm', 'Fields', 'Yellow, striped. Gives <b>food</b>, half as much again beside a river.'],
      ['ore', 'Orichalcum seam', 'Brown, flecked with gold. Gives <b>orichalcum</b>, rare and precious.'],
      ['peak', 'High ground', 'Tall, darker grey. Gives nothing, but the Priesthood builds its strongholds here.'],
      ['grass', 'Meadow', 'Plain green. Where huts are built.'],
@@ -1783,7 +1938,7 @@ try {
 
 // ---------- Gather sheet: the easy way to get supplies ----------
 const SUPPLIES = [
-  { res: 'food', from: 'Fields', use: 'Recruits villagers' },
+  { res: 'food', from: 'Fields (half as much again beside a river)', use: 'Recruits villagers' },
   { res: 'timber', from: 'Forest', use: 'Homes, granaries, timber walls' },
   { res: 'stone', from: 'Quarries', use: 'Walls, towers, Fortify, the megalith' },
   { res: 'ore', from: 'Rare gold-flecked seams', use: 'Temples and the finest work' },
@@ -1955,7 +2110,7 @@ $('myth-close').onclick = () => $('myth').classList.add('hidden');
 
 // A peek into the client for local test scripts only.
 if (location.hostname === 'localhost') {
-  window.__m = { get cam() { return cam; }, get world() { return world; }, get selected() { return selected; }, iso, HEIGHT, TW, TH, draw, doNext, todayList, get sparks() { return waterSparks.length; } };
+  window.__m = { get cam() { return cam; }, get world() { return world; }, get selected() { return selected; }, iso, HEIGHT, TW, TH, draw, doNext, todayList, get sparks() { return waterSparks.length; }, get others() { return [...others.values()]; } };
 }
 
 // Keyboard, for players at a computer: Esc closes whatever sheet is open; letters open the main screens.

@@ -2,6 +2,8 @@
 // Also plays replays of raids on your own settlement.
 import { drawCatapult, CATAPULT_ART_WIDTH } from './catapult.js';
 import { play } from './sound.js';
+import { Particles } from './particles.js';
+const raidFx = new Particles(); // embers, smoke and sparks, in screen pixels
 
 const COLORS = {
   wall_stone: '#a59a8a', tower: '#9b9184', temple: '#b8ad9c', observatory: '#a8a090',
@@ -339,6 +341,15 @@ function draw() {
     }
     g.restore();
   }
+  // Burning buildings throw up embers and smoke; the particles live in screen space.
+  for (const cell of raid.level.cells) {
+    if (!burning.has(cell.id) || gone.has(cell.id)) continue;
+    const pp = poses.get(cell.id) || [cell.bx + 0.5, cell.by + 0.5];
+    const ex = sx(pp[0]), ey = sy(pp[1]) - scale * 0.4;
+    if (Math.random() < 0.6) raidFx.emit('embers', ex + (Math.random() - 0.5) * scale * 0.6, ey, 1, scale / 26);
+    if (Math.random() < 0.35) raidFx.emit('smoke', ex, ey - scale * 0.2, 1, scale / 20);
+  }
+  raidFx.draw(g);
 
   // The shot in flight
   if (proj) {
@@ -437,6 +448,7 @@ function renderHud() {
 // The end of a raid, as a card: how it went, what you carried off.
 function showResult(r) {
   const el = $('raid-result');
+  play(r.bannerDown ? 'success' : Object.values(r.loot || {}).some((n) => n > 0) ? 'loot' : 'fail');
   const grade = r.bannerDown ? ['Banner toppled!', 'win'] : r.buildingsLost >= 6 ? ['A heavy blow', 'good'] : r.buildingsLost >= 1 ? ['Some damage', 'ok'] : ['They held', 'bad'];
   const RES = { stone: 'Stone', timber: 'Timber', food: 'Food', ore: 'Orichalcum' };
   const items = Object.entries(r.loot).filter(([, n]) => n > 0).map(([k, n]) => `<span class="loot"><b>+${n}</b> ${RES[k] || k}</span>`).join('') || '<span class="loot">nothing</span>';
@@ -489,10 +501,12 @@ function playRecord(rec) {
         if (ch[0] === 'p') { proj = [ch[1], ch[2], ch[3]]; lastLand = [ch[1], ch[2]]; if (proj[0] > (raid.catapult.x + fortressX()) / 2) { const cv = canvas(); camera.target = focusZoom(cv.clientWidth, cv.clientHeight); } }
         else poses.set(ch[0], [ch[1], ch[2], ch[3]]);
       }
+      const newFire = burn.some((b) => !burning.has(b));
       burning = new Set(burn);
+      if (newFire) play('burn');
       while (events.length && events[0][0] <= step) {
         const [, , id] = events.shift();
-        gone.add(id);
+        gone.add(id); play('crumble');
         const p = poses.get(id);
         if (p) {
           puffs.push({ x: p[0], y: p[1], life: 1 });
@@ -506,6 +520,9 @@ function playRecord(rec) {
             parts.push({ x: p[0], y: p[1], vx: (Math.random() - 0.5) * 2, vy: 0.5 + Math.random(), life: 1, size: 0.5 + Math.random() * 0.4, color: 'dust', grav: 0 });
           }
           shake = Math.min(14, shake + 7);
+          const M = metrics(), X = M.sx(p[0]), Y = M.sy(p[1]);
+          raidFx.emit('dust', X, Y, 6, M.scale / 22);
+          if (kind === 'banner') { raidFx.emit('sparks', X, Y, 40, M.scale / 22); raidFx.emit('gold', X, Y - 10, 24, M.scale / 18); }
         }
         if (navigator.vibrate) navigator.vibrate(15);
       }
@@ -537,6 +554,8 @@ function towersFire(rec) {
   const miss = rec.engine === 'miss' ? ((rec.shot.angle * 1000) % 2 > 1 ? 3.5 : -3) : 0;
   engineStone = rec.engine ? { x0: fortressX(), y0: 2.5, x1: raid.catapult.x + miss, t: 0, hit: rec.engine === 'hit' } : null;
   const before = raid.catapultHp;
+  if (arrows.length) play('arrow');
+  if (engineStone) setTimeout(() => play('fire'), 120);
   return new Promise((resolve) => {
     const step = () => {
       arrows.forEach((a) => { a.t += 0.06; });
