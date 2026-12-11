@@ -833,3 +833,44 @@ test('admins can practise storming the Priesthood without spending moves; everyo
   assert.equal(game.playerView(db, id, now).movesLeft, 2);
   assert.throws(() => raid.start(db, id, other, now + 10000), /already stormed/);
 });
+
+test('rivers run downhill to the sea, the same in every House, and water the fields beside them', () => {
+  const { SIZE, regionOf } = world;
+  assert.ok(game.rivers.length >= 4 && game.rivers.length % 4 === 0);
+  for (const p of game.rivers) {
+    const [ex, ey] = p[p.length - 1];
+    assert.equal(game.island[ey * SIZE + ex].terrain, 'water');
+    assert.equal(new Set(p.map(([x, y]) => regionOf(x, y))).size, 1);
+  }
+  const lens = (h) => game.rivers.filter((p) => regionOf(...p[0]) === h).map((p) => p.length).sort().join();
+  assert.equal(lens('atlas'), lens('mneseus'));
+  assert.equal(lens('atlas'), lens('azaes'));
+  const db = openDb(':memory:');
+  const now = Date.parse('2026-12-11T18:00:00Z');
+  const pid = newPlayer(db, 'r@example.com', now);
+  game.joinHouse(db, pid, 'Rhea', 'atlas', now);
+  db.prepare('DELETE FROM crews WHERE player_id = ?').run(pid);
+  const wet = game.island.find((t) => t.region === 'atlas' && t.terrain === 'farm' && game.isRiverside(t.x, t.y));
+  const dry = game.island.find((t) => t.region === 'atlas' && t.terrain === 'farm' && !game.isRiverside(t.x, t.y));
+  db.prepare('INSERT INTO crews (player_id, x, y, villagers) VALUES (?, ?, ?, 2), (?, ?, ?, 2)').run(pid, wet.x, wet.y, pid, dry.x, dry.y);
+  assert.equal(game.incomeOf(db, pid).food, 2 * 1.5 + 2);
+});
+import * as world from '../server/world.js';
+
+import { createPresence, actEvent } from '../server/presence.js';
+test('presence keeps who is looking where, drops the stale, and describes deeds for the map', () => {
+  const pr = createPresence();
+  const info = { name: 'Ilun', house: 'atlas' };
+  assert.equal(pr.look(1, info, 10, 12, 1000), true);
+  assert.equal(pr.look(1, info, 10, 12, 1500), false);   // same tile: nothing to send
+  assert.equal(pr.look(2, info, 999, 1, 1500), false);   // off the map
+  assert.equal(pr.look(3, { name: 'x' }, 5, 5, 1500), false); // no House yet
+  assert.deepEqual(pr.list(2000), [{ pid: 1, x: 10, y: 12, name: 'Ilun', house: 'atlas' }]);
+  assert.deepEqual(pr.list(1000 + 61_000), []);
+  const p = { id: 7, name: 'Bo', house: 'azaes', plot_x: 3, plot_y: 40 };
+  assert.deepEqual(actEvent('POST /api/fortify', p, {}), { type: 'act', pid: 7, name: 'Bo', house: 'azaes', x: 3, y: 40, kind: 'wall' });
+  assert.equal(actEvent('POST /api/gather', p, { x: 4, y: 41, villagers: 0 }), null);
+  assert.equal(actEvent('POST /api/gather', p, { x: 4, y: 41, villagers: 2 }).kind, 'gather');
+  assert.equal(actEvent('POST /api/haul', p, {}, { x: 9, y: 9 }).x, 9);
+  assert.equal(actEvent('POST /api/myth', p, {}), null);
+});
