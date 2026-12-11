@@ -5,7 +5,7 @@ import { drawCatapult, CATAPULT_ART_WIDTH } from './catapult.js';
 const COLORS = {
   wall_stone: '#a59a8a', tower: '#9b9184', temple: '#b8ad9c', observatory: '#a8a090',
   wall_timber: '#a06a35', workshop: '#9a6534', granary: '#b07a3e', home: '#c46a3c',
-  shelter: '#d9b24c', vault: '#d9b24c', banner: '#d9b24c',
+  shelter: '#d9b24c', vault: '#d9b24c', banner: '#d9b24c', ruin: '#6e665e',
 };
 const GRAV = 10;
 const IMG = {};

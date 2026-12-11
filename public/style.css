@@ -199,3 +199,31 @@ button.icon { position: relative; }
 .today li.done .tick { color: var(--gold); }
 .today li span.t { flex: 1; }
 .today li button { width: auto; margin: 0; padding: 6px 12px; font-size: 13px; }
+
+/* The Great Flood */
+.flood-card { overflow: hidden; }
+.flood-card .wave { height: 48px; margin: -16px -16px 10px; background:
+  repeating-linear-gradient(90deg, #2f6079 0 12px, #3a7590 12px 24px);
+  -webkit-mask: radial-gradient(14px 10px at 12px 0, transparent 98%, #000) 0 0 / 24px 48px repeat-x;
+  mask: radial-gradient(14px 10px at 12px 0, transparent 98%, #000) 0 0 / 24px 48px repeat-x; }
+.tier { font-size: 26px; font-weight: bold; margin: 4px 0; }
+.tier.unbroken { color: #d9b24c; } .tier.survived { color: #9fc06a; } .tier.scattered { color: #d9884c; } .tier.lost { color: #c2553d; }
+.parts { list-style: none; padding: 0; margin: 8px 0; }
+.parts li { display: flex; gap: 8px; align-items: baseline; padding: 5px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
+.parts li span { flex: 1; } .parts li small { color: var(--muted); font-size: 11px; }
+.parts li.total { font-size: 16px; color: var(--gold); border-bottom: 0; }
+
+/* House chat */
+#chat { position: fixed; inset: 0; z-index: 30; background: #120c08; display: flex; flex-direction: column;
+  padding: calc(env(safe-area-inset-top) + 8px) 12px calc(env(safe-area-inset-bottom) + 8px); }
+#chat .hint { margin: 0 0 6px; }
+.chat-log { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding: 4px 0; }
+.chat-log .m { background: #2a211b; border-radius: 10px; padding: 7px 10px; max-width: 86%; align-self: flex-start; font-size: 15px; line-height: 1.35; }
+.chat-log .m.mine { align-self: flex-end; background: #4a3d1e; }
+.chat-log .m .who { font-size: 12px; color: var(--gold); display: flex; gap: 8px; justify-content: space-between; }
+.chat-log .m .who small { color: var(--muted); }
+.chat-log .m .rep { background: none; border: 0; color: var(--muted); font-size: 12px; padding: 0; margin: 0; width: auto; }
+.chat-log .empty { color: var(--muted); text-align: center; margin-top: 30px; }
+.chat-form { display: flex; gap: 6px; margin-top: 6px; }
+.chat-form input { flex: 1; margin: 0; }
+.chat-form button { width: auto; margin: 0; padding: 0 16px; }

@@ -43,6 +43,7 @@
     <div class="hud-right">
       <div class="moves" id="moves" title="Moves left today"></div>
       <button id="btn-myth" class="icon" aria-label="Today's myth">✶<i class="dot hidden" id="myth-dot"></i></button>
+      <button id="btn-chat" class="icon" aria-label="House chat">❝<i class="dot hidden" id="chat-dot"></i></button>
       <button id="btn-help" class="icon" aria-label="The Keeper's Codex">?</button>
     </div>
     <button id="dragon" class="dragon"></button>
@@ -109,6 +110,33 @@
       <p id="tablet-reading" class="reading"></p>
       <button id="tablet-check">Read it aloud</button>
       <p id="tablet-msg" class="msg"></p>
+    </div>
+  </section>
+
+  <!-- House chat -->
+  <section id="chat" class="hidden">
+    <header class="exp-head"><b id="chat-title">House chat</b><button id="chat-close" class="link">Close</button></header>
+    <p class="hint" id="chat-sub">Only people in your House can read this. Be decent: three reports hide a message.</p>
+    <div id="chat-log" class="chat-log"></div>
+    <form id="chat-form" class="chat-form">
+      <input id="chat-input" maxlength="280" autocomplete="off" placeholder="Say something to your House">
+      <button id="chat-send">Send</button>
+    </form>
+    <p id="chat-msg" class="msg"></p>
+  </section>
+
+  <!-- The Great Flood: the end of a season -->
+  <section id="flood" class="screen hidden">
+    <div class="card wide flood-card">
+      <div class="wave"></div>
+      <h2 id="flood-title"></h2>
+      <p id="flood-tier" class="tier"></p>
+      <p id="flood-text"></p>
+      <ul id="flood-parts" class="parts"></ul>
+      <h3>How the Houses fared</h3>
+      <ul id="flood-houses" class="parts houses-rank"></ul>
+      <p id="flood-carry" class="hint"></p>
+      <button id="flood-go"></button>
     </div>
   </section>
 

@@ -378,6 +378,11 @@ function todayList() {
     else if (r.stone >= 3) add(`Fortify: ${d.label.toLowerCase()} ${when} needs ${d.wallsNeeded} walls, you have ${walls}`, false, 'fortify', moves > 0);
     else add(`Gather stone for walls: ${d.label.toLowerCase()} ${when} needs ${d.wallsNeeded}`, false, 'gather');
   }
+  const has = (k) => (me.blocks || []).some((b) => b.kind === k);
+  if (!has('shelter')) add('Build a shelter: it keeps your people alive at the Great Flood', false, 'settlement', r.stone >= 8 && r.timber >= 4);
+  else if (!has('vault')) add('Build a seed vault: it saves food through the Flood', false, 'settlement', r.stone >= 6 && r.ore >= 1);
+  const ruins = (me.blocks || []).filter((b) => b.kind === 'ruin').length;
+  if (ruins) add(`Clear ${ruins} ${ruins === 1 ? 'ruin' : 'ruins'} in your settlement for stone`, false, 'settlement');
   const claimable = (me.goals || []).filter((g) => g.done && !g.claimed);
   if (claimable.length) add(`Claim ${claimable.length === 1 ? 'a finished goal' : `${claimable.length} finished goals`}`, false, 'goals');
   const built = (me.blocks || []).filter((b) => b.kind !== 'banner').length;
@@ -439,6 +444,31 @@ function openToday() {
   $('today').classList.remove('hidden');
 }
 $('next-text').onclick = openToday;
+
+// ---------- the Great Flood: how you came through, and the next season ----------
+const PART_LABEL = { walls: 'Walls', megalith: 'House megalith', shelter: 'Shelter', vault: 'Seed vault', hauling: 'Great stones hauled', fragments: 'Fragments found', secrets: 'Priesthood secrets' };
+function showFlood() {
+  const f = me.flood;
+  if (!f) return;
+  $('flood-title').textContent = `The Great Flood · end of season ${f.season}`;
+  $('flood-tier').textContent = f.tier.label;
+  $('flood-tier').className = `tier ${f.tier.id}`;
+  $('flood-text').textContent = f.tier.text;
+  $('flood-parts').innerHTML = Object.entries(f.parts).map(([k, v]) => `<li><span>${PART_LABEL[k] || k}</span><b>${v}</b></li>`).join('') +
+    `<li class="total"><span>Score</span><b>${f.score}</b></li>`;
+  $('flood-houses').innerHTML = f.houses.map((h, i) => `<li><span>${i + 1}. ${escapeHtml(h.name)}</span><small>${h.players} ${h.players === 1 ? 'player' : 'players'} · megalith stage ${h.stage}</small><b>${h.avg}</b></li>`).join('');
+  $('flood-carry').textContent = `You keep ${Math.round(f.tier.keep * 100)}% of your stores. Your shelter and seed vault stand. ` +
+    (f.tier.id === 'unbroken' ? 'Your buildings stand too.' : 'What the water broke is ruins now: clear them in your settlement for stone.') +
+    ' Walls and the megalith start again from nothing. Your fragments, expeditions and House stay with you.';
+  $('flood-go').textContent = `Begin season ${f.season + 1}`;
+  $('flood').classList.remove('hidden');
+}
+$('flood-go').onclick = async () => {
+  me = await api('/api/flood/seen', {});
+  me = await api('/api/me');
+  $('flood').classList.add('hidden');
+  renderHud(); renderPanel(); showReport();
+};
 $('today-close').onclick = () => $('today').classList.add('hidden');
 
 const HOUSE_SHORT = { atlas: 'Atlas', gadeirus: 'Gadeirus', mneseus: 'Mneseus', azaes: 'Azaes' };
@@ -447,7 +477,7 @@ function renderDragon() {
   if (!d) { el.classList.add('hidden'); return; }
   el.classList.remove('hidden');
   if (!d.next) {
-    el.innerHTML = `☄ <b>Day ${d.day} of ${d.days}</b> · The Great Flood comes in ${d.floodIn} ${d.floodIn === 1 ? 'day' : 'days'}`;
+    el.innerHTML = `☄ <b>Day ${d.day} of ${d.days}</b> · <b>The Great Flood</b> ${d.floodIn === 1 ? 'comes at dawn' : `in ${d.floodIn} days`} · shelter, walls and your megalith decide who comes through`;
     el.classList.add('near');
     return;
   }
@@ -650,7 +680,7 @@ $('btn-plot').onclick = () => { $('plot').classList.remove('hidden'); renderPlot
 $('plot-close').onclick = () => $('plot').classList.add('hidden');
 
 function renderPlot() {
-  const kinds = Object.entries(world.buildings).filter(([, b]) => !b.fixed);
+  const kinds = Object.entries(world.buildings).filter(([, b]) => !b.fixed && !b.ruin);
   kinds.push(['clear', { label: 'Clear', icon: '✕', cost: {}, job: 'Remove a building. Nothing is refunded.' }]);
   $('palette').innerHTML = kinds.map(([k, b]) => {
     const cost = Object.entries(b.cost).map(([r, n]) => `${n} ${RES_LABEL[r].toLowerCase()}`).join(', ');
@@ -739,7 +769,9 @@ function enterGame() {
     cam.zoom = 2;
     selected = { ...me.plot };
   }
-  renderHud(); renderPanel(); renderKeeper(); showReport();
+  renderHud(); renderPanel(); renderKeeper();
+  if (me.flood) showFlood(); else showReport();
+  loadChat();
   if (me.liveRaid) raidUI.open(me.liveRaid, icons());
   requestAnimationFrame(draw);
 }
@@ -752,9 +784,84 @@ raidUI.setup(api, async () => {
   try { me = await api('/api/me'); renderHud(); renderPanel(); await refreshWorld(); } catch {}
 });
 
+// ---------- House chat ----------
+let chatLog = [];
+let chatSeen = Number((() => { try { return localStorage.getItem('chatSeen'); } catch { return 0; } })() || 0);
+const hidden = new Set((() => { try { return JSON.parse(localStorage.getItem('chatHide') || '[]'); } catch { return []; } })());
+function chatTime(at) {
+  const d = new Date(at), mins = Math.round((Date.now() - at) / 60000);
+  return mins < 1 ? 'now' : mins < 60 ? `${mins}m` : mins < 1440 ? `${Math.round(mins / 60)}h` : d.toLocaleDateString();
+}
+function renderChat() {
+  const list = chatLog.filter((m) => !hidden.has(m.pid));
+  $('chat-log').innerHTML = list.length ? list.map((m) => `<div class="m ${m.pid === me.id ? 'mine' : ''}">` +
+    `<div class="who"><span>${escapeHtml(m.name)} <small>${chatTime(m.at)}</small></span>` +
+    (m.pid === me.id ? '' : `<button class="rep" data-id="${m.id}" data-pid="${m.pid}" aria-label="Report or hide">⚑</button>`) + '</div>' +
+    `${escapeHtml(m.text)}</div>`).join('') : '<p class="empty">Nobody has said anything yet. Say hello.</p>';
+  $('chat-log').scrollTop = $('chat-log').scrollHeight;
+  $('chat-log').querySelectorAll('.rep').forEach((b) => {
+    b.onclick = async () => {
+      if (!confirmChat(b)) return;
+      try { await api('/api/chat/report', { id: Number(b.dataset.id) }); } catch (e) { say($('chat-msg'), e.message, true); }
+      hidden.add(Number(b.dataset.pid));
+      try { localStorage.setItem('chatHide', JSON.stringify([...hidden])); } catch {}
+      say($('chat-msg'), 'Reported, and you won\'t see this person\'s messages any more.');
+      renderChat();
+    };
+  });
+}
+// A second tap on the flag confirms, instead of a browser dialog.
+function confirmChat(b) {
+  if (b.dataset.armed) return true;
+  b.dataset.armed = '1'; b.textContent = 'Report and hide?';
+  setTimeout(() => { delete b.dataset.armed; b.textContent = '⚑'; }, 3000);
+  return false;
+}
+function markChatSeen() {
+  const last = chatLog.length ? chatLog[chatLog.length - 1].id : 0;
+  chatSeen = Math.max(chatSeen, last);
+  try { localStorage.setItem('chatSeen', String(chatSeen)); } catch {}
+  $('chat-dot').classList.add('hidden');
+}
+async function loadChat() {
+  if (!me || !me.house) return;
+  try {
+    chatLog = (await api('/api/chat')).messages;
+    const last = chatLog.length ? chatLog[chatLog.length - 1] : null;
+    $('chat-dot').classList.toggle('hidden', !last || last.id <= chatSeen || last.pid === me.id);
+  } catch {}
+}
+$('btn-chat').onclick = async () => {
+  await loadChat();
+  const h = world.houses.find((x) => x.id === me.house);
+  $('chat-title').textContent = h ? `${h.name}: chat` : 'House chat';
+  say($('chat-msg'), '');
+  $('chat').classList.remove('hidden');
+  renderChat(); markChatSeen();
+};
+$('chat-close').onclick = () => $('chat').classList.add('hidden');
+$('chat-form').onsubmit = async (e) => {
+  e.preventDefault();
+  const text = $('chat-input').value;
+  try {
+    const r = await api('/api/chat', { text });
+    $('chat-input').value = '';
+    if (!chatLog.some((m) => m.id === r.message.id)) chatLog.push(r.message);
+    say($('chat-msg'), ''); renderChat(); markChatSeen();
+  } catch (err) { say($('chat-msg'), err.message, true); }
+};
+
 function connectLive() {
   const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
-  ws.onmessage = (m) => { if (JSON.parse(m.data).type === 'world') refreshWorld(); };
+  ws.onmessage = (m) => {
+    const data = JSON.parse(m.data);
+    if (data.type === 'world') refreshWorld();
+    if (data.type === 'chat') {
+      if (!chatLog.some((x) => x.id === data.message.id)) chatLog.push(data.message);
+      if (!$('chat').classList.contains('hidden')) { renderChat(); markChatSeen(); }
+      else if (data.message.pid !== me?.id) $('chat-dot').classList.remove('hidden');
+    }
+  };
   ws.onclose = () => setTimeout(connectLive, 5000);
 }
 
@@ -913,6 +1020,10 @@ const CODEX = [
     '<b>More, faster:</b> recruit villagers with food (each costs more than the last, and they need homes). Workshops in your settlement add 10% to everything gathered, 15% beside a granary, up to 60%.<br><br>' +
     '<b>Other ways:</b> decoding tablets and finishing goals pay out, and raiding a rival takes a share of their stockpile.'],
   ['Your settlement', 'Press Settlement to build, from the ground up: walls, homes (room for 2 more villagers each), granaries (keep food safe from raiders), workshops (faster gathering, more beside a granary), towers (shoot at raiders), a temple (sturdier neighbours), an observatory, a shelter and a seed vault. Building costs materials but never moves. Your settlement is also the level raiders attack, so plan it well. The shelter and seed vault can never be damaged.'],
+  ['The Great Flood', 'On the dawn after day 84 the Dragon strikes and the sea comes over the land. How you come through is a score:<br><br>' +
+    'Walls ×2 · each finished megalith stage 25 · a shelter 40 · a seed vault 25 · each great stone you hauled 3 · each fragment found 4 · each Priesthood secret 8.<br><br>' +
+    '<b>200 or more: Unbroken.</b> You keep half your stores and all your buildings.<br><b>110: Survived.</b> 30% of stores, half your buildings become ruins.<br><b>50: Scattered.</b> 15% of stores, everything but shelter and vault is ruins.<br><b>Under 50: Washed away.</b> Almost nothing left.<br><br>' +
+    'Then season 2 begins on the same island. Ruins can be cleared for stone. Walls and megaliths start again; your fragments, expeditions and House carry on. Houses are ranked by how their people fared.'],
   ['Megaliths', 'Each House has a site near the middle of the island where it raises its megalith. Tap it on the map (or tap your hut and follow the link).<br><br>' +
     '<b>Haul a great stone</b>: 1 move, 20 stone and 5 timber. Everyone in your House adds to the same monument, and you can raise it alone if you have to.<br><br>' +
     '<b>Each finished stage helps the whole House, for the rest of the season:</b><br>' +
@@ -936,6 +1047,7 @@ function renderCodex() {
   $('codex-tabs').querySelectorAll('button').forEach((b) => { b.onclick = () => { codexPage = Number(b.dataset.i); renderCodex(); }; });
   const [title, text] = CODEX[codexPage];
   $('codex-page').innerHTML = `<h3>${title}</h3><p>${text}</p>`;
+  if (me && me.admin && codexPage === 0) $('codex-page').innerHTML += '<p class="hint"><a href="/admin" target="_blank" style="color:var(--gold)">Open the admin dashboard →</a></p>';
   if (title === 'Fragments') {
     const lore = (me && me.lore) || [];
     $('codex-page').innerHTML = `<h3>Fragments</h3><p class="hint">${lore.length} found. Read a myth each day and storm the Priesthood to find more. Together they tell what really happened, and when the Dragon comes.</p>` +

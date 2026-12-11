@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Megalith admin</title>
+<style>
+  :root { --bg: #17110c; --card: #221a14; --line: #3a2e24; --ink: #f3e6cf; --muted: #a8977f; --gold: #d9b24c; --red: #c2553d; --green: #9fc06a; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.45 Georgia, 'Times New Roman', serif; padding: 16px; }
+  h1 { color: var(--gold); margin: 0 0 4px; font-size: 24px; }
+  h2 { color: var(--gold); font-size: 17px; margin: 0 0 8px; }
+  .sub { color: var(--muted); margin: 0 0 16px; font-size: 13px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 12px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px; }
+  .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 10px; margin-bottom: 12px; }
+  .kpi { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 12px; }
+  .kpi b { display: block; font-size: 28px; color: var(--gold); line-height: 1.1; }
+  .kpi span { color: var(--muted); font-size: 13px; }
+  .bars { display: flex; align-items: flex-end; gap: 4px; height: 120px; padding-top: 6px; }
+  .bars div { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; height: 100%; }
+  .bars i { display: block; width: 100%; background: var(--gold); border-radius: 3px 3px 0 0; min-height: 2px; }
+  .bars small { font-size: 10px; color: var(--muted); margin-top: 3px; }
+  .bars em { font-style: normal; font-size: 10px; color: var(--ink); }
+  .row { display: flex; align-items: center; gap: 8px; margin: 5px 0; font-size: 14px; }
+  .row .lbl { width: 90px; color: var(--muted); }
+  .row .track { flex: 1; background: #120c08; height: 14px; border-radius: 3px; overflow: hidden; }
+  .row .track i { display: block; height: 100%; background: var(--gold); }
+  .row .n { width: 34px; text-align: right; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: left; padding: 6px 6px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  th { color: var(--muted); font-weight: normal; }
+  .scroll { overflow-x: auto; }
+  button { background: #4a3d1e; color: var(--ink); border: 1px solid var(--gold); border-radius: 6px; padding: 4px 10px; font: inherit; font-size: 12px; cursor: pointer; }
+  .muted { color: var(--muted); }
+  .err { color: var(--red); }
+  .msg { padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
+  .msg .meta { color: var(--muted); font-size: 12px; }
+  a { color: var(--gold); }
+</style>
+</head>
+<body>
+  <h1>Megalith admin</h1>
+  <p class="sub" id="sub">Loading…</p>
+  <div id="out"></div>
+<script>
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const STEP = ['looked at the sky', 'got villagers working', 'learned about moves', 'built something', 'recruited', 'read the first tablet', 'heard the farewell'];
+const ago = (t) => { if (!t) return '—'; const m = Math.round((Date.now() - t) / 60000); return m < 60 ? `${m}m ago` : m < 1440 ? `${Math.round(m / 60)}h ago` : `${Math.round(m / 1440)}d ago`; };
+
+async function post(path, data) {
+  const r = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) });
+  if (!r.ok) alertBox((await r.json().catch(() => ({}))).error || 'Failed');
+  load();
+}
+function alertBox(t) { $('sub').innerHTML = `<span class="err">${esc(t)}</span>`; }
+
+async function load() {
+  const r = await fetch('/api/admin/stats');
+  if (r.status === 401) { $('sub').innerHTML = 'Sign in to the game first, then come back. <a href="/">Open the game</a>'; return; }
+  if (r.status === 403) { $('sub').innerHTML = 'This page is for the game\'s admins only.'; return; }
+  const s = await r.json();
+  $('sub').textContent = `Updated ${new Date(s.now).toLocaleString()} · refreshes every minute`;
+  const t = s.totals;
+  const maxA = Math.max(1, ...s.days.map((d) => Math.max(d.active, d.signups)));
+  const maxF = Math.max(1, s.funnel[0]?.reached || 1);
+  const maxH = Math.max(1, ...s.houses.map((h) => h.players));
+  $('out').innerHTML = `
+  <div class="kpis">
+    <div class="kpi"><b>${t.players}</b><span>signed up</span></div>
+    <div class="kpi"><b>${t.joined}</b><span>joined a House</span></div>
+    <div class="kpi"><b>${t.activeToday}</b><span>played today</span></div>
+    <div class="kpi"><b>${t.active7}</b><span>played this week</span></div>
+    <div class="kpi"><b>${t.villagersWorking}</b><span>villagers working</span></div>
+  </div>
+  <div class="grid">
+    <div class="card"><h2>Players each day</h2>
+      <div class="bars">${s.days.map((d) => `<div><em>${d.active || ''}</em><i style="height:${(d.active / maxA) * 100}%"></i><small>${d.day.slice(8)}</small></div>`).join('')}</div>
+      <p class="muted" style="font-size:12px;margin:6px 0 0">Bars: players who did anything that day (game days start 6 AM Mountain). Sign-ups: ${s.days.map((d) => d.signups).join(' · ')}</p>
+    </div>
+    <div class="card"><h2>Where new players stop</h2>
+      ${s.funnel.map((f, i) => `<div class="row"><span class="lbl">${i < STEP.length ? esc(STEP[i]) : 'finished'}</span><span class="track"><i style="width:${(f.reached / maxF) * 100}%"></i></span><span class="n">${f.reached}</span></div>`).join('')}
+    </div>
+    <div class="card"><h2>Houses</h2>
+      ${s.houses.map((h) => `<div class="row"><span class="lbl">${esc(h.name.replace('House of ', ''))}</span><span class="track"><i style="width:${(h.players / maxH) * 100}%"></i></span><span class="n">${h.players}</span></div><div class="muted" style="font-size:12px;margin:-2px 0 6px 98px">megalith: ${h.stones} stones, stage ${h.stage}</div>`).join('')}
+    </div>
+    <div class="card"><h2>What people do</h2>
+      <p>Raids: <b>${s.raids.total}</b> total, ${s.raids.week} this week, ${s.raids.priesthood} on the Priesthood.</p>
+      <p>Daily myth: <b>${s.myths.today}</b> solved today of ${s.myths.triedToday} who tried. ${s.myths.total} solved ever.</p>
+      <p>Expeditions: ${s.expeditions.map((e) => `${esc(e.id)} ${e.done}/${e.started} finished`).join(' · ') || 'none started'}</p>
+      <p>House chat: ${s.chat.week} messages this week.</p>
+    </div>
+  </div>
+  <div class="card" style="margin-top:12px"><h2>Reported chat</h2>
+    ${s.chat.reported.length ? s.chat.reported.map((m) => `<div class="msg"><div class="meta">${esc(m.name)} · ${ago(m.at)} · ${m.reports} report${m.reports === 1 ? '' : 's'} · ${m.hidden ? 'hidden' : 'showing'}</div>${esc(m.text)}
+      <div style="margin-top:4px"><button onclick="post('/api/admin/chat-hide',{id:${m.id},hidden:${m.hidden ? 'false' : 'true'}})">${m.hidden ? 'Show again' : 'Hide'}</button>
+      <button onclick="post('/api/admin/chat-ban',{pid:${m.pid}})">Turn off their chat</button></div></div>`).join('') : '<p class="muted">Nothing reported.</p>'}
+  </div>
+  <div class="card scroll" style="margin-top:12px"><h2>Players</h2>
+    <table><tr><th>Name</th><th>House</th><th>Last seen</th><th>Joined</th><th>Tutorial</th><th>Villagers</th><th>Food</th><th>Stone</th><th>Timber</th><th>Orich.</th><th>Walls</th><th>Hauled</th><th>Myths</th><th>Raids</th><th>Fragments</th><th>Chat</th></tr>
+    ${s.players.map((p) => `<tr><td>${esc(p.name || '(no name)')}<br><span class="muted">${esc(p.email)}</span></td><td>${esc((p.house || '—').replace(/^./, (c) => c.toUpperCase()))}</td>
+      <td>${ago(p.settled_at)}</td><td>${ago(p.created_at)}</td><td>${p.tutorial_step >= 7 ? 'done' : `${p.tutorial_step}/7`}</td><td>${p.villagers}</td>
+      <td>${p.food}</td><td>${p.stone}</td><td>${p.timber}</td><td>${p.ore}</td><td>${p.fortify}</td><td>${p.hauled}</td><td>${p.myths}</td><td>${p.raids}</td><td>${p.lore}</td>
+      <td>${p.chat_banned ? `<button onclick="post('/api/admin/chat-ban',{pid:${p.id},banned:false})">Turn on</button>` : 'on'}</td></tr>`).join('')}
+    </table>
+  </div>`;
+}
+load();
+setInterval(load, 60000);
+</script>
+</body>
+</html>
