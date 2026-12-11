@@ -1,0 +1,169 @@
+// Megalith server: serves the game page, a small JSON API and a live update channel.
+import http from 'node:http';
+import { readFile } from 'node:fs/promises';
+import { extname, join, normalize } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { WebSocketServer } from 'ws';
+import { openDb } from './db.js';
+import * as game from './game.js';
+import * as auth from './auth.js';
+import * as tut from './tutorial.js';
+
+const PORT = Number(process.env.PORT || 3000);
+const DEV = process.env.DEV === '1';
+const BASE_URL = process.env.BASE_URL || `http://localhost:${PORT}`;
+const PUBLIC = fileURLToPath(new URL('../public/', import.meta.url));
+const db = openDb();
+
+const TYPES = {
+  '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.svg': 'image/svg+xml',
+  '.json': 'application/json', '.ico': 'image/x-icon', '.webmanifest': 'application/manifest+json',
+};
+
+function send(res, status, body, headers = {}) {
+  const json = typeof body === 'string' ? body : JSON.stringify(body);
+  res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...headers });
+  res.end(json);
+}
+
+function cookies(req) {
+  return Object.fromEntries((req.headers.cookie || '').split(';').map((c) => {
+    const i = c.indexOf('=');
+    return i < 0 ? [c.trim(), ''] : [c.slice(0, i).trim(), decodeURIComponent(c.slice(i + 1).trim())];
+  }));
+}
+
+async function body(req) {
+  let data = '';
+  for await (const chunk of req) {
+    data += chunk;
+    if (data.length > 10_000) throw new game.GameError('Request too large.');
+  }
+  try { return data ? JSON.parse(data) : {}; } catch { throw new game.GameError('Bad request.'); }
+}
+
+// A little protection against someone spamming the sign-in form.
+const loginAttempts = new Map();
+function allowLogin(ip) {
+  const now = Date.now();
+  const recent = (loginAttempts.get(ip) || []).filter((t) => now - t < 15 * 60 * 1000);
+  recent.push(now);
+  loginAttempts.set(ip, recent);
+  return recent.length <= 5;
+}
+
+// Tell every open game page that the shared map changed.
+let wss;
+function broadcastWorld() {
+  if (!wss) return;
+  const msg = JSON.stringify({ type: 'world' });
+  for (const client of wss.clients) if (client.readyState === 1) client.send(msg);
+}
+
+// The player's view plus the prologue and first-week goals.
+function fullView(pid) {
+  const view = game.playerView(db, pid);
+  const p = db.prepare('SELECT * FROM players WHERE id = ?').get(pid);
+  const step = p.tutorial_step;
+  view.tutorial = step >= tut.DONE ? null : {
+    step: tut.STEPS[step].id,
+    index: step,
+    total: tut.DONE,
+    target: tut.STEPS[step].id === 'gather' ? tut.tutorialQuarry(p) : null,
+    tablet: tut.STEPS[step].id === 'decode'
+      ? { glyphs: tut.FIRST_TABLET.glyphs, lexicon: tut.FIRST_TABLET.lexicon } : null,
+  };
+  view.goals = p.house ? tut.goalsView(db, p) : [];
+  return view;
+}
+
+const actions = {
+  'POST /api/join': (pid, b) => game.joinHouse(db, pid, b.name, b.house),
+  'POST /api/gather': (pid, b) => game.gather(db, pid, b.x, b.y, b.villagers),
+  'POST /api/fortify': (pid) => game.fortify(db, pid),
+  'POST /api/recruit': (pid) => game.recruit(db, pid),
+  'POST /api/block': (pid, b) => game.placeBlock(db, pid, b.bx, b.by, b.kind),
+  'POST /api/tutorial': (pid, b) => (b.skip ? tut.skip(db, pid) : tut.advance(db, pid, b.answer)),
+  'POST /api/goal': (pid, b) => tut.claimGoal(db, pid, b.id),
+};
+const changesWorld = new Set(['POST /api/join', 'POST /api/gather']);
+
+async function handleApi(req, res, url) {
+  const key = `${req.method} ${url.pathname}`;
+  const ip = req.headers['x-forwarded-for']?.split(',')[0].trim() || req.socket.remoteAddress;
+
+  if (key === 'POST /api/login') {
+    const { email } = await body(req);
+    if (!auth.validEmail(email)) return send(res, 400, { error: 'That email doesn\'t look right.' });
+    if (!allowLogin(ip)) return send(res, 429, { error: 'Too many tries. Wait a few minutes.' });
+    const link = auth.createLoginLink(db, email, BASE_URL);
+    await auth.sendLoginEmail(email, link);
+    return send(res, 200, DEV ? { ok: true, devLink: link } : { ok: true });
+  }
+
+  if (key === 'GET /api/world') return send(res, 200, game.worldView(db));
+
+  const pid = auth.playerFromSession(db, cookies(req).session);
+  if (!pid) return send(res, 401, { error: 'Sign in first.' });
+
+  if (key === 'GET /api/me') return send(res, 200, fullView(pid));
+  if (key === 'POST /api/seen') {
+    db.prepare('UPDATE players SET last_seen = ? WHERE id = ?').run(Date.now(), pid);
+    return send(res, 200, { ok: true });
+  }
+  if (key === 'POST /api/logout') {
+    db.prepare('DELETE FROM sessions WHERE token = ?').run(cookies(req).session);
+    return send(res, 200, { ok: true }, { 'Set-Cookie': 'session=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax' });
+  }
+
+  const action = actions[key];
+  if (!action) return send(res, 404, { error: 'Not found.' });
+  action(pid, await body(req));
+  if (changesWorld.has(key)) broadcastWorld();
+  return send(res, 200, fullView(pid));
+}
+
+async function serveStatic(res, pathname) {
+  const file = normalize(join(PUBLIC, pathname === '/' ? 'index.html' : pathname));
+  if (!file.startsWith(PUBLIC)) return send(res, 403, { error: 'Forbidden' });
+  try {
+    const data = await readFile(file);
+    res.writeHead(200, { 'Content-Type': TYPES[extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-cache' });
+    res.end(data);
+  } catch {
+    send(res, 404, { error: 'Not found.' });
+  }
+}
+
+const server = http.createServer(async (req, res) => {
+  const url = new URL(req.url, BASE_URL);
+  try {
+    if (url.pathname === '/auth') {
+      const result = auth.redeemLoginToken(db, url.searchParams.get('token'));
+      if (!result) {
+        res.writeHead(302, { Location: '/?link=expired' });
+        return res.end();
+      }
+      const secure = BASE_URL.startsWith('https') ? '; Secure' : '';
+      res.writeHead(302, {
+        Location: '/',
+        'Set-Cookie': `session=${result.session}; Path=/; Max-Age=${result.maxAge}; HttpOnly; SameSite=Lax${secure}`,
+      });
+      return res.end();
+    }
+    if (url.pathname.startsWith('/api/')) return await handleApi(req, res, url);
+    if (url.pathname === '/health') return send(res, 200, { ok: true });
+    return await serveStatic(res, url.pathname);
+  } catch (err) {
+    if (err instanceof game.GameError) return send(res, 400, { error: err.message });
+    console.error(err);
+    return send(res, 500, { error: 'Something went wrong on our side.' });
+  }
+});
+
+wss = new WebSocketServer({ server, path: '/ws' });
+
+server.listen(PORT, () => {
+  console.log(`Megalith listening on ${BASE_URL}${DEV ? ' (dev mode: sign-in links are shown on screen)' : ''}`);
+});

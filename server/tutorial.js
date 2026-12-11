@@ -1,0 +1,118 @@
+// The prologue (a guided first session) and the first-week goals.
+import { TERRAIN, SIZE } from './world.js';
+import { island, GameError } from './game.js';
+
+// Each step either needs the player to acknowledge it ('ack') or to have done something.
+export const STEPS = [
+  { id: 'sky', kind: 'ack' },
+  { id: 'gather', kind: 'check' },
+  { id: 'moves', kind: 'ack' },
+  { id: 'build', kind: 'check' },
+  { id: 'recruit', kind: 'check' },
+  { id: 'decode', kind: 'answer' },
+  { id: 'farewell', kind: 'ack' },
+];
+export const DONE = STEPS.length;
+
+// The first glyph tablet. Glyphs on the left, the words they mean on the right.
+export const FIRST_TABLET = {
+  glyphs: ['✶', '↺', '≈', '↺'],
+  lexicon: [
+    { glyph: '≈', word: 'the waters' },
+    { glyph: '▲', word: 'the mountain' },
+    { glyph: '↺', word: 'return' },
+    { glyph: '✶', word: 'the star' },
+    { glyph: '◠', word: 'the sky' },
+  ],
+  answer: ['the star', 'return', 'the waters', 'return'],
+};
+
+export const FIRST_FRAGMENT =
+  'The first fragment: "When the star returns, the waters return. Build high, keep the seed, and watch the sky." ' +
+  'Find the rest of the tablet, and the texts of other peoples, to learn when the Dragon comes.';
+
+// The quarry nearest a player's hut, which the prologue sends them to.
+export function tutorialQuarry(p) {
+  if (p.plot_x == null) return null;
+  let best = null, bestD = Infinity;
+  for (const t of island) {
+    if (t.region !== p.house || TERRAIN[t.terrain].yields !== 'stone') continue;
+    const d = Math.hypot(t.x - p.plot_x, t.y - p.plot_y);
+    if (d < bestD) { best = t; bestD = d; }
+  }
+  return best && { x: best.x, y: best.y };
+}
+
+function done(db, p, step) {
+  switch (step.id) {
+    case 'gather': {
+      const o = db.prepare('SELECT x, y FROM orders WHERE player_id = ?').get(p.id);
+      return !!o && TERRAIN[island[o.y * SIZE + o.x].terrain].yields === 'stone';
+    }
+    case 'build':
+      return db.prepare('SELECT COUNT(*) AS n FROM plot_blocks WHERE player_id = ?').get(p.id).n > 0;
+    case 'recruit':
+      return p.villagers >= 4;
+    default:
+      return false;
+  }
+}
+
+// Move the prologue on one step, if the player has done what the step asks.
+export function advance(db, playerId, answer) {
+  const p = db.prepare('SELECT * FROM players WHERE id = ?').get(playerId);
+  if (!p.house) throw new GameError('Join a House first.');
+  if (p.tutorial_step >= DONE) return p.tutorial_step;
+  const step = STEPS[p.tutorial_step];
+  if (step.kind === 'check' && !done(db, p, step)) throw new GameError('Not yet. Follow the Keeper\'s words.');
+  if (step.kind === 'answer') {
+    const given = Array.isArray(answer) ? answer.map(String) : [];
+    if (given.join('|') !== FIRST_TABLET.answer.join('|')) {
+      throw new GameError('The Keeper frowns. "Look again at the marks, and at the list."');
+    }
+    db.prepare('UPDATE players SET stone = stone + 5, food = food + 10 WHERE id = ?').run(playerId);
+    db.prepare('INSERT INTO events (player_id, at, text) VALUES (?, ?, ?)').run(playerId, Date.now(), FIRST_FRAGMENT);
+  }
+  db.prepare('UPDATE players SET tutorial_step = tutorial_step + 1 WHERE id = ?').run(playerId);
+  return p.tutorial_step + 1;
+}
+
+// Let a returning player skip the prologue.
+export function skip(db, playerId) {
+  db.prepare('UPDATE players SET tutorial_step = ? WHERE id = ?').run(DONE, playerId);
+  return DONE;
+}
+
+// First-week goals: something to aim for, each with a small reward.
+export const GOALS = [
+  { id: 'stone25', label: 'Stockpile 25 stone', reward: { food: 10 }, test: (p) => p.stone >= 25 },
+  { id: 'villagers5', label: 'Grow your crew to 5 villagers', reward: { stone: 10 }, test: (p) => p.villagers >= 5 },
+  { id: 'fortify1', label: 'Fortify your sea wall once', reward: { timber: 8 }, test: (p) => p.fortify >= 1 },
+  { id: 'blocks6', label: 'Place 6 blocks on your plot', reward: { food: 10 }, test: (p, s) => s.blocks >= 6 },
+  { id: 'home', label: 'Build a home on your plot', reward: { stone: 8, timber: 4 }, test: (p, s) => s.homes >= 1 },
+];
+
+function stats(db, playerId) {
+  const r = db.prepare(`SELECT COUNT(*) AS blocks, SUM(kind = 'home') AS homes FROM plot_blocks WHERE player_id = ?`).get(playerId);
+  return { blocks: r.blocks, homes: r.homes || 0 };
+}
+
+export function goalsView(db, p) {
+  const claimed = new Set(db.prepare('SELECT goal FROM goal_claims WHERE player_id = ?').all(p.id).map((r) => r.goal));
+  const s = stats(db, p.id);
+  return GOALS.map((g) => ({ id: g.id, label: g.label, reward: g.reward, done: claimed.has(g.id) || g.test(p, s), claimed: claimed.has(g.id) }));
+}
+
+export function claimGoal(db, playerId, goalId) {
+  const g = GOALS.find((x) => x.id === goalId);
+  if (!g) throw new GameError('Unknown goal.');
+  const p = db.prepare('SELECT * FROM players WHERE id = ?').get(playerId);
+  if (db.prepare('SELECT 1 FROM goal_claims WHERE player_id = ? AND goal = ?').get(playerId, goalId)) {
+    throw new GameError('Already claimed.');
+  }
+  if (!g.test(p, stats(db, playerId))) throw new GameError('Not done yet.');
+  for (const [res, amt] of Object.entries(g.reward)) {
+    db.prepare(`UPDATE players SET ${res} = ${res} + ? WHERE id = ?`).run(amt, playerId);
+  }
+  db.prepare('INSERT INTO goal_claims (player_id, goal, at) VALUES (?, ?, ?)').run(playerId, goalId, Date.now());
+}
