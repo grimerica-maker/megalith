@@ -18,11 +18,15 @@ export const PRESETS = {
   gold: { color: [[255, 225, 120, 1], [255, 200, 80, 0]], size: [1.5, 1], life: [0.6, 1.1], speed: [12, 30], spread: Math.PI, gravity: -6, drag: 1.5, shape: 'star', additive: true },
 };
 
+// Players who ask their device for less motion get a third of the particles.
+const calm = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+
 export class Particles {
   constructor() { this.list = []; this.last = performance.now(); }
   // Spawn n particles of a preset at (x, y). scale multiplies sizes and speeds (for zoomed views).
   emit(name, x, y, n = 10, scale = 1) {
     const p = PRESETS[name]; if (!p) return;
+    if (calm) n = Math.ceil(n / 3);
     for (let i = 0; i < n; i++) {
       const a = (Math.random() * 2 - 1) * p.spread, sp = rand(...p.speed) * scale;
       this.list.push({ p, x, y, vx: Math.sin(a) * sp, vy: -Math.cos(a) * sp, age: 0, life: rand(...p.life), scale, seed: Math.random() * 6.28 });

@@ -4,6 +4,17 @@ import { openExpedition, initExpedition } from './expedition.js';
 import { play, setEnabled as setSound, isEnabled as soundOn, initSound } from './sound.js';
 import { pickTile } from './pick.js';
 import { Particles } from './particles.js';
+
+// Report errors from players' browsers to the server log (a handful per page at most).
+{
+  let sent = 0;
+  const report = (msg, src, line) => {
+    if (sent++ >= 5 || location.hostname === 'localhost') return;
+    try { navigator.sendBeacon('/api/client-error', new Blob([JSON.stringify({ msg, src, line, ua: navigator.userAgent })], { type: 'application/json' })); } catch {}
+  };
+  window.addEventListener('error', (e) => report(e.message, e.filename, e.lineno));
+  window.addEventListener('unhandledrejection', (e) => report(`unhandled: ${e.reason && (e.reason.message || e.reason)}`, '', 0));
+}
 const $ = (id) => document.getElementById(id);
 
 const COLORS = {
@@ -769,7 +780,26 @@ function draw() {
     for (const [dx, dy] of [[0, -1], [TW / 2 + 1, TH / 2], [0, TH + 1], [-TW / 2 - 1, TH / 2]]) ctx.fillRect(Math.round(cx + dx) - 1, Math.round(cy + dy) - 1, 3, 3);
   }
   ctx.restore();
+  drawWeather(w, h);
   drawMini();
+}
+
+// The day before a storm surge (and the day it strikes), rain sweeps across the island.
+const drops = Array.from({ length: 90 }, () => [Math.random(), Math.random(), 0.6 + Math.random() * 0.8]);
+function drawWeather(w, h) {
+  const d = me && me.dragon && me.dragon.next, af = world && world.aftermath;
+  const storm = (d && d.kind === 'surge' && d.inDays <= 1) || (af && af.kind === 'surge' && !af.daysAgo);
+  if (!storm || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const t = performance.now() / 1000;
+  ctx.save(); ctx.setTransform(Math.min(2, window.devicePixelRatio || 1), 0, 0, Math.min(2, window.devicePixelRatio || 1), 0, 0);
+  ctx.fillStyle = 'rgba(40,50,70,.12)'; ctx.fillRect(0, 0, w, h);
+  ctx.strokeStyle = 'rgba(190,210,230,.35)'; ctx.lineWidth = 1;
+  ctx.beginPath();
+  for (const [dx, dy, sp] of drops) {
+    const x = ((dx * w + t * 120 * sp) % (w + 40)) - 20, y = ((dy * h + t * 520 * sp) % (h + 40)) - 20;
+    ctx.moveTo(x, y); ctx.lineTo(x - 4, y + 12);
+  }
+  ctx.stroke(); ctx.restore();
 }
 
 // A gentle animation tick: about 15 frames a second, only while the map is what you're looking at.
@@ -804,11 +834,27 @@ canvas.addEventListener('pointerdown', (e) => {
   }
 });
 
+// At a computer, a small label follows the pointer: what the square is, whose land, what it gives.
+function hoverTip(t, x, y) {
+  let el = $('hover-tip');
+  if (!el) { el = document.createElement('div'); el.id = 'hover-tip'; document.body.appendChild(el); }
+  if (!t) { el.classList.remove('on'); return; }
+  const k = world.tiles[t.y * world.size + t.x], terr = world.terrain[k], h = world.houses.find((q) => q.id === regionOf(t.x, t.y));
+  const plot = world.plots.find((p) => p.x === t.x && p.y === t.y);
+  const wet = terr.yields === 'food' && riversideAt(t.x, t.y);
+  el.innerHTML = plot ? `<b>${escapeHtml(plot.name)}</b>${plot.npc ? ' · stronghold' : ''}`
+    : `<b>${terr.label}</b>${terr.yields ? ` · ${RES_LABEL[terr.yields].toLowerCase()}${wet ? ' +50%' : ''}` : ''}<small>${h ? h.name.replace('House of ', '') : ''}${h && h.id === me.house ? ' (yours)' : ''}</small>`;
+  el.style.left = `${x + 14}px`; el.style.top = `${y + 14}px`;
+  el.classList.add('on');
+}
+canvas.addEventListener('pointerleave', () => { const el = $('hover-tip'); if (el) el.classList.remove('on'); });
+
 canvas.addEventListener('pointermove', (e) => {
   if (e.pointerType === 'mouse' && !pointers.size && world && me && me.house) {
     const r = canvas.getBoundingClientRect();
     const t = screenToTile(e.clientX - r.left, e.clientY - r.top);
     if ((t && t.x) !== (hover && hover.x) || (t && t.y) !== (hover && hover.y)) { hover = t; requestAnimationFrame(draw); }
+    hoverTip(t, e.clientX, e.clientY);
   }
   if (!pointers.has(e.pointerId)) return;
   pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
@@ -1643,6 +1689,26 @@ function showIslandBehind() {
   requestAnimationFrame(draw);
 }
 
+// Invites: a link with ?house=…&from=… remembers which House a friend asked you into, through the sign-in email.
+{
+  const q = new URLSearchParams(location.search);
+  if (q.get('house')) {
+    try { localStorage.setItem('megalithInvite', JSON.stringify({ house: q.get('house'), from: (q.get('from') || '').slice(0, 24) })); } catch {}
+    history.replaceState(null, '', location.pathname);
+  }
+}
+function invite() { try { return JSON.parse(localStorage.getItem('megalithInvite') || 'null'); } catch { return null; } }
+$('invite-btn').onclick = async () => {
+  const h = world.houses.find((x) => x.id === me.house);
+  const url = `${location.origin}/?house=${me.house}&from=${encodeURIComponent(me.name || '')}`;
+  const text = `Join me in the ${h.name} on Megalith: Before the Flood. We're raising a megalith before the Dragon returns.`;
+  try {
+    if (navigator.share) { await navigator.share({ title: 'Megalith: Before the Flood', text, url }); return; }
+    await navigator.clipboard.writeText(`${text} ${url}`);
+    say($('goals-msg'), 'Invite link copied. Paste it to a friend.');
+  } catch { say($('goals-msg'), `Send them this link: ${url}`); }
+};
+
 function renderJoin() {
   const people = (id) => (world.plots || []).filter((p) => p.house === id && !p.npc).length;
   const fewest = Math.min(...world.houses.map((h) => people(h.id)));
@@ -1652,8 +1718,10 @@ function renderJoin() {
   $('houses').innerHTML = world.houses.map((h) => {
     const w = (world.works || []).find((x) => x.house === h.id);
     const n = people(h.id);
-    return `<button class="house-card" data-h="${h.id}" style="--hc:${h.color}">` +
-      `<span class="hc-flag"></span><b>${h.name}</b>${n === fewest ? '<em>Needs people</em>' : ''}` +
+    const inv = invite();
+    const asked = inv && inv.house === h.id;
+    return `<button class="house-card${asked ? ' invited' : ''}" data-h="${h.id}" style="--hc:${h.color}">` +
+      `<span class="hc-flag"></span><b>${h.name}</b>${asked ? `<em>${inv.from ? `${escapeHtml(inv.from)} invited you` : 'You were invited'}</em>` : n === fewest ? '<em>Needs people</em>' : ''}` +
       `<span class="hc-lore">${h.lore || ''}</span>` +
       `<small>${side(w) ? `The ${side(w)} of the island · ` : ''}${n} ${n === 1 ? 'keeper' : 'keepers'} · megalith ${w ? w.stones : 0} stones</small></button>`;
   }).join('');
@@ -1975,7 +2043,7 @@ const CODEX = [
   ['The Dragon', 'A great comet returns about every 13,000 years. When it strikes, fire falls, the seas rise and the land shifts. The old peoples hid the warning in their stories, carvings and star alignments. This season lasts 84 days and ends with the Great Flood. Watch it grow in the sky.<br><br>' +
     '<b>Every seventh dawn a disaster strikes</b>: an earthquake, fire rain or a storm surge. Each one falls on the lands of two Houses. The red bar at the top counts down to the next one and shows how many walls you need: 3 for the first, 6 for the second, and so on. With enough walls you lose nothing. Without them you lose buildings and some of your stores (fire rain burns timber buildings and timber, quakes cost stone, surges spoil food). Your shelter, seed vault and banner always survive.<br><br>' +
     '<b>Where will it strike?</b> Only someone with an observatory in their settlement can read the omens. Build one and the bar shows which Houses are in danger.'],
-  ['Every day', 'A good day takes five minutes. (At a computer: G gathers, S opens your settlement, W raises the sea wall, M the myth, R storms a stronghold, T today\'s list, H takes you home, N shows the whole island, Esc closes things. The ◈ button by the zoom buttons shows the whole island too; tap it to go anywhere.)<br><br> Read the myth (✶ at the top). Spend your 3 moves: the bar at the top always suggests the next one. Put idle villagers to work in Gather supplies. Build with what you have; building never costs a move. Send your work party if your stores are full.<br><br>' +
+  ['Every day', 'A good day takes five minutes. (At a computer: G gathers, S opens your settlement, W raises the sea wall, M the myth, R storms a stronghold, T today\'s list, H takes you home, N shows the whole island, the arrow keys move around, Esc closes things. The ◈ button by the zoom buttons shows the whole island too; tap it to go anywhere.)<br><br> Read the myth (✶ at the top). Spend your 3 moves: the bar at the top always suggests the next one. Put idle villagers to work in Gather supplies. Build with what you have; building never costs a move. Send your work party if your stores are full.<br><br>' +
     '<b>Streak:</b> come back the next day and your streak grows. The Keepers send gifts at 3, 7, 14 and 28 days in a row. Tap the bar at the top to see it.<br><br>' +
     '<b>The island keeps time:</b> it follows the clock in Mountain time. Night falls, windows light up, and dawn at 6 AM brings new moves and a new myth. In the last two weeks before the Flood, watch the sea creep over the beaches.'],
   ['The land', 'What the squares on the island are. Tap any square to see its name.<br><br>' +
@@ -2072,6 +2140,13 @@ function renderStandings() {
 
 function openGoals() {
   renderStandings();
+  // Who else is in your House: stones hauled, roughly when they were last here, and a dot if they're on now.
+  api('/api/house').then((r) => {
+    const h = world.houses.find((x) => x.id === me.house);
+    $('roster-sum').textContent = `${h ? h.name : 'Your House'}: ${r.members.length} ${r.members.length === 1 ? 'keeper' : 'keepers'}`;
+    $('roster').innerHTML = r.members.map((m) => `<li${m.id === me.id ? ' class="me"' : ''}>${m.online ? '<i class="on"></i>' : '<i></i>'}<b>${escapeHtml(m.name)}</b>` +
+      `<small>${m.hauled} ${m.hauled === 1 ? 'stone' : 'stones'} hauled · ${m.online ? 'on the island now' : `last here ${m.seen}`}</small></li>`).join('');
+  }).catch(() => {});
   const list = me.goals || [];
   $('goals-list').innerHTML = list.map((g) => `<li class="${g.done ? 'done' : ''}">
     <span>${g.label}<small>Reward: ${rewardText(g.reward)}</small></span>
@@ -2324,7 +2399,7 @@ if (location.hostname === 'localhost') {
 }
 
 // Keyboard, for players at a computer: Esc closes whatever sheet is open; letters open the main screens.
-//   G gather · S settlement · W sea wall · M myth · R storm a stronghold · T today · H home · N minimap · ? Codex · + − zoom
+//   G gather · S settlement · W sea wall · M myth · R storm a stronghold · T today · H home · N minimap · ? Codex · + − zoom · arrows pan
 window.addEventListener('keydown', (e) => {
   if (e.target.matches('input, textarea') || e.ctrlKey || e.metaKey || e.altKey) return;
   if (!$('raid').classList.contains('hidden') || !$('exp').classList.contains('hidden')) {
@@ -2338,6 +2413,8 @@ window.addEventListener('keydown', (e) => {
   }
   if (!me || !me.house || [...document.querySelectorAll('section.screen')].some((s) => !s.classList.contains('hidden'))) return;
   const keys = { g: 'btn-gather', s: 'btn-plot', w: 'btn-fortify', m: 'btn-myth', r: 'btn-raid', h: 'go-home', n: 'btn-mini', '?': 'btn-help', '+': 'zoom-in', '=': 'zoom-in', '-': 'zoom-out', t: 'next-text' };
+  const pan = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
+  if (pan) { e.preventDefault(); cam.x += pan[0] * 80 / cam.zoom; cam.y += pan[1] * 60 / cam.zoom; requestAnimationFrame(draw); return; }
   const id = keys[e.key.toLowerCase()];
   if (id && $(id)) { e.preventDefault(); $(id).click(); }
 });

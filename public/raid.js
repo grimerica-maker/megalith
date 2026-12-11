@@ -4,6 +4,7 @@ import { drawCatapult, CATAPULT_ART_WIDTH } from './catapult.js';
 import { play, setTrack } from './sound.js';
 import { Particles } from './particles.js';
 const raidFx = new Particles(); // embers, smoke and sparks, in screen pixels
+const calm = matchMedia('(prefers-reduced-motion: reduce)').matches; // no screen shake for players who ask for less motion
 
 const COLORS = {
   wall_stone: '#a59a8a', tower: '#9b9184', temple: '#b8ad9c', observatory: '#a8a090',
@@ -541,7 +542,7 @@ function playRecord(rec) {
           for (let k = 0; k < 6; k++) {
             parts.push({ x: p[0], y: p[1], vx: (Math.random() - 0.5) * 2, vy: 0.5 + Math.random(), life: 1, size: 0.5 + Math.random() * 0.4, color: 'dust', grav: 0 });
           }
-          shake = Math.min(14, shake + 7);
+          shake = calm ? 0 : Math.min(14, shake + 7);
           const M = metrics(), X = M.sx(p[0]), Y = M.sy(p[1]);
           raidFx.emit('dust', X, Y, 6, M.scale / 22);
           if (kind === 'banner') { raidFx.emit('sparks', X, Y, 40, M.scale / 22); raidFx.emit('gold', X, Y - 10, 24, M.scale / 18); }
@@ -588,7 +589,7 @@ function towersFire(rec) {
         const x = engineStone.x1;
         for (let k = 0; k < 14; k++) parts.push({ x: x + (Math.random() - 0.5) * 0.8, y: 0.3, vx: (Math.random() - 0.5) * 6, vy: 2 + Math.random() * 5,
           life: 1, size: 0.12 + Math.random() * 0.14, color: engineStone.hit ? '#8a5a30' : '#6a5641', grav: 1 });
-        if (engineStone.hit) { shake = Math.min(14, shake + 9); play('hit'); } else play('knock');
+        if (engineStone.hit) { shake = calm ? 0 : Math.min(14, shake + 9); play('hit'); } else play('knock');
         settleFx();
       }
       const lost = before - rec.catapultHp;
@@ -673,7 +674,7 @@ async function fire() {
   try {
     raid.currentAmmo = raid.nextAmmo;
     play('fire');
-    kickAt = performance.now(); shake = Math.max(shake, 3);
+    kickAt = performance.now(); shake = calm ? 0 : Math.max(shake, 3);
     for (let k = 0; k < 8; k++) parts.push({ x: raid.catapult.x + (Math.random() - 0.5) * 1.6, y: 0.15, vx: (Math.random() - 0.5) * 2.5, vy: 0.3 + Math.random() * 0.8, life: 1, size: 0.35 + Math.random() * 0.3, color: 'dust', grav: 0 });
     settleFx();
     const r = await api('/api/raid/shoot', { id: raid.id, angle: shot.angle, power: shot.power });

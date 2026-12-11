@@ -459,3 +459,18 @@ button.dim { opacity: .6; }
 /* Text size (Codex → Text size): scales the panels and sheets, never the map. */
 #panel, #keeper, #toasts, section.screen > .card, #exp-msg, #exp-bag, #chat { zoom: var(--ui, 1); }
 #raid-result .tip { font-size: 13px; color: #cdbf9f; margin: 6px 0 10px; }
+.invite { margin: 14px 0 10px; padding: 10px 12px; border: 1px dashed #8a7440; border-radius: 10px; }
+.invite .hint { margin: 4px 0 8px; }
+.house-card.invited { outline: 2px solid #ffd770; box-shadow: 0 0 14px rgba(255,215,112,.4); }
+.roster { margin: 10px 0 4px; } .roster summary { cursor: pointer; color: #f2c66a; }
+.roster ul { list-style: none; padding: 0; margin: 6px 0 0; } .roster li { padding: 5px 0; border-bottom: 1px solid #3a3020; }
+.roster li i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 7px; background: #4a4030; vertical-align: 1px; }
+.roster li i.on { background: #8fd06a; box-shadow: 0 0 6px #8fd06a; }
+.roster li small { display: block; margin-left: 15px; color: var(--muted); } .roster li.me b { color: #ffd770; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+}
+#hover-tip { position: fixed; z-index: 30; pointer-events: none; padding: 4px 8px; border-radius: 6px; background: #1d1a14e8; border: 1px solid #5d4a33;
+  color: #eadfc4; font-size: 12px; white-space: nowrap; opacity: 0; transition: opacity .12s; }
+#hover-tip.on { opacity: 1; } #hover-tip small { color: var(--muted); margin-left: 6px; }
+@media (hover: none) { #hover-tip { display: none; } }
