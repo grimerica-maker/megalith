@@ -89,7 +89,8 @@ test('each recruit costs more food than the last', () => {
   const db = openDb(':memory:');
   const pid = newPlayer(db, 'f@example.com');
   game.joinHouse(db, pid, 'Sela', 'azaes');
-  db.prepare('UPDATE players SET food = 100 WHERE id = ?').run(pid);
+  db.prepare('UPDATE players SET food = 100, timber = 10 WHERE id = ?').run(pid);
+  game.placeBlock(db, pid, 0, 0, 'home');
   assert.equal(game.recruitCost(3), 10);
   game.recruit(db, pid);
   assert.equal(game.recruitCost(4), 15);
@@ -99,18 +100,40 @@ test('each recruit costs more food than the last', () => {
   assert.equal(v.resources.food, 75);
 });
 
-test('plot building costs materials, not moves', () => {
+test('settlement building costs materials, not moves, and obeys gravity', () => {
   const db = openDb(':memory:');
   const pid = newPlayer(db, 'g@example.com');
   game.joinHouse(db, pid, 'Bram', 'mneseus');
-  game.placeBlock(db, pid, 0, 0, 'stone');
-  game.placeBlock(db, pid, 1, 0, 'timber');
+  game.placeBlock(db, pid, 0, 0, 'wall_stone');
+  game.placeBlock(db, pid, 1, 0, 'wall_timber');
   const v = game.playerView(db, pid);
   assert.equal(v.movesLeft, 3);
-  assert.equal(v.resources.stone, 3);
-  assert.equal(v.blocks.length, 2);
-  assert.throws(() => game.placeBlock(db, pid, 0, 0, 'timber'), /Clear that spot/);
-  assert.throws(() => game.placeBlock(db, pid, 9, 9, 'stone'), /outside your plot/);
+  assert.equal(v.resources.stone, 2);
+  assert.equal(v.blocks.length, 3); // two walls and the banner
+  assert.throws(() => game.placeBlock(db, pid, 0, 0, 'wall_timber'), /already there/);
+  assert.throws(() => game.placeBlock(db, pid, 3, 2, 'wall_timber'), /something under them/);
+  assert.throws(() => game.placeBlock(db, pid, 20, 0, 'wall_stone'), /outside your plot/);
+  game.placeBlock(db, pid, 0, 1, 'wall_timber');
+  assert.throws(() => game.placeBlock(db, pid, 0, 0, 'clear'), /on top of it/);
+  assert.throws(() => game.placeBlock(db, pid, 10, 0, 'clear'), /banner stays/);
+});
+
+test('homes house villagers and workshops speed up gathering', () => {
+  const db = openDb(':memory:');
+  const now = Date.parse('2026-12-11T18:00:00Z');
+  const pid = newPlayer(db, 'j@example.com', now);
+  game.joinHouse(db, pid, 'Kel', 'atlas', now);
+  db.prepare('UPDATE players SET food = 500, stone = 100, timber = 100 WHERE id = ?').run(pid);
+  game.recruit(db, pid, now); // 4th villager fits the hut
+  assert.throws(() => game.recruit(db, pid, now), /Build a home/);
+  game.placeBlock(db, pid, 0, 0, 'home', now);
+  game.recruit(db, pid, now);
+  game.placeBlock(db, pid, 2, 0, 'granary', now);
+  game.placeBlock(db, pid, 3, 0, 'workshop', now); // beside the granary: +15%
+  const forest = game.island.find((t) => t.region === 'atlas' && t.terrain === 'forest');
+  game.gather(db, pid, forest.x, forest.y, 5, now);
+  const later = game.playerView(db, pid, now + 10 * HOUR);
+  assert.equal(later.resources.timber, Math.floor(100 - 4 - 4 - 3 + 5 * 10 * 1.15));
 });
 
 test('every player gets their own plot', () => {
@@ -138,7 +161,8 @@ test('the prologue only moves on when each step is done', () => {
   game.gather(db, pid, q.x, q.y, 3);
   tut.advance(db, pid); // gather
   tut.advance(db, pid); // moves
-  game.placeBlock(db, pid, 0, 0, 'stone');
+  assert.throws(() => tut.advance(db, pid), /Not yet/); // the banner alone doesn't count
+  game.placeBlock(db, pid, 0, 0, 'wall_stone');
   tut.advance(db, pid); // build
   game.recruit(db, pid);
   tut.advance(db, pid); // recruit
@@ -159,4 +183,59 @@ test('goals can be claimed once, and only when done', () => {
   const p = db.prepare('SELECT * FROM players WHERE id = ?').get(pid);
   assert.equal(p.timber, 5 + 8);
   assert.ok(tut.goalsView(db, p).find((g) => g.id === 'fortify1').claimed);
+});
+
+import * as raid from '../server/raid.js';
+
+function twoRivals(db, now) {
+  const a = newPlayer(db, 'att@example.com', now);
+  const d = newPlayer(db, 'def@example.com', now);
+  game.joinHouse(db, a, 'Attacker', 'atlas', now);
+  game.joinHouse(db, d, 'Defender', 'mneseus', now);
+  db.prepare('UPDATE players SET stone = 200, timber = 200, food = 100, ore = 10 WHERE id = ?').run(d);
+  for (let x = 1; x < 8; x++) game.placeBlock(db, d, x, 0, x % 2 ? 'wall_timber' : 'home', now);
+  game.placeBlock(db, d, 0, 0, 'shelter', now);
+  return { a, d };
+}
+
+test('raids respect shields, Houses and peaceful mode', () => {
+  const db = openDb(':memory:');
+  const now = Date.parse('2026-12-11T18:00:00Z');
+  const { a, d } = twoRivals(db, now);
+  const P = (id) => db.prepare('SELECT * FROM players WHERE id = ?').get(id);
+  assert.match(raid.raidCheck(db, P(a), P(d), now), /shield/);
+  const later = now + 15 * 86400000;
+  assert.equal(raid.raidCheck(db, P(a), P(d), later), null);
+  raid.setPeaceful(db, d, true);
+  assert.match(raid.raidCheck(db, P(a), P(d), later), /peaceful/);
+  raid.setPeaceful(db, d, false);
+  const ally = newPlayer(db, 'ally@example.com', now);
+  game.joinHouse(db, ally, 'Ally', 'atlas', now);
+  assert.match(raid.raidCheck(db, P(a), P(ally), later), /own House/);
+});
+
+test('a raid costs a move, fires five shots, and its damage and loot stick', () => {
+  const db = openDb(':memory:');
+  const now = Date.parse('2026-12-11T18:00:00Z');
+  const { a, d } = twoRivals(db, now);
+  const t = now + 15 * 86400000;
+  const r = raid.start(db, a, d, t);
+  assert.equal(game.movesLeft(db.prepare('SELECT * FROM players WHERE id = ?').get(a), t), 2);
+  assert.throws(() => raid.start(db, a, d, t), /current raid|already raided/);
+  let v;
+  for (let i = 0; i < 5; i++) {
+    v = raid.shoot(db, r.id, a, 0.3, 0.55);
+    if (v.status === 'done') break;
+  }
+  assert.equal(v.status, 'done');
+  assert.ok(v.result.buildingsLost > 0);
+  const cells = game.cellsOf(db, d);
+  assert.ok(cells.some((c) => c.kind === 'shelter'), 'the shelter can never be destroyed');
+  assert.ok(cells.some((c) => c.kind === 'banner'), 'the banner is raised again');
+  const att = db.prepare('SELECT * FROM players WHERE id = ?').get(a);
+  assert.ok(att.timber > 5 || att.stone > 5, 'the attacker took loot');
+  // The same shots replay to the same result.
+  const again = raid.view(db, r.id, d, true);
+  assert.deepEqual(again.destroyed.length, v.destroyed.length);
+  assert.equal(again.records.length, v.shotsFired);
 });
