@@ -381,3 +381,25 @@ A bot plays a whole 84-day season three ways (every day, every other day, once a
 - 62. Every item on Today's list is tagged "free" or "1 move", so a day's three moves can be planned at a glance.
 - 63. Your own workers on the map wear your House's colour, and chips fly as their tools come down.
 - 64. Faint dashed borders between the four Houses' lands (brighter around yours), since you can only gather in your own.
+
+## Round 5: ideas from open-source games (see CREDITS.md)
+- **Sound (ZzFX, MIT):** effects are now synthesized by ZzFX, built once and cached: stone thunks, crumbling buildings,
+  arrows, fire catching, the war engine's throw, a splash for the sea wall, a groan for hauled stones, a door for
+  expedition rooms, loot coins, and a Dragon rumble when the report shows a disaster. Still off until you turn it on.
+- **Rivers (mapgen4's idea):** rivers rise in the hills and run downhill to the sea, the same three in every House's
+  land. They don't change the ground; fields beside a river give half as much food again (shown on the square,
+  in Gather supplies and the Codex; tested). The sea now gets darker away from the shore, bright in the shallows.
+  The coastline itself is unchanged, because reshaping it would move homes and crews already on the island.
+- **Particles (LittleJS-style emitters, public/particles.js):** dust when you build or put a crew to work, a splash for
+  the sea wall, gold for recruits and hauled stones, hearth smoke drifting from settlements; in raids, burning
+  buildings throw embers and smoke, falling buildings raise dust, and a toppled banner bursts into sparks.
+- **Live presence (BrowserQuest's idea):** everyone on the island at the same time sees the others as little cloaked
+  figures in their House colours, gliding to whatever square they're looking at, with names when zoomed in.
+  "● 3 here" by the move dots shows who's on; tap it for names. When someone raises a wall, hauls a stone or sets a
+  crew to work, everyone sees it happen on the map ("Bo raised a sea wall"). Nothing about this is saved.
+- **Expedition rooms (JSGAM / classic point-and-click):** an explorer walks to whatever you tap (or to an empty spot
+  on the floor), carries the torch so the light moves with them, walks behind things nearer the viewer, and wades in
+  the drowned temple. At a computer, the pointer names what it's over: "Look at the plinth", "Use the torch on the brazier".
+- Fixed while testing: the expedition room had shrunk to a fraction of its width after the label was added.
+- Waiting on network access: Kenney's CC0 art (kenney.nl, opengameart.org) and 0 A.D.'s CC BY-SA sounds
+  (gitea.wildfiregames.com) can't be fetched from the build workspace yet.
