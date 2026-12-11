@@ -488,3 +488,15 @@ A bot plays a whole 84-day season three ways (every day, every other day, once a
 - 105. A tip on the loading screen while the island rises.
 - 106. The Next bar has a ↻ to wave a suggestion away and see the next one (until you reload).
 - 107–110. QA: 52 tests, monkey test clean.
+
+## Cycles 111–120
+- 111. One-tap phrases in House chat ("Wall up: the storm is coming!", "Haul with me today?", …): tap to fill, then Send.
+- 112. A Priesthood stronghold you stormed today shows a flag at half-mast and smoke rising until it's rebuilt at dawn.
+- 113. When the day's last move is spent: "A full day's work", a reminder that crews work overnight, building is still
+  free, and moves come back at 6 AM.
+- 114. The Codex has a search box: type a word ("walls", "river", "raid") to see every page that mentions it, with a
+  line of context; tap one to open it.
+- 115. Drag sideways across the settlement to build a row of walls (or clear several) in one go; up and down still
+  scroll the sheet on a phone.
+- 116. Esc now closes a sheet even while you're typing in it (chat, Codex search).
+- 117–120. QA: drag-built 4 walls in one stroke; tests and monkey test clean.
