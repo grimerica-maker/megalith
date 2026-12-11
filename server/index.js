@@ -14,6 +14,7 @@ import * as priesthood from './priesthood.js';
 import * as expeditions from './expeditions.js';
 import * as chat from './chat.js';
 import * as admin from './admin.js';
+import * as reminders from './reminders.js';
 
 const PORT = Number(process.env.PORT || 3000);
 const DEV = process.env.DEV === '1';
@@ -82,6 +83,7 @@ function broadcastChat(msg) {
 
 // The player's view plus the prologue and first-week goals.
 function fullView(pid) {
+  db.prepare('UPDATE players SET last_seen = ? WHERE id = ?').run(Date.now(), pid);
   const view = game.playerView(db, pid);
   const p = db.prepare('SELECT * FROM players WHERE id = ?').get(pid);
   const step = p.tutorial_step;
@@ -99,6 +101,8 @@ function fullView(pid) {
   view.expeditions = expeditions.statusFor(db, pid);
   view.flood = game.floodView(db, pid);
   view.admin = admin.isAdmin(db, pid);
+  view.reminders = !!db.prepare('SELECT reminders FROM players WHERE id = ?').get(pid).reminders;
+  view.emailReady = !!process.env.RESEND_API_KEY;
   const today = game.gameDay(Date.now());
   view.raidedToday = db.prepare('SELECT defender_id, created_at FROM raids WHERE attacker_id = ? ORDER BY id DESC LIMIT 20').all(pid)
     .filter((r) => game.gameDay(r.created_at) === today).map((r) => r.defender_id);
@@ -110,6 +114,7 @@ const actions = {
   'POST /api/join': (pid, b) => { game.joinHouse(db, pid, b.name, b.house); return game.starterCrews(db, pid); },
   'POST /api/gather': (pid, b) => game.gather(db, pid, b.x, b.y, b.villagers),
   'POST /api/flood/seen': (pid) => game.floodSeen(db, pid),
+  'POST /api/reminders': (pid, b) => reminders.setReminders(db, pid, !!b.on),
   'POST /api/gather/resource': (pid, b) => game.gatherResource(db, pid, b.res, b.villagers),
   'POST /api/fortify': (pid) => game.fortify(db, pid),
   'POST /api/recruit': (pid) => game.recruit(db, pid),
@@ -240,6 +245,12 @@ const server = http.createServer(async (req, res) => {
     }
     if (url.pathname.startsWith('/api/')) return await handleApi(req, res, url);
     if (url.pathname === '/health') return send(res, 200, { ok: true });
+    if (url.pathname === '/unsubscribe') {
+      const ok = reminders.unsubscribe(db, url.searchParams.get('t'));
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      return res.end(`<!DOCTYPE html><meta name="viewport" content="width=device-width"><body style="background:#17110c;color:#f3e6cf;font:18px Georgia;padding:30px">` +
+        (ok ? 'Done. No more daily emails from Megalith. You can switch them back on in the game, in the Codex.' : 'That link didn\'t match anyone. You may already be unsubscribed.') + '</body>');
+    }
     return await serveStatic(res, url.pathname);
   } catch (err) {
     if (err instanceof game.GameError) return send(res, 400, { error: err.message });
@@ -250,6 +261,9 @@ const server = http.createServer(async (req, res) => {
 
 wss = new WebSocketServer({ server, path: '/ws' });
 wss.on('connection', (ws, req) => { ws.pid = auth.playerFromSession(db, cookies(req).session) || null; });
+
+// Daily reminders: check every 5 minutes; they go out a little after the 6 AM reset.
+setInterval(() => { reminders.run(db, BASE_URL).catch((e) => console.error(e)); }, 5 * 60000);
 
 server.listen(PORT, () => {
   console.log(`Megalith listening on ${BASE_URL}${DEV ? ' (dev mode: sign-in links are shown on screen)' : ''}`);

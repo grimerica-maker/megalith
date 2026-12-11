@@ -33,12 +33,12 @@ export function stats(db, now = Date.now()) {
     const d = byDay.get(gameDay(e.at)); if (d) { d.active.add(e.player_id); d.actions++; }
   }
 
-  const players = all(`SELECT p.id, p.name, p.email, p.house, p.created_at, p.settled_at, p.tutorial_step, p.villagers, p.fortify, p.hauled,
+  const players = all(`SELECT p.id, p.name, p.email, p.house, p.created_at, COALESCE(p.last_seen, p.settled_at) AS settled_at, p.tutorial_step, p.reminders, p.villagers, p.fortify, p.hauled,
       p.chat_banned, p.food, p.stone, p.timber, p.ore,
       (SELECT COUNT(*) FROM lore l WHERE l.player_id = p.id) AS lore,
       (SELECT COUNT(*) FROM raids r WHERE r.attacker_id = p.id) AS raids,
       (SELECT COUNT(*) FROM myth_days m WHERE m.player_id = p.id AND m.solved = 1) AS myths
-    FROM players p WHERE ${real} ORDER BY p.settled_at DESC`);
+    FROM players p WHERE ${real} ORDER BY COALESCE(p.last_seen, p.settled_at) DESC`);
 
   const funnel = STEPS.map((s, i) => ({ step: s.id, reached: players.filter((p) => p.tutorial_step >= i).length }));
   funnel.push({ step: 'finished', reached: players.filter((p) => p.tutorial_step >= STEPS.length).length });
@@ -53,6 +53,7 @@ export function stats(db, now = Date.now()) {
       activeToday: days[days.length - 1].active.size,
       active7: new Set(all('SELECT DISTINCT player_id FROM events WHERE at > ?', now - 7 * DAY).map((r) => r.player_id)).size,
       villagersWorking: crews.reduce((a, c) => a + c.villagers, 0),
+      reminders: players.filter((p) => p.reminders).length,
     },
     days: days.map((d) => ({ day: d.day, signups: d.signups, active: d.active.size, actions: d.actions })),
     funnel,
