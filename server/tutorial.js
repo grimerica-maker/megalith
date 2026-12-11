@@ -46,7 +46,7 @@ export function tutorialQuarry(p) {
 function done(db, p, step) {
   switch (step.id) {
     case 'gather': {
-      const crews = db.prepare('SELECT x, y FROM crews WHERE player_id = ?').all(p.id);
+      const crews = db.prepare('SELECT x, y FROM crews WHERE player_id = ? AND villagers > 0').all(p.id);
       return crews.some((o) => TERRAIN[island[o.y * SIZE + o.x].terrain].yields === 'stone');
     }
     case 'build':

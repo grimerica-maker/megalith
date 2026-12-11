@@ -74,7 +74,7 @@ export function incomeOf(db, playerId) {
   const bonus = 1 + town.gatherBonus(cellsOf(db, playerId)) + works.gatherBonus(works.houseStage(db, house));
   const out = {};
   for (const c of crewsOf(db, playerId)) {
-    if (c.res) out[c.res] = (out[c.res] || 0) + c.villagers * YIELD_PER_VILLAGER_HOUR * bonus;
+    if (c.res && c.villagers) out[c.res] = (out[c.res] || 0) + c.villagers * YIELD_PER_VILLAGER_HOUR * bonus;
   }
   return out;
 }
@@ -250,9 +250,10 @@ export function gather(db, playerId, x, y, villagers, now = Date.now()) {
   const n = Math.floor(Number(villagers));
   const here = db.prepare('SELECT villagers FROM crews WHERE player_id = ? AND x = ? AND y = ?').get(playerId, x, y);
   if (n === 0) {
-    if (!here) fail('Nobody is working there.');
-    db.prepare('DELETE FROM crews WHERE player_id = ? AND x = ? AND y = ?').run(playerId, x, y);
-    log(db, playerId, `You called your crew home from the ${TERRAIN[tile.terrain].label.toLowerCase()} at ${x},${y}.`, now);
+    if (!here || !here.villagers) fail('Nobody is working there.');
+    // The work site stays yours, empty: sending people back later is free.
+    db.prepare('UPDATE crews SET villagers = 0 WHERE player_id = ? AND x = ? AND y = ?').run(playerId, x, y);
+    log(db, playerId, `You called your crew home from the ${TERRAIN[tile.terrain].label.toLowerCase()} at ${x},${y}. The site stays yours.`, now);
     return getPlayer(db, playerId);
   }
   const free = p.villagers - busyVillagers(db, playerId) + (here ? here.villagers : 0);
@@ -413,7 +414,22 @@ export function playerView(db, playerId, now = Date.now()) {
 // The shared map plus where everyone's plots and work crews are.
 export function worldView(db) {
   const plots = db.prepare(`SELECT id, name, house, npc, plot_x AS x, plot_y AS y FROM players WHERE plot_x IS NOT NULL`).all();
-  const crews = db.prepare(`SELECT o.x, o.y, SUM(o.villagers) AS villagers FROM crews o GROUP BY o.x, o.y`).all();
+  // A sketch of each settlement for the island map: how many of the kinds that show from afar.
+  const kinds = db.prepare(`SELECT player_id AS id, kind, COUNT(*) AS n FROM plot_blocks GROUP BY player_id, kind`).all();
+  const look = new Map();
+  for (const k of kinds) {
+    const l = look.get(k.id) || { homes: 0, walls: 0, tower: 0, temple: 0, shelter: 0, ruins: 0, size: 0 };
+    if (k.kind === 'home' || k.kind === 'granary' || k.kind === 'workshop') l.homes += k.n;
+    else if (k.kind === 'wall_stone' || k.kind === 'wall_timber') l.walls += k.n;
+    else if (k.kind === 'tower') l.tower += k.n;
+    else if (k.kind === 'temple' || k.kind === 'observatory') l.temple += k.n;
+    else if (k.kind === 'shelter' || k.kind === 'vault') l.shelter += k.n;
+    else if (k.kind === 'ruin') l.ruins += k.n;
+    if (k.kind !== 'banner') l.size += k.n;
+    look.set(k.id, l);
+  }
+  for (const p of plots) p.look = look.get(p.id) || null;
+  const crews = db.prepare(`SELECT o.x, o.y, SUM(o.villagers) AS villagers FROM crews o GROUP BY o.x, o.y HAVING SUM(o.villagers) > 0`).all();
   return {
     size: SIZE,
     houses: HOUSES,
