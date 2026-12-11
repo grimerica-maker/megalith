@@ -1,0 +1,551 @@
+// Megalith client: draws the island and talks to the server.
+const $ = (id) => document.getElementById(id);
+
+const COLORS = {
+  water: ['#24506a', '#1d4258'], sand: ['#d8c08a', '#a9915f'], grass: ['#7f9a52', '#5d7440'],
+  farm: ['#c4b45c', '#968840'], forest: ['#3f6236', '#2c4727'], quarry: ['#a49a8c', '#7b7266'],
+  ore: ['#7e5a3a', '#5a3f28'], peak: ['#8b8178', '#625a53'],
+};
+const HEIGHT = { water: 0, sand: 2, grass: 4, farm: 4, forest: 5, quarry: 7, ore: 8, peak: 12 };
+const TW = 32, TH = 16; // tile width and height in base pixels
+
+let world = null;
+let me = null;
+let selected = null;
+let crewSize = null; // defaults to all your villagers
+let plotTool = 'stone';
+let islandImage = null;
+const cam = { x: 0, y: 0, zoom: 1.4 };
+
+// ---------- talking to the server ----------
+async function api(path, data) {
+  const res = await fetch(path, data === undefined ? {} : {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data),
+  });
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok) { const e = new Error(json.error || 'Something went wrong.'); e.status = res.status; throw e; }
+  return json;
+}
+
+function say(el, text, isError = false) {
+  el.textContent = text || '';
+  el.classList.toggle('err', isError);
+}
+
+// ---------- drawing ----------
+const canvas = $('map');
+const ctx = canvas.getContext('2d');
+
+function iso(x, y) { return [(x - y) * TW / 2, (x + y) * TH / 2]; }
+
+function buildIslandImage() {
+  const n = world.size;
+  const w = n * TW + TW, h = n * TH + TH + 40;
+  const off = document.createElement('canvas');
+  off.width = w; off.height = h;
+  const g = off.getContext('2d');
+  const ox = w / 2, oy = 30;
+  for (let s = 0; s < 2 * n - 1; s++) {
+    for (let x = 0; x < n; x++) {
+      const y = s - x;
+      if (y < 0 || y >= n) continue;
+      const t = world.tiles[y * n + x];
+      const [cx, cy] = iso(x, y);
+      const px = ox + cx, py = oy + cy - HEIGHT[t];
+      const [top, side] = COLORS[t];
+      if (HEIGHT[t] > 0) { // the earth under the tile, for a little depth
+        g.fillStyle = side;
+        g.beginPath();
+        g.moveTo(px - TW / 2, py + TH / 2); g.lineTo(px, py + TH); g.lineTo(px + TW / 2, py + TH / 2);
+        g.lineTo(px + TW / 2, py + TH / 2 + HEIGHT[t]); g.lineTo(px, py + TH + HEIGHT[t]);
+        g.lineTo(px - TW / 2, py + TH / 2 + HEIGHT[t]); g.closePath(); g.fill();
+      }
+      g.fillStyle = top;
+      g.beginPath();
+      g.moveTo(px, py); g.lineTo(px + TW / 2, py + TH / 2); g.lineTo(px, py + TH); g.lineTo(px - TW / 2, py + TH / 2);
+      g.closePath(); g.fill();
+      if (t === 'forest') { g.fillStyle = '#24391f'; g.fillRect(px - 3, py + 2, 6, 8); }
+      if (t === 'ore') { g.fillStyle = '#e0bf5a'; g.fillRect(px - 2, py + 6, 4, 3); }
+    }
+  }
+  islandImage = { canvas: off, ox, oy };
+}
+
+function screenToTile(sx, sy) {
+  const r = canvas.getBoundingClientRect();
+  const wx = (sx - r.width / 2) / cam.zoom + cam.x;
+  const wy = (sy - r.height / 2) / cam.zoom + cam.y - TH / 2;
+  const x = Math.floor((wx / (TW / 2) + wy / (TH / 2)) / 2 + 0.5);
+  const y = Math.floor((wy / (TH / 2) - wx / (TW / 2)) / 2 + 0.5);
+  if (x < 0 || y < 0 || x >= world.size || y >= world.size) return null;
+  return { x, y };
+}
+
+function draw() {
+  const dpr = window.devicePixelRatio || 1;
+  const w = canvas.clientWidth, h = canvas.clientHeight;
+  if (canvas.width !== w * dpr) { canvas.width = w * dpr; canvas.height = h * dpr; }
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+  // A darkening sky with the Dragon's red glow.
+  const sky = ctx.createLinearGradient(0, 0, 0, h);
+  sky.addColorStop(0, '#3a1612'); sky.addColorStop(0.5, '#1c2f3d'); sky.addColorStop(1, '#16303f');
+  ctx.fillStyle = sky; ctx.fillRect(0, 0, w, h);
+  const glow = ctx.createRadialGradient(w * 0.82, h * 0.08, 2, w * 0.82, h * 0.08, Math.max(w, h) * 0.35);
+  glow.addColorStop(0, 'rgba(255,120,70,.55)'); glow.addColorStop(1, 'rgba(255,80,40,0)');
+  ctx.fillStyle = glow; ctx.fillRect(0, 0, w, h);
+  ctx.fillStyle = '#ffd2a0';
+  ctx.beginPath(); ctx.arc(w * 0.82, h * 0.08, 3, 0, Math.PI * 2); ctx.fill();
+
+  if (!world || !islandImage) return;
+  ctx.save();
+  ctx.translate(w / 2, h / 2);
+  ctx.scale(cam.zoom, cam.zoom);
+  ctx.translate(-cam.x, -cam.y);
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(islandImage.canvas, -islandImage.ox, -islandImage.oy);
+
+  const houseColor = Object.fromEntries(world.houses.map((h) => [h.id, h.color]));
+  const tileTop = (x, y) => { const [cx, cy] = iso(x, y); return [cx, cy - HEIGHT[world.tiles[y * world.size + x]]]; };
+
+  for (const c of world.crews) { // work crews
+    const [cx, cy] = tileTop(c.x, c.y);
+    ctx.fillStyle = '#f3e6cf';
+    for (let i = 0; i < Math.min(c.villagers, 6); i++) {
+      ctx.beginPath(); ctx.arc(cx - 8 + (i % 3) * 8, cy + 6 + Math.floor(i / 3) * 4, 1.8, 0, Math.PI * 2); ctx.fill();
+    }
+  }
+  for (const p of world.plots) { // player plots: a hut with a House banner
+    const [cx, cy] = tileTop(p.x, p.y);
+    ctx.fillStyle = '#6b4a2e'; ctx.fillRect(cx - 5, cy + 2, 10, 7);
+    ctx.fillStyle = houseColor[p.house];
+    ctx.beginPath(); ctx.moveTo(cx - 7, cy + 3); ctx.lineTo(cx, cy - 3); ctx.lineTo(cx + 7, cy + 3); ctx.fill();
+    if (me && p.id === me.id) {
+      ctx.strokeStyle = '#f3e6cf'; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.arc(cx, cy + 4, 11, 0, Math.PI * 2); ctx.stroke();
+    }
+  }
+  const target = me && me.tutorial && me.tutorial.target;
+  if (target) {
+    const [cx, cy] = tileTop(target.x, target.y);
+    const a = 0.6 + 0.4 * Math.sin(Date.now() / 250);
+    ctx.strokeStyle = `rgba(255, 140, 80, ${a})`; ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(cx, cy - 2); ctx.lineTo(cx + TW / 2 + 3, cy + TH / 2); ctx.lineTo(cx, cy + TH + 2); ctx.lineTo(cx - TW / 2 - 3, cy + TH / 2);
+    ctx.closePath(); ctx.stroke();
+  }
+  if (selected) {
+    const [cx, cy] = tileTop(selected.x, selected.y);
+    ctx.strokeStyle = '#ffd770'; ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(cx, cy); ctx.lineTo(cx + TW / 2, cy + TH / 2); ctx.lineTo(cx, cy + TH); ctx.lineTo(cx - TW / 2, cy + TH / 2);
+    ctx.closePath(); ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function centreOn(x, y) {
+  const [cx, cy] = iso(x, y);
+  cam.x = cx; cam.y = cy + TH / 2;
+}
+
+// ---------- panning, zooming, tapping ----------
+const pointers = new Map();
+let dragStart = null, pinchStart = null, moved = false;
+
+canvas.addEventListener('pointerdown', (e) => {
+  canvas.setPointerCapture(e.pointerId);
+  pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  moved = false;
+  if (pointers.size === 1) dragStart = { x: e.clientX, y: e.clientY, cx: cam.x, cy: cam.y };
+  if (pointers.size === 2) {
+    const [a, b] = [...pointers.values()];
+    pinchStart = { d: Math.hypot(a.x - b.x, a.y - b.y), zoom: cam.zoom };
+  }
+});
+canvas.addEventListener('pointermove', (e) => {
+  if (!pointers.has(e.pointerId)) return;
+  pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (pointers.size === 2 && pinchStart) {
+    const [a, b] = [...pointers.values()];
+    cam.zoom = Math.min(4, Math.max(0.5, pinchStart.zoom * Math.hypot(a.x - b.x, a.y - b.y) / pinchStart.d));
+    moved = true;
+  } else if (dragStart) {
+    const dx = e.clientX - dragStart.x, dy = e.clientY - dragStart.y;
+    if (Math.abs(dx) + Math.abs(dy) > 6) moved = true;
+    cam.x = dragStart.cx - dx / cam.zoom; cam.y = dragStart.cy - dy / cam.zoom;
+  }
+  requestAnimationFrame(draw);
+});
+function endPointer(e) {
+  const wasTap = pointers.size === 1 && !moved;
+  pointers.delete(e.pointerId);
+  if (pointers.size < 2) pinchStart = null;
+  if (pointers.size === 0) dragStart = null;
+  if (wasTap && world && me && me.house) {
+    const r = canvas.getBoundingClientRect();
+    const t = screenToTile(e.clientX - r.left, e.clientY - r.top);
+    if (t) { selected = t; renderPanel(); firstTimeHint(t); requestAnimationFrame(draw); }
+  }
+}
+canvas.addEventListener('pointerup', endPointer);
+canvas.addEventListener('pointercancel', endPointer);
+canvas.addEventListener('wheel', (e) => {
+  e.preventDefault();
+  cam.zoom = Math.min(4, Math.max(0.5, cam.zoom * (e.deltaY < 0 ? 1.1 : 0.9)));
+  requestAnimationFrame(draw);
+}, { passive: false });
+window.addEventListener('resize', () => requestAnimationFrame(draw));
+
+// ---------- interface ----------
+const RES_LABEL = { food: 'Food', stone: 'Stone', timber: 'Timber', ore: 'Orichalcum' };
+
+function renderHud() {
+  $('res').innerHTML = Object.entries(me.resources)
+    .map(([k, v]) => `<span>${RES_LABEL[k]} <b>${v}</b></span>`).join('') +
+    `<span>Villagers <b>${me.villagers}</b></span><span>Walls <b>${me.fortify}</b></span>`;
+  $('moves').innerHTML = Array.from({ length: me.movesPerDay }, (_, i) =>
+    `<i class="${i < me.movesLeft ? 'on' : ''}"></i>`).join('');
+  $('btn-recruit').innerHTML = `Recruit <small>${me.nextRecruitCost} food</small>`;
+}
+
+function renderPanel() {
+  const info = $('tile-info'), acts = $('tile-actions');
+  if (!selected) {
+    info.innerHTML = '<span class="label">Tap the island</span> to look around. Your hut has the white ring.';
+    acts.innerHTML = '';
+    return;
+  }
+  const t = world.tiles[selected.y * world.size + selected.x];
+  const terrain = world.terrain[t];
+  const region = world.houses.find((h) => h.id === regionOf(selected.x, selected.y));
+  const plotHere = world.plots.find((p) => p.x === selected.x && p.y === selected.y);
+  const crew = world.crews.find((c) => c.x === selected.x && c.y === selected.y);
+  const yields = terrain.yields ? `Gives <b>${RES_LABEL[terrain.yields].toLowerCase()}</b>.` : 'Nothing to gather.';
+  info.innerHTML = `<span class="label">${terrain.label}</span> · ${region.name} lands · ${selected.x},${selected.y}<br>${yields}` +
+    (plotHere ? `<br>Home of <b>${escapeHtml(plotHere.name)}</b>.` : '') +
+    (crew ? `<br>${crew.villagers} ${crew.villagers === 1 ? 'villager' : 'villagers'} working here.` : '');
+  acts.innerHTML = '';
+  if (terrain.yields && region.id === me.house) {
+    crewSize = Math.min(Math.max(1, crewSize ?? me.villagers), me.villagers);
+    acts.innerHTML = `<div class="stepper">
+      <button id="less" aria-label="Fewer villagers">−</button><span class="count" id="crew">${crewSize}</span>
+      <button id="more" aria-label="More villagers">+</button>
+      <button class="go" id="send">Send villagers <small>1 move</small></button></div>`;
+    $('less').onclick = () => { crewSize = Math.max(1, crewSize - 1); $('crew').textContent = crewSize; };
+    $('more').onclick = () => { crewSize = Math.min(me.villagers, crewSize + 1); $('crew').textContent = crewSize; };
+    $('send').onclick = () => act('/api/gather', { x: selected.x, y: selected.y, villagers: crewSize },
+      `Your villagers head out. Check back later for what they gather.`);
+    $('send').disabled = me.movesLeft < 1;
+  }
+}
+
+function regionOf(x, y) {
+  const n = world.size, left = x < n / 2, upper = y < n / 2;
+  if (upper && left) return 'atlas';
+  if (upper && !left) return 'gadeirus';
+  if (!upper && !left) return 'mneseus';
+  return 'azaes';
+}
+
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+const STEP_FOR_ACTION = { '/api/gather': 'gather', '/api/block': 'build', '/api/recruit': 'recruit' };
+
+async function act(path, data, okText) {
+  try {
+    me = await api(path, data || {});
+    say($('panel-msg'), okText);
+    say($('plot-msg'), '');
+    if (me.tutorial && me.tutorial.step === STEP_FOR_ACTION[path]) {
+      me = await api('/api/tutorial', {});
+      if (path === '/api/block') $('plot').classList.add('hidden');
+    }
+    renderHud(); renderPanel(); renderKeeper();
+    if (!$('plot').classList.contains('hidden')) renderPlot();
+  } catch (e) { say($('panel-msg'), e.message, true); say($('plot-msg'), e.message, true); }
+}
+
+$('btn-fortify').onclick = () => act('/api/fortify', {}, 'Your sea wall is stronger.');
+$('btn-recruit').onclick = () => act('/api/recruit', {}, 'A new villager joins you.');
+$('btn-plot').onclick = () => { $('plot').classList.remove('hidden'); renderPlot(); };
+$('plot-close').onclick = () => $('plot').classList.add('hidden');
+
+function renderPlot() {
+  const kinds = { ...world.blocks, clear: { label: 'Clear', cost: {} } };
+  $('palette').innerHTML = Object.entries(kinds).map(([k, b]) => {
+    const cost = Object.entries(b.cost).map(([r, n]) => `${n} ${RES_LABEL[r].toLowerCase()}`).join(', ');
+    return `<button data-k="${k}" class="${k === plotTool ? 'sel' : ''}">${b.label}${cost ? ` <small>${cost}</small>` : ''}</button>`;
+  }).join('');
+  $('palette').querySelectorAll('button').forEach((b) => { b.onclick = () => { plotTool = b.dataset.k; renderPlot(); }; });
+  const at = Object.fromEntries(me.blocks.map((b) => [`${b.bx},${b.by}`, b.kind]));
+  const grid = $('plot-grid');
+  grid.innerHTML = '';
+  for (let by = 0; by < world.plotSize; by++) {
+    for (let bx = 0; bx < world.plotSize; bx++) {
+      const d = document.createElement('div');
+      const k = at[`${bx},${by}`];
+      if (k) d.className = k;
+      d.title = k ? world.blocks[k].label : 'Empty';
+      d.onclick = () => act('/api/block', { bx, by, kind: plotTool }, '');
+      grid.appendChild(d);
+    }
+  }
+}
+
+function showReport() {
+  if (me.tutorial || !me.report.length) return;
+  $('report-list').innerHTML = me.report.map((r) => `<li>${escapeHtml(r.text)}</li>`).join('');
+  $('report').classList.remove('hidden');
+}
+$('report-close').onclick = async () => {
+  $('report').classList.add('hidden');
+  await api('/api/seen', {}).catch(() => {});
+};
+
+// ---------- sign-in and joining ----------
+$('signin-form').onsubmit = async (e) => {
+  e.preventDefault();
+  try {
+    const r = await api('/api/login', { email: $('email').value.trim() });
+    if (r.devLink) $('signin-msg').innerHTML = `Test mode: <a href="${r.devLink}" style="color:#d9b24c">open your sign-in link</a>`;
+    else say($('signin-msg'), 'Check your email for your sign-in link. It works once and expires in 20 minutes.');
+  } catch (err) { say($('signin-msg'), err.message, true); }
+};
+
+function renderJoin() {
+  $('houses').innerHTML = world.houses.map((h) =>
+    `<button data-h="${h.id}" style="border-color:${h.color}">${h.name}</button>`).join('');
+  $('houses').querySelectorAll('button').forEach((b) => {
+    b.onclick = async () => {
+      try {
+        me = await api('/api/join', { name: $('name').value, house: b.dataset.h });
+        await refreshWorld();
+        enterGame();
+      } catch (err) { say($('join-msg'), err.message, true); }
+    };
+  });
+}
+
+async function refreshWorld() {
+  world = await api('/api/world');
+  if (!islandImage) buildIslandImage();
+  requestAnimationFrame(draw);
+}
+
+function enterGame() {
+  $('join').classList.add('hidden');
+  $('signin').classList.add('hidden');
+  $('hud').classList.remove('hidden');
+  $('panel').classList.remove('hidden');
+  if (me.plot) {
+    centreOn(me.plot.x, me.plot.y);
+    cam.zoom = 2;
+    selected = { ...me.plot };
+  }
+  renderHud(); renderPanel(); renderKeeper(); showReport();
+  requestAnimationFrame(draw);
+}
+
+function connectLive() {
+  const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
+  ws.onmessage = (m) => { if (JSON.parse(m.data).type === 'world') refreshWorld(); };
+  ws.onclose = () => setTimeout(connectLive, 5000);
+}
+
+async function start() {
+  await refreshWorld();
+  centreOn(world.size / 2, world.size / 2);
+  cam.zoom = Math.min(innerWidth / (world.size * TW), innerHeight / (world.size * TH)) * 1.6;
+  requestAnimationFrame(draw);
+  if (new URLSearchParams(location.search).get('link') === 'expired') {
+    say($('signin-msg'), 'That sign-in link has expired or was already used. Ask for a new one.', true);
+  }
+  try {
+    me = await api('/api/me');
+    if (!me.house) { renderJoin(); $('join').classList.remove('hidden'); }
+    else enterGame();
+  } catch {
+    $('signin').classList.remove('hidden');
+  }
+  connectLive();
+  // Refresh resources every minute so gathering shows up without reloading.
+  setInterval(async () => {
+    if (!me || !me.house) return;
+    try { me = await api('/api/me'); renderHud(); } catch {}
+  }, 60_000);
+}
+
+start();
+
+
+// ---------- the Keeper's prologue ----------
+const KEEPER = {
+  sky: {
+    text: 'Apprentice. Look up, at the red light over the sea. The old songs call it the Dragon. It is coming back, and our people are not ready. I am Ena, last Keeper of this shore. Let me show you how we prepare.',
+    button: 'I see it',
+  },
+  gather: {
+    text: 'First, stone. Everything we raise begins with stone. I have marked the nearest quarry in orange. Tap it, choose how many villagers to send, and press Send villagers.',
+  },
+  moves: {
+    text: 'That was one of your three moves. Every dawn, 6 AM Mountain time, you get three again. Moves change the island: gathering, fortifying, hauling the great stones. Your villagers keep working while you sleep.',
+    button: 'Understood',
+  },
+  build: {
+    text: 'Your own plot is different. Building there costs materials, never moves. Press My plot and set one stone.',
+  },
+  recruit: {
+    text: 'More hands, more stone. Press Recruit and trade food for a villager. Each one after costs more, so keep your fields worked.',
+  },
+  decode: {
+    text: 'Now the real work. This tablet came from the old city. The marks are a language, and I know a few of them. Use my list to read it.',
+    button: 'Read the tablet',
+  },
+  farewell: {
+    text: '"When the star returns, the waters return." So it begins. You will find more fragments in ruins, on expeditions and in the daily myth. Your goals are under Goals. If you are lost, press ? for my Codex. The rest is yours to find.',
+    button: 'Begin',
+  },
+};
+
+function renderKeeper() {
+  const t = me && me.tutorial;
+  $('keeper').classList.toggle('hidden', !t);
+  if (!t) return;
+  const k = KEEPER[t.step];
+  $('keeper-text').textContent = k.text;
+  $('keeper-step').textContent = `· ${t.index + 1} of ${t.total}`;
+  say($('keeper-msg'), '');
+  const next = $('keeper-next');
+  next.classList.toggle('hidden', !k.button);
+  next.textContent = k.button || '';
+  $('keeper-skip').classList.toggle('hidden', t.index !== 0);
+  if (t.target) {
+    centreOn(t.target.x, t.target.y);
+    startPulse();
+  }
+}
+
+let pulseTimer = null;
+function startPulse() {
+  if (pulseTimer) return;
+  pulseTimer = setInterval(() => {
+    if (!me || !me.tutorial || !me.tutorial.target) { clearInterval(pulseTimer); pulseTimer = null; }
+    requestAnimationFrame(draw);
+  }, 80);
+}
+
+$('keeper-next').onclick = async () => {
+  if (me.tutorial.step === 'decode') return openTablet();
+  try {
+    me = await api('/api/tutorial', {});
+    renderHud(); renderKeeper();
+    if (!me.tutorial) { renderPanel(); openGoals(); }
+  } catch (e) { say($('keeper-msg'), e.message, true); }
+};
+$('keeper-skip').onclick = async () => {
+  me = await api('/api/tutorial', { skip: true });
+  renderKeeper(); renderHud();
+};
+
+// ---------- the glyph tablet ----------
+let reading = [];
+let activeGlyph = 0;
+
+function openTablet() {
+  reading = me.tutorial.tablet.glyphs.map(() => null);
+  activeGlyph = 0;
+  renderTablet();
+  $('tablet').classList.remove('hidden');
+}
+
+function renderTablet() {
+  const { glyphs, lexicon } = me.tutorial.tablet;
+  $('tablet-glyphs').innerHTML = glyphs.map((g, i) =>
+    `<button data-i="${i}" class="${i === activeGlyph ? 'active' : ''}">${g}<small>${reading[i] ? '✓' : ''}</small></button>`).join('');
+  $('tablet-glyphs').querySelectorAll('button').forEach((b) => {
+    b.onclick = () => { activeGlyph = Number(b.dataset.i); renderTablet(); };
+  });
+  $('tablet-lexicon').innerHTML = lexicon.map((l) => `<button data-w="${l.word}"><b>${l.glyph}</b>${l.word}</button>`).join('');
+  $('tablet-lexicon').querySelectorAll('button').forEach((b) => {
+    b.onclick = () => {
+      reading[activeGlyph] = b.dataset.w;
+      activeGlyph = Math.min(glyphs.length - 1, activeGlyph + 1);
+      renderTablet();
+    };
+  });
+  $('tablet-reading').textContent = reading.map((w) => w || '…').join(' · ');
+}
+
+$('tablet-check').onclick = async () => {
+  if (reading.includes(null)) return say($('tablet-msg'), 'Every mark needs a meaning first.', true);
+  try {
+    me = await api('/api/tutorial', { answer: reading });
+    $('tablet').classList.add('hidden');
+    say($('tablet-msg'), '');
+    renderHud(); renderKeeper();
+  } catch (e) { say($('tablet-msg'), e.message, true); }
+};
+
+// ---------- the Codex: how to play ----------
+const CODEX = [
+  ['The Dragon', 'A great comet returns about every 13,000 years. When it strikes, fire falls, the seas rise and the land shifts. The old peoples hid the warning in their stories, carvings and star alignments. This season ends with the Great Flood. Prepare before it comes.'],
+  ['Moves', 'You get 3 moves a day. They come back every morning at 6 AM Mountain time, the same moment for everyone. Moves change the shared island: sending villagers to gather, fortifying, hauling great stones and raiding. Decoding, reading and building on your own plot never cost a move.'],
+  ['Villagers', 'You start with 3 villagers. Send them to a quarry, forest, field or orichalcum seam in your House\'s lands and they keep working, day and night, until you send them somewhere else. Recruit more with food. Each new villager costs more than the last.'],
+  ['Your plot', 'Your hut sits on your own plot. Press My plot to build on it: dressed stone, timber, homes and orichalcum inlay. Building there costs materials but never moves. Your shelter and seed vault on your plot can never be raided.'],
+  ['Fortifying', 'Fortifying costs a move and 3 stone, and strengthens your sea wall. Every week a disaster strikes somewhere on the island. Places that were not fortified flood and are lost.'],
+  ['Houses', 'There are four Houses, named for the kings of Atlantis: Atlas, Gadeirus, Mneseus and Azaes. Each holds a quarter of the island, and every quarter has the same land. Work with your House; compete with the others.'],
+  ['Raids', 'Houses can raid each other. A raid costs one of your 3 moves. It can steal resources, damage builds and take over a quarry for a while. Your shelter and seed vault can never be raided, new players are shielded for their first two weeks, and anyone can choose peaceful mode: no raiding and no being raided.'],
+  ['Decoding', 'The texts and carvings of the old peoples hold the warning: when the Dragon comes, from where, and what to build. Each mark you learn goes into your list and makes the next tablet easier. Fragments come from ruins, expeditions and the daily myth.'],
+  ['The Great Flood', 'At the end of the season the Dragon strikes. Everything built is swept away and becomes ruins for the next season. You are scored on how ready you were: your shelter, your seeds and what your House raised together. Carve a message into your stones before it ends. Someone will read it.'],
+];
+let codexPage = 0;
+
+function renderCodex() {
+  $('codex-tabs').innerHTML = CODEX.map(([t], i) => `<button data-i="${i}" class="${i === codexPage ? 'sel' : ''}">${t}</button>`).join('');
+  $('codex-tabs').querySelectorAll('button').forEach((b) => { b.onclick = () => { codexPage = Number(b.dataset.i); renderCodex(); }; });
+  const [title, text] = CODEX[codexPage];
+  $('codex-page').innerHTML = `<h3>${title}</h3><p>${text}</p>`;
+}
+$('btn-help').onclick = () => { renderCodex(); $('codex').classList.remove('hidden'); };
+$('codex-close').onclick = () => $('codex').classList.add('hidden');
+
+// ---------- first-week goals ----------
+function rewardText(r) {
+  return Object.entries(r).map(([k, n]) => `${n} ${RES_LABEL[k].toLowerCase()}`).join(', ');
+}
+function openGoals() {
+  const list = me.goals || [];
+  $('goals-list').innerHTML = list.map((g) => `<li class="${g.done ? 'done' : ''}">
+    <span>${g.label}<small>Reward: ${rewardText(g.reward)}</small></span>
+    ${g.claimed ? '<span class="hint">Claimed</span>' : g.done ? `<button data-g="${g.id}">Claim</button>` : ''}
+  </li>`).join('');
+  $('goals-list').querySelectorAll('button').forEach((b) => {
+    b.onclick = async () => {
+      try { me = await api('/api/goal', { id: b.dataset.g }); renderHud(); openGoals(); }
+      catch (e) { say($('goals-msg'), e.message, true); }
+    };
+  });
+  $('goals').classList.remove('hidden');
+}
+$('btn-goals').onclick = openGoals;
+$('goals-close').onclick = () => $('goals').classList.add('hidden');
+
+// ---------- one-line hints the first time you look at a kind of land ----------
+const HINTS = {
+  quarry: 'Quarries give stone, the backbone of every wall and megalith.',
+  forest: 'Forests give timber for homes, ships and scaffolds.',
+  farm: 'Fields give food. Food recruits villagers.',
+  ore: 'Orichalcum is rare. The old city used it for its finest work.',
+  peak: 'High ground. When the waters rise, height is life.',
+  water: 'The sea. It will not stay where it is.',
+};
+function firstTimeHint(t) {
+  const terrain = world.tiles[t.y * world.size + t.x];
+  const key = `megalith-hint-${terrain}`;
+  let seen = true;
+  try { seen = localStorage.getItem(key) === '1'; localStorage.setItem(key, '1'); } catch { seen = false; }
+  if (!seen && HINTS[terrain]) say($('panel-msg'), HINTS[terrain]);
+}
