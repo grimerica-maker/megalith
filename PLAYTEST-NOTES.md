@@ -34,3 +34,43 @@ A bot plays a whole 84-day season three ways (every day, every other day, once a
 - Changed: the island map now sketches each settlement from what is built there: extra roofs for homes, granaries and
   workshops, a low wall along the front once 3 walls are up, a grey tower, a white temple, rubble for ruins.
 - Result: a glance at the map shows who is building. Balance unchanged (bot: 1280 / 717 / 241).
+
+## Cycle 4 (Dec 11): storming the Priesthood
+- Bot: `node --no-warnings test/raid-bot.mjs` storms each stronghold layout 20 times as a careless player (random aim), a fair
+  one (best of 4 tries a shot) and a sharp one (best of 40). Measures how often the banner falls.
+- Found: the difficulty ran backwards. The month-3 stronghold was easier than month 2 (fair player 83% vs 57%), because a
+  tall tower stack right beside the banner toppled onto it. Also: when a raider toppled a player's banner, that player's crews
+  were deleted, so restarting each cost a move.
+- Changed: moved the stack away from the banner in the month-3 layout. A toppled banner now sends villagers home but the
+  work sites stay, so refilling them is free.
+- Result (careless / fair): month 1 23% / 80%, month 2 17% / 57%, month 3 10% / 45%. Harder each month, as intended.
+
+## Cycle 5 (Dec 11): day and night
+- Found: the island looked the same at 7 AM and midnight, though the game runs on a daily clock.
+- Changed: the light follows Mountain time, the game's clock. Warm orange at sunrise and sunset, blue night from about
+  9:30 PM to 5:30 AM with stars in the sky, lit windows in every hut, red-lit Priesthood towers, and the megaliths' sky stones
+  glowing brighter the higher they're built. On a local test server `?hour=23` previews any hour.
+
+## Cycle 6 (Dec 11): disasters leave marks
+- Found: a weekly disaster was only a line of text. Nothing on the island showed which Houses it hit.
+- Changed: for the day it strikes (and faintly the day after) the map shows its marks around every settlement of the two
+  Houses it hit: scorch marks and rising embers after fire rain, cracks and rubble after an earthquake, shimmering puddles
+  after a storm surge. The server sends `aftermath` with the world.
+
+## Cycle 7 (Dec 11): speed on cheap phones
+- Found: drawing the map itself is quick (3 ms even with the CPU slowed 4x), but on 3x-density phone screens the canvas
+  was 1170 × 2532 pixels, and filling that every frame was the cost: about 140 ms a frame in a slowed, software-drawn test.
+- Changed: the map and raid canvases draw at most 2 pixels per screen point. Pixel art looks the same.
+- Result: the same test dropped to 60 ms (day) and 70 ms (night), more than twice as fast. Real phones draw with the GPU and
+  will be far quicker than this test; the gain carries over.
+
+## Cycle 8 (Dec 11): the race of the Houses
+- Found: the four Houses race to raise their megaliths, but nowhere showed who was ahead. Once the starter goals were
+  claimed, the Goals sheet was empty.
+- Changed: the Goals sheet opens with "The race of the Houses": the four Houses ranked by great stones hauled, each with a
+  bar in its colour, its current stage and how many keepers it has. Your House is highlighted.
+
+## Cycle 9 (Dec 11): the sea creeps in
+- Found: the Flood arrived with no warning on the map; only the red bar counted down.
+- Changed: in the last two weeks before the Flood the sea creeps onto the beaches, lapping with white foam. In the final
+  days it spreads onto the low fields beside them. The island visibly shrinks toward the Flood.
