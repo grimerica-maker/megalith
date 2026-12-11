@@ -264,3 +264,12 @@ A bot plays a whole 84-day season three ways (every day, every other day, once a
 - Changed: Priesthood stores are richer (week 1: 170 stone, 135 timber, 110 food, 7 orichalcum, rising each week), and
   every raider loots from the full stores; only real players lose what is taken from them. Three buildings down now pays
   roughly 20 stone, 16 timber and 13 food; toppling the banner as well pays several times that, plus a Priesthood secret.
+
+## Cycle 36 (Dec 11): a real bug in "While you were away"
+- Found by raiding a test player while they were away, then opening their game: the server marked the visit as seen
+  *before* it gathered the report, so "While you were away" only ever showed what happened during that very page load
+  (a disaster catching up). Raids on you, Keeper gifts and anything else from your time away never showed, and neither
+  did the raid replay button.
+- Fixed: the report now covers everything since you last looked. It also opens with what your crews brought in meanwhile
+  ("You were away 10 hours. Your crews brought in about +22 stone, +11 food."), warns if stores filled up, and colours
+  each line: red edge for raids on you, orange for disaster losses, green for gifts, walls that held and things found.
