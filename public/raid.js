@@ -26,6 +26,7 @@ let proj = null;          // [x, y, angle] of the shot in flight
 let puffs = [];           // little clouds where buildings fell
 let parts = [];           // debris, embers and trail smoke: {x, y, vx, vy, life, size, color, grav}
 let shake = 0;            // screen shake, in pixels, dying away
+let lastShot = null;      // the previous throw, shown faintly so you can correct your aim
 let fxTimer = null;
 let arrows = [];          // tower shots flying back at the catapult
 let aim = null;           // { sx, sy, x, y } while dragging
@@ -53,13 +54,31 @@ export function setup(apiFn, done) {
 }
 
 // ---------- screen geometry ----------
+// The camera: wide while you aim; as a shot nears the settlement it leans in on the impact, then eases back out.
+const camera = { z: 1, target: 1 };
+function focusZoom(w, h) { return h > w ? 2.1 : 1.45; } // portrait screens gain the most
+function fortressX() {
+  const xs = raid ? raid.level.cells.map((c) => c.bx + 0.5) : [6];
+  return (Math.min(...xs) + Math.max(...xs)) / 2;
+}
 function metrics() {
   const c = canvas();
   const w = c.clientWidth, h = c.clientHeight;
   // Fit the catapult and the settlement across the screen, with room above for high shots.
-  const scale = Math.min(w / (view.x1 - view.x0), (h - 150) / 11);
-  const groundY = Math.min(h - 140, h / 2 + scale * 5);
-  return { w, h, scale, groundY, sx: (x) => (x - view.x0) * scale, sy: (y) => groundY - y * scale };
+  const base = Math.min(w / (view.x1 - view.x0), (h - 150) / 11);
+  const zMax = focusZoom(w, h);
+  const k = Math.max(0, Math.min(1, (camera.z - 1) / (zMax - 1)));
+  const scale = base * camera.z;
+  const groundBase = Math.min(h - 140, h / 2 + base * 5);
+  const groundY = groundBase + k * (h * 0.12);
+  const x0 = view.x0 + k * ((fortressX() - (w / scale) / 2) - view.x0);
+  return { w, h, scale, groundY, sx: (x) => (x - x0) * scale, sy: (y) => groundY - y * scale };
+}
+function stepCamera() {
+  const d = camera.target - camera.z;
+  if (Math.abs(d) < 0.004) { camera.z = camera.target; return false; }
+  camera.z += d * 0.14;
+  return true;
 }
 
 function aimShot() {
@@ -101,6 +120,7 @@ function hash(i) {
 }
 
 function draw() {
+  if (stepCamera()) requestAnimationFrame(draw);
   const c = canvas();
   const dpr = Math.min(2, window.devicePixelRatio || 1);
   const { w, h, scale, groundY, sx, sy } = metrics();
@@ -141,15 +161,27 @@ function draw() {
   g.fillStyle = raid.catapultHp > 4 ? '#7fae5a' : '#c2553d';
   g.fillRect(cx - hpw / 2, cy - scale * 3.9, hpw * raid.catapultHp / raid.catapultMaxHp, 6);
 
-  // Aiming line: where the shot will go (ignoring wind, which pushes it a little)
-  if (arm) {
-    const speed = 9 + arm.power * 13;
-    const vx = Math.cos(arm.angle) * speed, vy = Math.sin(arm.angle) * speed;
-    g.fillStyle = 'rgba(255,230,180,.8)';
-    for (let t = 0.1; t < 1.4; t += 0.1) {
+  // Aiming line: where the shot will go (ignoring wind, which pushes it a little). Your last throw shows faintly.
+  const arc = (shot, color, r, upTo) => {
+    const speed = 9 + shot.power * 13;
+    const vx = Math.cos(shot.angle) * speed, vy = Math.sin(shot.angle) * speed;
+    g.fillStyle = color;
+    for (let t = 0.1; t < upTo; t += 0.1) {
       const x = raid.catapult.x + vx * t, y = raid.catapult.y + vy * t - GRAV * t * t / 2;
       if (y < 0) break;
-      g.beginPath(); g.arc(sx(x), sy(y), 2.2, 0, Math.PI * 2); g.fill();
+      g.beginPath(); g.arc(sx(x), sy(y), r, 0, Math.PI * 2); g.fill();
+    }
+  };
+  if (lastShot && !proj) arc(lastShot, 'rgba(255,230,180,.28)', 1.6, 4);
+  if (arm) {
+    arc(arm, 'rgba(255,230,180,.85)', 2.2, 1.6);
+    // power and angle, next to the catapult
+    g.font = 'bold 13px Georgia, serif'; g.fillStyle = '#f3e6cf'; g.textAlign = 'left';
+    g.fillText(`${Math.round(arm.power * 100)}% · ${Math.round(arm.angle * 180 / Math.PI)}°`, sx(raid.catapult.x) - 20, sy(raid.catapult.y) + scale * 1.6);
+    if (lastShot) {
+      const dp = Math.round((arm.power - lastShot.power) * 100), da = Math.round((arm.angle - lastShot.angle) * 180 / Math.PI);
+      g.fillStyle = 'rgba(243,230,207,.6)'; g.font = '11px Georgia, serif';
+      g.fillText(`last: ${dp >= 0 ? '+' : ''}${dp}% · ${da >= 0 ? '+' : ''}${da}°`, sx(raid.catapult.x) - 20, sy(raid.catapult.y) + scale * 1.6 + 14);
     }
   }
 
@@ -266,11 +298,13 @@ function playRecord(rec) {
       if (i >= rec.frames.length) {
         proj = null; burning = new Set();
         settleFx();
-        return towersFire(rec).then(resolve);
+        // hold on the wreckage a moment, ease back out, then the towers answer
+        return new Promise((r) => setTimeout(r, 900)).then(() => { camera.target = 1; draw(); return new Promise((r) => setTimeout(r, 450)); })
+          .then(() => towersFire(rec)).then(resolve);
       }
       const [step, changes, burn] = rec.frames[i++];
       for (const ch of changes) {
-        if (ch[0] === 'p') proj = [ch[1], ch[2], ch[3]];
+        if (ch[0] === 'p') { proj = [ch[1], ch[2], ch[3]]; if (proj[0] > (raid.catapult.x + fortressX()) / 2) { const cv = canvas(); camera.target = focusZoom(cv.clientWidth, cv.clientHeight); } }
         else poses.set(ch[0], [ch[1], ch[2], ch[3]]);
       }
       burning = new Set(burn);
@@ -338,7 +372,7 @@ function show(r, replay) {
   replayMode = replay;
   gone = new Set(replay ? [] : r.destroyed);
   setPoses(replay ? {} : r.poses);
-  burning = new Set(); proj = null; puffs = []; arrows = []; aim = null; parts = []; shake = 0;
+  burning = new Set(); proj = null; puffs = []; arrows = []; aim = null; parts = []; shake = 0; lastShot = null; camera.z = 1; camera.target = 1;
   $('raid').classList.remove('hidden');
   const portrait = window.innerHeight > window.innerWidth;
   $('raid-msg').textContent = replay ? '' : `Drag back from anywhere and let go to fire.${portrait ? ' Turn your phone sideways for a bigger view.' : ''}`;
@@ -376,6 +410,7 @@ async function fire() {
   const shot = aimShot();
   aim = null;
   if (!shot) return draw();
+  lastShot = shot;
   busy = true;
   try {
     raid.currentAmmo = raid.nextAmmo;

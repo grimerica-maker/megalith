@@ -316,3 +316,26 @@ button.icon { width: 42px; height: 42px; }
 .streak { margin: 4px 0 0; font-size: 14px; color: #ffcf8a; }
 .streak:empty { display: none; }
 .streak b { font-size: 18px; }
+.plot-grid div.flash { animation: cellglow .5s ease-in-out 2; }
+button.dim { opacity: .6; }
+/* Changes float up from the numbers they changed. */
+#res span { position: relative; }
+#res .delta { position: absolute; left: 50%; top: -2px; font-style: normal; font-weight: bold; font-size: 13px; pointer-events: none;
+  animation: floatup 1.6s ease-out forwards; text-shadow: 0 1px 3px #000; white-space: nowrap; }
+#res .delta.up { color: #b8e07a; } #res .delta.down { color: #ff9a7a; }
+@keyframes floatup { 0% { opacity: 0; transform: translate(-50%, 6px) scale(.8); } 15% { opacity: 1; transform: translate(-50%, 0) scale(1.15); } 100% { opacity: 0; transform: translate(-50%, -22px) scale(1); } }
+.exp-head { gap: 8px; }
+.exp-head > div { flex: 1; min-width: 0; font-size: 14px; line-height: 1.3; }
+.exp-head > span { flex: none; white-space: nowrap; }
+.exp-head button.link { min-height: 36px; }
+/* The settlement as a little scene: evening sky, the Dragon's glow, hills, earth below. */
+.plot-grid { position: relative; padding: 8px 6px 0; border-radius: 10px 10px 4px 4px;
+  background:
+    radial-gradient(circle at 84% 14%, rgba(255,200,150,.9) 0 3px, rgba(255,120,70,.35) 4px, rgba(255,90,40,0) 60px),
+    radial-gradient(120% 60% at 30% 100%, #2c2520 0 40%, transparent 41%),
+    radial-gradient(140% 70% at 85% 100%, #352a23 0 42%, transparent 43%),
+    linear-gradient(#4a1d16, #6b3423 40%, #3a2a26 75%, #2a2220);
+  border-bottom: 10px solid #4b3a2a; box-shadow: inset 0 -3px 0 #5e7a3f; }
+.plot-grid div { background: transparent; border-radius: 2px; }
+.plot-grid div.ground { background: rgba(255,240,210,.07); box-shadow: inset 0 0 0 1px rgba(255,240,210,.16); }
+.plot-grid div[data-k] { box-shadow: 0 2px 0 rgba(0,0,0,.35); }

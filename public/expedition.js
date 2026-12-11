@@ -324,8 +324,45 @@ function drawRoom() {
       if (tiles['112']) g.drawImage(tiles['112'], q * T, r * T, T, T); else rect(g, q * T, r * T, T, T, C.stone);
     }
     rect(g, 0, 0, W, H, 'rgba(70,45,25,.5)');
-    rect(g, 0, (ROWS - 1) * T + 6, W, T, 'rgba(20,14,10,.55)');
-    rect(g, 0, (ROWS - 1) * T + 6, W, 1, 'rgba(0,0,0,.6)');
+    // Courses of dressed stone: staggered blocks, each a slightly different shade, with dark mortar.
+    let seed = exp.id.length * 977 + exp.scene.length * 131;
+    const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+    const floorY = (ROWS - 1) * T + 6;
+    const bh = 9;
+    if (exp.id === 'scribes-cave') { // a cave: rough living rock, not masonry
+      for (let k = 0; k < 140; k++) {
+        const x = Math.floor(rnd() * W), y = Math.floor(rnd() * floorY), w = 6 + Math.floor(rnd() * 16), h = 4 + Math.floor(rnd() * 9);
+        const v = rnd();
+        g.fillStyle = v < 0.5 ? 'rgba(0,0,0,.09)' : 'rgba(255,235,200,.05)';
+        g.beginPath(); g.ellipse(x, y, w / 2, h / 2, rnd() * 3, 0, Math.PI * 2); g.fill();
+      }
+      for (let k = 0; k < 14; k++) { // fissures
+        let x = Math.floor(rnd() * W), y = Math.floor(rnd() * floorY * 0.8);
+        for (let j = 0; j < 8; j++) { rect(g, x, y, 1, 2, 'rgba(15,10,6,.4)'); x += Math.round(rnd() * 2 - 1); y += 2; }
+      }
+    }
+    for (let y = 0, row = 0; exp.id !== 'scribes-cave' && y < floorY; y += bh, row++) {
+      const bw = 16 + (row % 3) * 3, off = (row % 2) * (bw / 2);
+      for (let x = -off; x < W; x += bw) {
+        const v = rnd();
+        rect(g, x + 1, y + 1, bw - 1, bh - 1, v < 0.33 ? 'rgba(255,240,210,.05)' : v < 0.66 ? 'rgba(0,0,0,.06)' : 'rgba(0,0,0,0)');
+        rect(g, x, y, bw, 1, 'rgba(20,12,8,.28)');
+        rect(g, x, y, 1, bh, 'rgba(20,12,8,.22)');
+        if (v > 0.93) rect(g, x + 3 + Math.floor(rnd() * (bw - 8)), y + 3, 2 + Math.floor(rnd() * 3), 1, 'rgba(20,12,8,.35)'); // a crack
+      }
+    }
+    // Stains: green damp in the drowned temple, soot and age elsewhere, running down from the ceiling.
+    const stain = exp.id === 'drowned-temple' ? 'rgba(60,90,60,.16)' : 'rgba(30,20,12,.16)';
+    for (let k = 0; k < 9; k++) {
+      const x = Math.floor(rnd() * W), len = 12 + Math.floor(rnd() * 40), wd = 2 + Math.floor(rnd() * 5);
+      for (let j = 0; j < len; j += 2) rect(g, x + Math.round(Math.sin(j / 6 + k) * 1.5), j, wd - Math.floor(j / len * wd), 2, stain);
+    }
+    // A darker ceiling and floor, so the room has depth.
+    const ceil = g.createLinearGradient(0, 0, 0, 22); ceil.addColorStop(0, 'rgba(0,0,0,.45)'); ceil.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = ceil; g.fillRect(0, 0, W, 22);
+    rect(g, 0, floorY, W, T, 'rgba(20,14,10,.55)');
+    for (let x = 0; x < W; x += 12) rect(g, x + ((x / 12) % 2) * 6, floorY + 4, 7, 1, 'rgba(255,235,200,.06)'); // flagstones
+    rect(g, 0, floorY, W, 1, 'rgba(0,0,0,.6)');
   }
   // Things in the room: the back layer, then the rest, then water over everything it covers.
   for (const p of layers()) drawProp(g, p);

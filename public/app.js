@@ -494,6 +494,19 @@ function draw() {
     }
     ctx.restore();
   }
+  for (let i = floaters.length - 1; i >= 0; i--) {
+    const f = floaters[i], age = (t - f.born) / 1800;
+    if (age > 1) { floaters.splice(i, 1); continue; }
+    const [cx, cy] = tileTop(f.x, f.y);
+    ctx.save();
+    ctx.globalAlpha = age < 0.15 ? age / 0.15 : 1 - (age - 0.15) / 0.85;
+    ctx.font = `bold ${Math.max(5, 9 / Math.sqrt(cam.zoom))}px Georgia, serif`;
+    ctx.textAlign = 'center';
+    ctx.lineWidth = 2.5 / cam.zoom * 1.5; ctx.strokeStyle = 'rgba(20,12,8,.85)';
+    const y0 = cy - 14 - age * 16;
+    ctx.strokeText(f.text, cx, y0); ctx.fillStyle = f.color; ctx.fillText(f.text, cx, y0);
+    ctx.restore();
+  }
   const diamond = (cx, cy) => {
     ctx.beginPath();
     ctx.moveTo(cx, cy); ctx.lineTo(cx + TW / 2, cy + TH / 2); ctx.lineTo(cx, cy + TH); ctx.lineTo(cx - TW / 2, cy + TH / 2);
@@ -587,17 +600,31 @@ window.addEventListener('resize', () => requestAnimationFrame(draw));
 // ---------- interface ----------
 const RES_LABEL = { food: 'Food', stone: 'Stone', timber: 'Timber', ore: 'Orichalcum' };
 
+// Remember what the top bar last showed, so changes can float up as +3 / -20.
+let lastShown = null;
+function hudDeltas() {
+  const now = { ...me.resources, villagers: me.villagers, walls: me.fortify };
+  const out = {};
+  if (lastShown) for (const k of Object.keys(now)) { const d = Math.floor(now[k]) - Math.floor(lastShown[k] ?? now[k]); if (d) out[k] = d; }
+  lastShown = now;
+  return out;
+}
+
 function renderHud() {
+  const deltas = hudDeltas();
+  const pop = (k) => (deltas[k] ? `<i class="delta ${deltas[k] > 0 ? 'up' : 'down'}">${deltas[k] > 0 ? '+' : ''}${deltas[k]}</i>` : '');
   $('res').innerHTML = Object.entries(me.resources)
     .map(([k, v]) => {
       const full = me.storeCap && v >= me.storeCap;
       const inc = full ? '<small class="inc full">full</small>' : me.income && me.income[k] ? `<small class="inc">+${me.income[k]}/hr</small>` : '';
-      return `<span${full ? ' class="full" title="Your stores are full. Build a granary to hold more."' : ''}>${RES_LABEL[k]} <b>${v}</b>${inc}</span>`;
+      return `<span${full ? ' class="full" title="Your stores are full. Build a granary to hold more."' : ''}>${RES_LABEL[k]} <b>${v}</b>${inc}${pop(k)}</span>`;
     }).join('') +
-    `<span>Villagers <b>${me.villagers}</b>${me.idle ? ` <small>(${me.idle} free)</small>` : ''}</span><span>Walls <b>${me.fortify}</b></span>`;
+    `<span>Villagers <b>${me.villagers}</b>${me.idle ? ` <small>(${me.idle} free)</small>` : ''}${pop('villagers')}</span><span>Walls <b>${me.fortify}</b>${pop('walls')}</span>`;
   $('moves').innerHTML = Array.from({ length: me.movesPerDay }, (_, i) =>
     `<i class="${i < me.movesLeft ? 'on' : ''}"></i>`).join('');
-  $('btn-recruit').innerHTML = `Recruit <small>${me.nextRecruitCost} food</small>`;
+  const noRoom = me.villagers >= me.housing;
+  $('btn-recruit').innerHTML = noRoom ? 'Recruit <small>build a home first</small>' : `Recruit <small>${me.nextRecruitCost} food</small>`;
+  $('btn-recruit').classList.toggle('dim', noRoom || me.resources.food < me.nextRecruitCost);
   $('myth-dot').classList.toggle('hidden', !me.myth || me.myth.done);
   $('gather-dot').classList.toggle('hidden', !(me.idle > 0));
   $('btn-gather').innerHTML = (me.idle > 0 ? `Gather supplies <small>${me.idle} ${me.idle === 1 ? 'villager' : 'villagers'} idle</small>` : 'Gather supplies') + '<i class="dot" id="gather-dot"></i>';
@@ -955,13 +982,29 @@ async function act(path, data, okText) {
     }
     renderHud(); renderPanel(); renderKeeper();
     if (!$('plot').classList.contains('hidden')) renderPlot();
+    // A word over the island where it happened.
+    if (me.plot && path === '/api/fortify') floatText(me.plot.x, me.plot.y, '+1 wall', '#e8d9c0');
+    if (me.plot && path === '/api/recruit') floatText(me.plot.x, me.plot.y, '+1 villager', '#b8e07a');
+    if (me.work && (path === '/api/haul' || path === '/api/haul/party')) floatText(me.work.x, me.work.y, '+1 great stone', '#ffd770');
+    if (path === '/api/gather' && data) floatText(data.x, data.y, `${data.villagers} at work`, '#b8e07a');
   } catch (e) { play('fail'); say($('panel-msg'), e.message, true); say($('plot-msg'), e.message, true); }
+}
+
+// Words that rise from a square of the island and fade, drawn with the map.
+const floaters = [];
+function floatText(x, y, text, color) {
+  floaters.push({ x, y, text, color, born: performance.now() });
+  requestAnimationFrame(draw);
 }
 
 $('btn-fortify').onclick = () => act('/api/fortify', {}, 'Your sea wall is stronger.');
 $('btn-recruit').onclick = () => act('/api/recruit', {}, 'A new villager joins you.');
 $('btn-plot').onclick = () => { $('plot').classList.remove('hidden'); renderPlot(); };
 $('plot-close').onclick = () => $('plot').classList.add('hidden');
+
+function flashOpen() {
+  $('plot-grid').querySelectorAll('div.ground').forEach((c) => { c.classList.remove('flash'); void c.offsetWidth; c.classList.add('flash'); });
+}
 
 function renderPlot() {
   const kinds = Object.entries(world.buildings).filter(([, b]) => !b.fixed && !b.ruin);
@@ -994,6 +1037,12 @@ function renderPlot() {
       d.title = k ? world.buildings[k].label : 'Empty';
       d.onclick = () => {
         if (k && plotTool !== 'clear') { say($('plot-msg'), `${world.buildings[k].label}: ${world.buildings[k].job}`); return; }
+        if (!k && plotTool === 'clear') { say($('plot-msg'), 'Nothing here to clear. Pick a building to place.'); return; }
+        const b = plotTool !== 'clear' && world.buildings[plotTool];
+        if (b && !open) { say($('plot-msg'), 'Build from the ground up: pick one of the lit squares.', true); flashOpen(); return; }
+        if (b && b.ground && by > 0) { say($('plot-msg'), `The ${b.label.toLowerCase()} has to sit on the ground row.`, true); return; }
+        const short = b && Object.entries(b.cost).filter(([r, n]) => (me.resources[r] || 0) < n);
+        if (short && short.length) { say($('plot-msg'), `Not enough for a ${b.label.toLowerCase()}: need ${short.map(([r, n]) => `${n} ${RES_LABEL[r].toLowerCase()}`).join(' and ')}.`, true); return; }
         act('/api/block', { bx, by, kind: plotTool }, '');
       };
       grid.appendChild(d);
@@ -1462,7 +1511,7 @@ function renderSupplies() {
     const label = RES_LABEL[s.res];
     let ctl;
     if (crew) {
-      ctl = `<button data-r="${s.res}" data-n="${n - 1}" aria-label="One fewer on ${label}">−</button><span class="n">${n}</span>` +
+      ctl = `<button data-r="${s.res}" data-n="${n - 1}" ${n < 1 ? 'disabled' : ''} aria-label="One fewer on ${label}">−</button><span class="n">${n}</span>` +
         `<button data-r="${s.res}" data-n="${n + 1}" ${me.idle < 1 ? 'disabled' : ''} aria-label="One more on ${label}">+</button>`;
     } else {
       ctl = `<span class="n">0</span><button class="start" data-r="${s.res}" data-n="1" ${me.idle < 1 || me.movesLeft < 1 ? 'disabled' : ''}>Start <small>1 move</small></button>`;
@@ -1600,5 +1649,5 @@ $('myth-close').onclick = () => $('myth').classList.add('hidden');
 
 // A peek into the client for local test scripts only.
 if (location.hostname === 'localhost') {
-  window.__m = { get cam() { return cam; }, get world() { return world; }, get selected() { return selected; }, iso, HEIGHT, TW, TH, draw, get sparks() { return waterSparks.length; } };
+  window.__m = { get cam() { return cam; }, get world() { return world; }, get selected() { return selected; }, iso, HEIGHT, TW, TH, draw, doNext, todayList, get sparks() { return waterSparks.length; } };
 }
