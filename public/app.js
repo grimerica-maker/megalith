@@ -1040,7 +1040,9 @@ function renderHud() {
   $('moves').innerHTML = Array.from({ length: Math.max(me.movesPerDay, me.movesLeft) }, (_, i) =>
     `<i class="${i < me.movesLeft ? 'on' : ''}${i >= me.movesPerDay ? ' saved' : ''}"></i>`).join('');
   const noRoom = me.villagers >= me.housing;
-  $('btn-recruit').innerHTML = noRoom ? 'Recruit <small>build a home first</small>' : `Recruit <small>${me.nextRecruitCost} food</small>`;
+  // When the next villager costs more food than the stores can hold, say so: a granary comes first.
+  const overCap = !noRoom && me.storeCap && me.nextRecruitCost > me.storeCap && me.resources.food < me.nextRecruitCost;
+  $('btn-recruit').innerHTML = noRoom ? 'Recruit <small>build a home first</small>' : overCap ? `Recruit <small>${me.nextRecruitCost} food · build a granary</small>` : `Recruit <small>${me.nextRecruitCost} food</small>`;
   $('btn-recruit').classList.toggle('dim', noRoom || me.resources.food < me.nextRecruitCost);
   $('myth-dot').classList.toggle('hidden', !me.myth || me.myth.done);
   $('gather-dot').classList.toggle('hidden', !(me.idle > 0));
@@ -1685,6 +1687,11 @@ $('btn-recruit').onclick = () => {
   if (me.villagers >= me.housing) {
     plotTool = 'home'; $('plot').classList.remove('hidden'); renderPlot();
     say($('plot-msg'), `Every home is full (${me.villagers} of ${me.housing}). A home makes room for 2 more: tap a lit square to build one.`);
+    return;
+  }
+  if (me.storeCap && me.nextRecruitCost > me.storeCap && me.resources.food < me.nextRecruitCost) {
+    plotTool = 'granary'; $('plot').classList.remove('hidden'); renderPlot();
+    say($('plot-msg'), `The next villager needs ${me.nextRecruitCost} food, but your stores only hold ${me.storeCap}. Each granary holds 100 more: tap a lit square to build one.`);
     return;
   }
   if (me.resources.food < me.nextRecruitCost) { say($('panel-msg'), `The next villager needs ${me.nextRecruitCost} food; you have ${Math.floor(me.resources.food)}. Put more villagers on the fields.`, true); return; }
