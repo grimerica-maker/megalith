@@ -181,8 +181,8 @@ export function applyFlood(db, playerId, n, now) {
   for (const c of db.prepare('SELECT x, y, villagers FROM crews WHERE player_id = ? ORDER BY villagers DESC').all(playerId)) {
     const keep = Math.min(c.villagers, room);
     room -= keep;
-    if (keep) db.prepare('UPDATE crews SET villagers = ? WHERE player_id = ? AND x = ? AND y = ?').run(keep, playerId, c.x, c.y);
-    else db.prepare('DELETE FROM crews WHERE player_id = ? AND x = ? AND y = ?').run(playerId, c.x, c.y);
+    // Sites with nobody left stay yours, empty, so putting people back next season is free.
+    db.prepare('UPDATE crews SET villagers = ? WHERE player_id = ? AND x = ? AND y = ?').run(keep, playerId, c.x, c.y);
   }
   db.prepare(`INSERT OR REPLACE INTO season_results (season, player_id, house, score, tier, parts, stage, at, seen)
               VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0)`).run(n, playerId, p.house, result.score, t.id, JSON.stringify(result.parts), stage, now);

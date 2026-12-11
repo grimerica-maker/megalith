@@ -186,6 +186,97 @@ export const MYTHS = [
 
   tablet('great-warning', 'The great warning', ['✶', '↺', '⊕', '⇅', '≈', '▲'], ['☾', '◉', '⌂'],
     'The great warning: "The star returns; the earth turns over; the waters reach the mountain."'),
+
+  // Added Dec 2026 so a season of 84 days rarely repeats a myth.
+  riddle('stones-thrown', 'The stones of the mother', 'From a Greek story of the flood that only two survived',
+    'When the waters went down, a man and his wife came down from the mountain alone. They asked the oracle how the world could have people again. The answer: throw the bones of your great mother behind you. The wife was afraid to wrong the dead. The man understood: the earth is the mother of all, and her bones are the stones. They threw stones over their shoulders without looking back, and where they fell, people rose.',
+    'What were "the bones of the great mother"?',
+    ['The bones of their own mothers', 'Stones, the bones of the earth', 'The bones of the animals drowned', 'Seeds from the old fields'],
+    1, 'The stones of the mother: after the flood, two survivors threw stones behind them, and the stones became people.'),
+
+  tablet('moon-waters', 'The tide tablet', ['☾', '≈', '↺', '▲'], ['✕', '◉', '⊓'],
+    'The tide tablet: "The moon, the waters return to the mountain."'),
+
+  riddle('channels', 'The father\'s walls and the son\'s channels', 'From an old story far in the east',
+    'The waters rose and would not go down. A great man was sent to stop them, and for nine years he built walls and dams. The waters only rose higher behind them and broke through. His son was sent after him. He did not build walls. He dug channels and cleared the rivers so the water could run to the sea. In thirteen years the land was dry.',
+    'Why did the son succeed where his father failed?',
+    ['He built higher and stronger walls', 'He led the water away to the sea instead of holding it back', 'He prayed for the rain to stop', 'He moved the people to the mountains'],
+    1, 'The father\'s walls and the son\'s channels: you cannot hold back the waters. You can only give them a road to the sea.'),
+
+  tablet('sun-fire-sky', 'The burning-sky tablet', ['☼', '✕', '◠', '⋔'], ['☾', '≈', '⌂'],
+    'The burning-sky tablet: "The sun, fire in the sky, the people."'),
+
+  riddle('hollow-mill', 'The one who climbed into the mill', 'From the old songs of the far north',
+    'When the first giant was slain, so much blood ran from him that it drowned all his kin, every one but one. That one and his wife climbed into a hollow wooden thing, a mill-box some say, others a boat, and so they floated while the rest went under. From those two came all the frost giants after.',
+    'How did the last giant and his wife survive?',
+    ['They climbed the tallest mountain', 'They floated in a hollow wooden thing', 'They hid in a cave under the ice', 'They swam until the blood dried'],
+    1, 'The one who climbed into the mill: even the giants had a flood, and only those who floated lived.'),
+
+  tablet('seed-gate', 'The vault-gate tablet', ['◉', '⊓', '⌂', '∴'], ['✶', '≈', '▲'],
+    'The vault-gate tablet: "The seed behind the gate of the house for many years."'),
+
+  riddle('lost-academies', 'The land of the first poets', 'From a southern tradition of lands lost to the sea',
+    'Before the sea came, the old poets say, there was a land far to the south, with rivers and mountains and many cities. There the first two gatherings of poets met, each lasting thousands of years, and all their songs were written down. Twice the sea rose and took the land. The books went with it, and only a third gathering, on the new shore, kept anything at all.',
+    'What do the poets say was lost with the southern land?',
+    ['Its gold and its kings', 'The first two gatherings of poets and their books', 'The first ships ever built', 'Nothing; the people carried everything away'],
+    1, 'The land of the first poets: twice the sea took the land of the first poets, and their books with it.'),
+
+  tablet('earth-sky-turn', 'The tilted-sky tablet', ['◠', '⇅', '⊕', '✶'], ['◉', '⌂', '⋔'],
+    'The tilted-sky tablet: "The sky turns over the earth, the star."'),
+
+  riddle('winter-enclosure', 'The enclosure against the winter', 'From an old Persian book of the first king',
+    'The god warned the good king: a winter is coming, fierce and deadly, with snow on the highest mountains and floods when it melts. Build an enclosure as long as a riding-ground on every side. Bring into it the seed of the best men and women, of every kind of beast, of every plant and every food. Make streets and a door and a window that shines by itself.',
+    'What was the enclosure built to protect?',
+    ['The king\'s treasure', 'The seed of the best people, animals and plants', 'The temple fire', 'The horses of the army'],
+    1, 'The enclosure against the winter: when the great cold came, the king walled away the seed of every good thing.'),
+
+  tablet('people-gate-house', 'The shelter tablet', ['⋔', '⊓', '⌂', '▲'], ['✕', '☼', '≈'],
+    'The shelter tablet: "The people at the gate of the house on the mountain."'),
+
+  riddle('nutshell', 'The nutshell boat', 'From an old Baltic tale',
+    'The highest god looked out of his window and saw only wickedness. He sent two giants, Water and Wind, and for twenty days and nights they wrecked the earth. Only a few people and animals were left, clinging to the top of the highest mountain. The god was eating nuts. He dropped a shell, and it fell on the peak, and the people climbed in and floated until the waters fell.',
+    'What became the boat that saved the last people?',
+    ['A hollowed tree', 'A shell the god dropped while eating nuts', 'The roof of a temple', 'A great fish'],
+    1, 'The nutshell boat: the last people floated away in a nutshell dropped from heaven.'),
+
+  tablet('fire-waters-earth', 'The two ruins tablet', ['✕', '≈', '⊕', '↺'], ['☾', '⊓', '◉'],
+    'The two ruins tablet: "Fire, the waters, the earth: they return."'),
+
+  riddle('monster-lake', 'The monster in the lake', 'From a Welsh legend',
+    'In a lake lived a monster, and when it thrashed, the lake burst its banks and drowned the land. At last a great flood came that drowned everyone but two, a man and a woman, who escaped in a ship without sails. Afterward the strongest oxen were brought, and they dragged the monster out of the lake and far into the hills, so that the waters would never rise again.',
+    'How did the people stop the lake from flooding again?',
+    ['They drained the lake into the sea', 'Oxen dragged the monster out and away', 'They built a wall around the lake', 'They gave the monster gold'],
+    1, 'The monster in the lake: the floods stopped only when the beast in the deep was dragged out into the hills.'),
+
+  tablet('moon-many-years', 'The long-count tablet', ['☾', '☼', '∴', '↺'], ['▲', '⋔', '✕'],
+    'The long-count tablet: "The moon and the sun, many years, return."'),
+
+  riddle('floating-skin', 'The man on the floating skin', 'From an old Greek story of the founder of Troy',
+    'When the great flood came to his island, he did not build a ship. He took a skin, sewed it tight, filled it with air and tied himself to it. The sea carried him far across the water, and he came ashore on a strange coast where he founded a new city, which later grew into a famous one.',
+    'What did he use to survive the flood?',
+    ['A raft of logs', 'A sewn skin filled with air', 'A hollowed log', 'He climbed a tree'],
+    1, 'The man on the floating skin: one man rode out the flood on a sewn skin full of air, and founded a city on a far shore.'),
+
+  tablet('star-sky-fire', 'The falling-star tablet', ['✶', '◠', '✕', '⊕'], ['◉', '⌂', '☾'],
+    'The falling-star tablet: "The star from the sky, fire on the earth."'),
+
+  tablet('seed-sun-return', 'The planting tablet', ['◉', '☼', '↺', '⋔'], ['⊓', '≈', '⇅'],
+    'The planting tablet: "The seed, the sun returns, the people."'),
+
+  tablet('waters-gate-house', 'The flood-door tablet', ['≈', '⊓', '⌂', '⋔'], ['✶', '☾', '▲'],
+    'The flood-door tablet: "The waters at the gate of the house of the people."'),
+
+  tablet('mountain-many-years', 'The patient mountain tablet', ['▲', '∴', '◉', '⌂'], ['✕', '◠', '↺'],
+    'The patient mountain tablet: "On the mountain, for many years, the seed in the house."'),
+
+  tablet('sky-moon-turns', 'The wandering-moon tablet', ['◠', '☾', '⇅', '≈'], ['☼', '⊓', '⋔'],
+    'The wandering-moon tablet: "In the sky the moon turns over; the waters."'),
+
+  tablet('people-return', 'The homecoming tablet', ['⋔', '↺', '⊕', '◉'], ['✶', '✕', '▲'],
+    'The homecoming tablet: "The people return to the earth with the seed."'),
+
+  tablet('gate-star-many', 'The watchers\' tablet', ['⊓', '✶', '∴', '⋔'], ['≈', '⌂', '☼'],
+    'The watchers\' tablet: "At the gate, the star, many years, the people watch."'),
 ];
 
 // Today's myth for a given season day (1-based). The list loops if the season is longer.
