@@ -48,8 +48,11 @@ EOF
 fi
 
 cp "$APP_DIR/deploy/megalith.service" /etc/systemd/system/megalith.service
+# Auto-update: every 5 minutes, pull new code from GitHub and restart if it changed.
+cp "$APP_DIR/deploy/megalith-update.service" "$APP_DIR/deploy/megalith-update.timer" /etc/systemd/system/
 sed "s/^SITE /$SITE /" "$APP_DIR/deploy/Caddyfile" > /etc/caddy/Caddyfile
 systemctl daemon-reload
+systemctl enable --now megalith-update.timer
 systemctl enable --now megalith
 systemctl restart megalith
 systemctl reload caddy || systemctl restart caddy
