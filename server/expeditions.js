@@ -20,12 +20,29 @@ export const ITEMS = {
   oil: { label: 'Jar of oil', icon: 'jar' },
   key: { label: 'Star key', icon: 'key' },
   disc: { label: 'Bronze disc', icon: 'disc' },
+  rope: { label: 'Coil of rope', icon: 'rope' },
+  hook: { label: 'Bronze hook', icon: 'hook' },
+  grapnel: { label: 'Rope and hook', icon: 'grapnel' },
+  mirror: { label: 'Bronze mirror', icon: 'mirror' },
 };
 
 const SIGNS = ['Lion', 'Water-bearer', 'Bull', 'Scorpion'];
 const has = (s, item) => s.items.includes(item);
 const give = (s, item) => { if (!has(s, item)) s.items.push(item); };
 const drop = (s, item) => { s.items = s.items.filter((i) => i !== item); };
+
+// The five stars on the cave door, as offsets in the door; the ceiling shows the same shape with the order.
+const STAR_POS = [[0.2, 0.3], [1.5, 0.1], [2.1, 1.1], [1.0, 1.6], [0.4, 2.4]];
+const STAR_ORDER = [3, 0, 4, 1, 2]; // press these star numbers, in this order
+function pressStar(s, i) {
+  const seq = s.flags.seq || [];
+  if (seq.includes(i)) return 'That star is already pressed in.';
+  if (STAR_ORDER[seq.length] !== i) { s.flags.seq = []; return 'The star sinks in, then every star pops back out with a grinding sound. Wrong order.'; }
+  s.flags.seq = [...seq, i];
+  if (s.flags.seq.length === STAR_ORDER.length) { s.flags.doorOpen = true; return 'The last star sinks in. Something heavy shifts inside the rock, and the door rolls aside.'; }
+  return 'The star sinks into the stone with a click, and stays.';
+}
+export const STAR_LAYOUT = { pos: STAR_POS, order: STAR_ORDER };
 
 export const EXPEDITIONS = {
   'drowned-temple': {
@@ -35,6 +52,7 @@ export const EXPEDITIONS = {
     sites: sitesFrom([8, 21]),
     start: 'gate',
     reward: { stone: 15, timber: 10, food: 15, ore: 5 },
+    prize: 'a sealed tablet',
     fragment: {
       title: 'The Star Chamber',
       text: 'The priests set the dial in the drowned temple to the Lion. The Lion rising with the sun, and the great waves beneath it: that was the sky the last time the Dragon came. Half a turn of the heavens later, it comes again.',
@@ -164,6 +182,149 @@ export const EXPEDITIONS = {
       },
     },
   },
+  'scribes-cave': {
+    id: 'scribes-cave',
+    title: 'The Scribe\'s Cave',
+    blurb: 'High in a cliff above the plain there is a cave mouth no one can reach. The old songs say a scribe hid his books there, above where the waters could climb.',
+    sites: sitesFrom([14, 13]),
+    start: 'ledge',
+    reward: { stone: 12, timber: 15, food: 15, ore: 5 },
+    prize: 'the scribe\'s book',
+    fragment: {
+      title: 'The Scribe\'s Book',
+      text: 'The Watchers taught men the paths of the lights of heaven, and the scribe wrote them down. When the lights leave their paths and the star of fire returns, the waters rise. So he hid his books high in the rock, where the waters could not reach, for whoever would climb to find them.',
+    },
+    scenes: {
+      ledge: {
+        name: 'The cliff ledge',
+        intro: 'A narrow ledge halfway up a cliff. Far above, a dark cave mouth. A ladder hangs from it, pulled up and tied off out of reach.',
+        bg: 'cliff',
+        props: {
+          ladder: {
+            sprite: (s) => (s.flags.ladderDown ? 'px:ladder_down' : 'px:ladder_up'),
+            x: 5, y: (s) => (s.flags.ladderDown ? 0.6 : 0.2), w: 1, h: (s) => (s.flags.ladderDown ? 5.2 : 2.2),
+            tap: (s) => {
+              if (s.flags.ladderDown) { s.scene = 'mouth'; return null; }
+              return 'The ladder hangs from the cave mouth, high above your head. Someone pulled it up after them and tied it off.';
+            },
+            use: {
+              rope: () => 'You throw the coil up. It slaps the rock and falls back. Nothing for it to catch on.',
+              hook: () => 'The hook alone clatters off the cliff. You would need a line on it.',
+              grapnel: (s) => { s.flags.ladderDown = true; drop(s, 'grapnel'); return 'You swing the hook up. It catches a rung on the third throw. You pull, the old knot gives, and the ladder comes rattling down the rock.'; },
+            },
+          },
+          rope: {
+            sprite: 'px:rope', x: 1.6, y: 5.3, w: 1, h: 0.7,
+            show: (s) => !s.flags.ropeTaken,
+            tap: (s) => { s.flags.ropeTaken = true; give(s, 'rope'); return 'A coil of rope, left by whoever came up here before you. Still strong.'; },
+          },
+          jar: {
+            sprite: 'px:shards', x: 8.6, y: 5.4, w: 1.2, h: 0.6,
+            tap: (s) => {
+              if (s.flags.hookTaken) return 'The shards of a broken water jar.';
+              s.flags.hookTaken = true; give(s, 'hook');
+              return 'A broken water jar. Among the shards is a bronze hook, the kind used to hang a lamp.';
+            },
+          },
+          view: {
+            sprite: 'px:plain', x: 9.8, y: 2.2, w: 2.2, h: 2.6,
+            tap: () => 'Below, the plain runs to the sea. From this high, you can see how far the water would have to climb.',
+          },
+        },
+        combine: {
+          'hook+rope': (s) => { drop(s, 'hook'); drop(s, 'rope'); give(s, 'grapnel'); return 'You knot the rope to the bronze hook. Something to throw.'; },
+        },
+      },
+      mouth: {
+        name: 'The painted cave',
+        intro: 'A dry cave. A beam of sun falls through the mouth onto a bare stone stand. Past it, a stone door carved with five stars. The ceiling is lost in shadow.',
+        dark: (s) => !s.flags.mirrorSet,
+        props: {
+          down: {
+            sprite: 'px:mouth', x: 0, y: 1.6, w: 1.5, h: 4.4,
+            tap: (s) => { s.scene = 'ledge'; return null; },
+          },
+          beam: {
+            sprite: 'px:beam', x: 1.4, y: 0, w: 2.2, h: 5.2, back: true, light: true,
+            tap: () => 'A shaft of sunlight from the cave mouth. Dust turns slowly in it.',
+          },
+          stand: {
+            sprite: (s) => (s.flags.mirrorSet ? 'px:stand_mirror' : 'px:stand'), x: 3.1, y: 4.2, w: 0.9, h: 1.6, light: true,
+            tap: (s) => {
+              if (s.flags.mirrorSet) { s.flags.mirrorSet = false; give(s, 'mirror'); return 'You lift the mirror off its stand. The ceiling sinks back into shadow.'; }
+              return 'A bare stone stand in the sunbeam, with a slot cut in the top. Something tall and flat would fit.';
+            },
+            use: { mirror: (s) => { s.flags.mirrorSet = true; drop(s, 'mirror'); return 'You set the mirror in the slot and tilt it. The sunbeam leaps up onto the ceiling.'; } },
+          },
+          mirror: {
+            sprite: 'px:mirror_floor', x: 6.2, y: 5.5, w: 0.9, h: 0.5,
+            show: (s) => !s.flags.mirrorTaken,
+            tap: (s) => { s.flags.mirrorTaken = true; give(s, 'mirror'); return 'Half buried in the dust: a round mirror of polished bronze.'; },
+          },
+          ceiling: {
+            sprite: (s) => (s.flags.mirrorSet ? 'px:sky_lit' : 'px:sky_dark'), x: 4.2, y: 0.2, w: 4.4, h: 1.8, light: true,
+            tap: (s) => (s.flags.mirrorSet
+              ? 'In the reflected light the ceiling shows five stars in the same shape as on the door. Beside each one is a row of dots: one, two, three, four, five.'
+              : 'Something is painted up there, but it is too dim to make out.'),
+          },
+          ...Object.fromEntries(STAR_POS.map(([x, y], i) => [`star${i}`, {
+            sprite: (s) => ((s.flags.seq || []).includes(i) ? 'px:star_on' : 'px:star'), x: 8.2 + x, y: 2.4 + y, w: 0.55, h: 0.55,
+            show: (s) => !s.flags.doorOpen,
+            tap: (s) => pressStar(s, i),
+          }])),
+          door: {
+            sprite: (s) => (s.flags.doorOpen ? 'px:arch' : 'px:stone_door'), x: 8, y: 2.2, w: 3, h: 3.8, back: true,
+            tap: (s) => {
+              if (s.flags.doorOpen) { s.scene = 'library'; return null; }
+              return 'A slab of stone with five stars carved into it. Each star can be pressed in.';
+            },
+          },
+          note: {
+            sprite: 'px:scroll', x: 4.6, y: 5.4, w: 0.8, h: 0.55,
+            tap: () => 'A priest\'s tally, scratched on reed paper: "Jars broken: 31. One left. The door will not open for us."',
+          },
+        },
+      },
+      library: {
+        name: 'The scribe\'s room',
+        intro: 'A small room of niches cut in the rock. Broken clay jars cover the floor. A thin crack of sunlight comes down from somewhere above.',
+        props: {
+          back: {
+            sprite: 'px:arch', x: 0.2, y: 3, w: 1.4, h: 3,
+            tap: (s) => { s.scene = 'mouth'; return null; },
+          },
+          crack: {
+            sprite: 'px:crack', x: 6.3, y: 0, w: 0.8, h: 2.6, light: true,
+            tap: () => 'A crack in the rock, high up. A thin line of sunlight comes through it and lands on the far niche.',
+          },
+          niches: {
+            sprite: 'px:niches', x: 2, y: 1.2, w: 3.4, h: 3.4,
+            tap: () => 'Niche after niche, all empty. The jars that stood in them lie smashed on the floor. Someone was thorough.',
+          },
+          shards: {
+            sprite: 'px:shards', x: 3, y: 5.4, w: 2.2, h: 0.6,
+            tap: () => 'Broken jars. Whatever was written inside them was burned. Ash and black edges.',
+          },
+          jar: {
+            sprite: (s) => (s.flags.sealSoft ? 'px:jar_open' : 'px:jar_sealed'), x: 8.4, y: 3.3, w: 0.9, h: 1.3, light: true,
+            show: (s) => !s.done,
+            tap: (s) => {
+              if (!s.flags.sealSoft) return 'One jar survived, in the highest niche. Its mouth is sealed with black pitch, hard as stone.';
+              s.done = true;
+              return 'The pitch peels away. Inside, rolled tight and dry, are leaves of writing. The scribe\'s book. You wrap it in your cloak and climb down.';
+            },
+            use: {
+              mirror: (s) => { s.flags.sealSoft = true; return 'You catch the line of sunlight from the crack and hold it on the seal. Slowly the pitch softens and starts to run.'; },
+            },
+          },
+          niche: {
+            sprite: 'px:niche', x: 8.1, y: 3.1, w: 1.5, h: 1.7, back: true,
+            tap: () => 'The highest niche. The light from the crack lands just below it.',
+          },
+        },
+      },
+    },
+  },
 };
 
 export function allSites() {
@@ -187,9 +348,10 @@ export function view(exp, s, message = null) {
   const sc = exp.scenes[s.scene];
   const props = Object.entries(sc.props)
     .filter(([, p]) => !p.show || p.show(s))
-    .map(([id, p]) => ({ id, sprite: val(p.sprite, s), x: p.x, y: p.y, w: p.w, h: p.h, under: !!p.under, light: !!p.light, dial: p.dial ? (s.flags.dial ?? null) : undefined }));
+    .map(([id, p]) => ({ id, sprite: val(p.sprite, s), x: val(p.x, s), y: val(p.y, s), w: val(p.w, s), h: val(p.h, s), under: !!p.under, back: !!p.back, light: !!p.light, dial: p.dial ? (s.flags.dial ?? null) : undefined }));
   return {
-    id: exp.id, title: exp.title, scene: s.scene, sceneName: sc.name, intro: sc.intro,
+    id: exp.id, title: exp.title, scene: s.scene, sceneName: sc.name, intro: sc.intro, bg: sc.bg || 'wall',
+    stars: s.scene === 'mouth' && s.flags.mirrorSet ? STAR_LAYOUT : null,
     dark: sc.dark ? sc.dark(s) : false, lit: s.items.includes('lit'),
     props, items: s.items.map((i) => ({ id: i, ...ITEMS[i] })),
     message, done: s.done, signs: SIGNS,
@@ -227,10 +389,20 @@ export function act(db, playerId, id, propId, itemId, now = Date.now()) {
   const s = load(db, playerId, id) || fail('Set out on the expedition first.');
   if (s.done) return view(exp, s, 'You have already been through here.');
   const sc = exp.scenes[s.scene];
-  const p = sc.props[propId];
-  if (!p || (p.show && !p.show(s))) fail('There is nothing like that here.');
   let msg;
   const before = s.scene;
+  if (String(propId).startsWith('bag:')) {
+    // Using one thing you carry on another.
+    const other = propId.slice(4);
+    if (!itemId || !s.items.includes(itemId) || !s.items.includes(other)) fail('You are not carrying that.');
+    const key = [itemId, other].sort().join('+');
+    const fn = Object.values(exp.scenes).map((x) => x.combine && x.combine[key]).find(Boolean);
+    msg = fn ? fn(s) : `The ${ITEMS[itemId].label.toLowerCase()} and the ${ITEMS[other].label.toLowerCase()} don't go together.`;
+    save(db, playerId, id, s);
+    return view(exp, s, msg);
+  }
+  const p = sc.props[propId];
+  if (!p || (p.show && !p.show(s))) fail('There is nothing like that here.');
   if (itemId) {
     if (!s.items.includes(itemId)) fail('You are not carrying that.');
     const fn = p.use && p.use[itemId];
@@ -243,7 +415,7 @@ export function act(db, playerId, id, propId, itemId, now = Date.now()) {
     for (const [res, n] of Object.entries(exp.reward)) db.prepare(`UPDATE players SET ${res} = ${res} + ? WHERE id = ?`).run(n, playerId);
     db.prepare('INSERT OR IGNORE INTO lore (player_id, key, at) VALUES (?, ?, ?)').run(playerId, `exp:${exp.id}`, now);
     const what = Object.entries(exp.reward).map(([k, n]) => `${n} ${k === 'ore' ? 'orichalcum' : k}`).join(', ');
-    db.prepare('INSERT INTO events (player_id, at, text) VALUES (?, ?, ?)').run(playerId, now, `You came back from ${exp.title} with a sealed tablet, and ${what}. It is in your Codex under Fragments.`);
+    db.prepare('INSERT INTO events (player_id, at, text) VALUES (?, ?, ?)').run(playerId, now, `You came back from ${exp.title} with ${exp.prize}, and ${what}. It is in your Codex under Fragments.`);
   }
   save(db, playerId, id, s);
   return view(exp, s, msg);
