@@ -561,3 +561,107 @@ test('new players start with stone and food crews, free', () => {
   game.starterCrews(db, pid, now); // never twice
   assert.equal(game.playerView(db, pid, now).crews.length, 2);
 });
+
+test('season clock across seasons: 11 disasters a season, the Flood on day 85', () => {
+  assert.equal(season.disasterDay(1), 8);
+  assert.equal(season.disasterDay(11), 78);
+  assert.equal(season.disasterDay(12), 84 + 8, 'season 2 starts its own count');
+  assert.equal(season.disaster(12).wallsNeeded, 3, 'walls needed reset each season');
+  assert.equal(season.floodsBy(84), 0);
+  assert.equal(season.floodsBy(85), 1);
+  const v = season.dragonView('2027-02-28', false); // day 84
+  assert.equal(v.floodIn, 1);
+  assert.equal(v.next, null);
+  const v2 = season.dragonView('2027-03-01', false); // day 85 = season 2, day 1
+  assert.equal(v2.season, 2);
+  assert.equal(v2.day, 1);
+});
+
+test('the Great Flood: a prepared settlement comes through, an unprepared one is washed away, ruins carry over', () => {
+  const db = openDb(':memory:');
+  const now = Date.parse('2026-12-11T18:00:00Z');
+  const ready = newPlayer(db, 'ready@example.com', now);
+  const careless = newPlayer(db, 'careless@example.com', now);
+  game.joinHouse(db, ready, 'Ready', 'atlas', now);
+  game.joinHouse(db, careless, 'Careless', 'gadeirus', now);
+  for (const id of [ready, careless]) {
+    db.prepare('UPDATE players SET stone = 500, timber = 500, food = 300, ore = 20 WHERE id = ?').run(id);
+    game.placeBlock(db, id, 0, 0, 'wall_stone', now);
+    game.placeBlock(db, id, 1, 0, 'home', now);
+  }
+  game.placeBlock(db, ready, 2, 0, 'shelter', now);
+  game.placeBlock(db, ready, 3, 0, 'vault', now);
+  db.prepare('UPDATE players SET fortify = 60, hauled = 30 WHERE id = ?').run(ready);
+  // Skip the weekly disasters for this test: mark them all seen.
+  db.prepare('UPDATE players SET disasters_seen = 11').run();
+  const after = Date.parse('2027-03-01T15:00:00Z'); // dawn of day 85
+  const r = game.playerView(db, ready, after), c = game.playerView(db, careless, after);
+  const fr = game.floodView(db, ready), fc = game.floodView(db, careless);
+  assert.equal(fr.season, 1);
+  assert.ok(fr.score > fc.score);
+  assert.ok(['unbroken', 'survived'].includes(fr.tier.id), fr.tier.id);
+  assert.equal(fc.tier.id, 'lost');
+  assert.equal(r.fortify, 0, 'walls reset for the new season');
+  assert.equal(r.hauled, 0);
+  assert.ok(r.blocks.some((b) => b.kind === 'shelter') && r.blocks.some((b) => b.kind === 'vault'));
+  assert.ok(c.blocks.every((b) => ['ruin', 'banner'].includes(b.kind)), 'the careless settlement is all ruins');
+  assert.ok(c.resources.stone < 50);
+  assert.ok(c.villagers >= 3);
+  assert.equal(fr.houses.length, 2);
+  // Clearing a ruin gives stone back.
+  const ruin = c.blocks.find((b) => b.kind === 'ruin' && !c.blocks.some((u) => u.bx === b.bx && u.by === b.by + 1));
+  const before = c.resources.stone;
+  game.placeBlock(db, careless, ruin.bx, ruin.by, 'clear', after);
+  assert.equal(game.playerView(db, careless, after).resources.stone, before + 3);
+  assert.throws(() => game.placeBlock(db, careless, 5, 0, 'ruin', after), /can't build/);
+  // The flood only happens once, and the screen goes away when seen.
+  game.playerView(db, careless, after + 3600000);
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM season_results').get().n, 2);
+  game.floodSeen(db, careless);
+  assert.equal(game.floodView(db, careless), null);
+});
+
+import * as chat from '../server/chat.js';
+
+test('House chat: only your House reads it, with limits and reports', () => {
+  const db = openDb(':memory:');
+  const now = Date.parse('2026-12-11T18:00:00Z');
+  const ids = ['a', 'b', 'c', 'd', 'e'].map((x) => newPlayer(db, `chat-${x}@example.com`, now));
+  ids.forEach((id, i) => game.joinHouse(db, id, `Chatter${i}`, i < 4 ? 'atlas' : 'azaes', now));
+  const m = chat.post(db, ids[0], '  Hello   House  ', now);
+  assert.equal(m.text, 'Hello House');
+  assert.throws(() => chat.post(db, ids[0], 'again', now + 1000), /Slow down/);
+  assert.throws(() => chat.post(db, ids[1], 'x'.repeat(300), now), /under 280/);
+  assert.throws(() => chat.post(db, ids[1], '   ', now), /Write something/);
+  assert.equal(chat.list(db, 'atlas').length, 1);
+  assert.equal(chat.list(db, 'azaes').length, 0, 'other Houses cannot read it');
+  assert.throws(() => chat.report(db, ids[4], m.id, now), /No such message/);
+  assert.throws(() => chat.report(db, ids[0], m.id, now), /own message/);
+  chat.report(db, ids[1], m.id, now); chat.report(db, ids[2], m.id, now);
+  assert.equal(chat.list(db, 'atlas').length, 1);
+  assert.equal(chat.report(db, ids[3], m.id, now).hidden, true);
+  assert.equal(chat.list(db, 'atlas').length, 0, 'three reports hide it');
+  db.prepare('UPDATE players SET chat_banned = 1 WHERE id = ?').run(ids[1]);
+  assert.throws(() => chat.post(db, ids[1], 'hi', now + 10000), /switched off/);
+});
+
+import * as admin from '../server/admin.js';
+
+test('admin: only listed emails, stats add up', () => {
+  const db = openDb(':memory:');
+  const now = Date.parse('2026-12-11T18:00:00Z');
+  const boss = newPlayer(db, 'Boss@Example.com', now);
+  const other = newPlayer(db, 'other@example.com', now);
+  game.joinHouse(db, boss, 'Boss', 'atlas', now);
+  process.env.ADMIN_EMAILS = 'boss@example.com, someone@else.com';
+  assert.equal(admin.isAdmin(db, boss), true);
+  assert.equal(admin.isAdmin(db, other), false);
+  delete process.env.ADMIN_EMAILS;
+  assert.equal(admin.isAdmin(db, boss), false, 'nobody is admin unless listed');
+  const s = admin.stats(db, now);
+  assert.equal(s.totals.players, 2);
+  assert.equal(s.totals.joined, 1);
+  assert.equal(s.days.length, 14);
+  assert.equal(s.funnel[0].reached, 2);
+  assert.equal(s.houses.length, 4);
+});
