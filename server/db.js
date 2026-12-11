@@ -166,6 +166,7 @@ export function migrate(db) {
     'ALTER TABLE players ADD COLUMN streak INTEGER NOT NULL DEFAULT 0',
     'ALTER TABLE players ADD COLUMN streak_day TEXT',
     'ALTER TABLE players ADD COLUMN last_seen INTEGER',
+    'ALTER TABLE plot_blocks ADD COLUMN placed_at INTEGER NOT NULL DEFAULT 0',
   ]) {
     try { db.exec(sql); } catch { /* already there */ }
   }

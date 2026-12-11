@@ -377,6 +377,9 @@ export function recruit(db, playerId, now = Date.now()) {
   return getPlayer(db, playerId);
 }
 
+// How long after building something it can be cleared for a full refund.
+export const UNDO_MS = 5 * 60 * 1000;
+
 // Free: place or clear a building in your settlement. Buildings cost materials, not moves.
 export function placeBlock(db, playerId, bx, by, kind, now = Date.now()) {
   const p = settle(db, playerId, now);
@@ -387,9 +390,12 @@ export function placeBlock(db, playerId, bx, by, kind, now = Date.now()) {
     const err = town.clearError(cells, bx, by);
     if (err) fail(err);
     const was = cells.find((c) => c.bx === bx && c.by === by);
+    const row = db.prepare('SELECT placed_at FROM plot_blocks WHERE player_id = ? AND bx = ? AND by = ?').get(playerId, bx, by);
     db.prepare('DELETE FROM plot_blocks WHERE player_id = ? AND bx = ? AND by = ?').run(playerId, bx, by);
-    const salvage = town.BUILDINGS[was.kind]?.salvage;
-    if (salvage) for (const [res, n] of Object.entries(salvage)) db.prepare(`UPDATE players SET ${res} = ${res} + ? WHERE id = ?`).run(n, playerId);
+    // Changed your mind? A building cleared soon after it went up gives everything back.
+    const fresh = row && row.placed_at && now - row.placed_at < UNDO_MS;
+    const back = fresh ? town.BUILDINGS[was.kind]?.cost : town.BUILDINGS[was.kind]?.salvage;
+    if (back) for (const [res, n] of Object.entries(back)) db.prepare(`UPDATE players SET ${res} = ${res} + ? WHERE id = ?`).run(n, playerId);
     return getPlayer(db, playerId);
   }
   const err = town.placementError(cells, bx, by, kind);
@@ -401,7 +407,7 @@ export function placeBlock(db, playerId, bx, by, kind, now = Date.now()) {
   for (const [res, amt] of Object.entries(b.cost)) {
     db.prepare(`UPDATE players SET ${res} = ${res} - ? WHERE id = ?`).run(amt, playerId);
   }
-  db.prepare('INSERT INTO plot_blocks (player_id, bx, by, kind) VALUES (?, ?, ?, ?)').run(playerId, bx, by, kind);
+  db.prepare('INSERT INTO plot_blocks (player_id, bx, by, kind, placed_at) VALUES (?, ?, ?, ?, ?)').run(playerId, bx, by, kind, now);
   return getPlayer(db, playerId);
 }
 
