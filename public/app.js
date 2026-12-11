@@ -345,6 +345,9 @@ function renderHud() {
     `<i class="${i < me.movesLeft ? 'on' : ''}"></i>`).join('');
   $('btn-recruit').innerHTML = `Recruit <small>${me.nextRecruitCost} food</small>`;
   $('myth-dot').classList.toggle('hidden', !me.myth || me.myth.done);
+  $('gather-dot').classList.toggle('hidden', !(me.idle > 0));
+  $('btn-gather').innerHTML = (me.idle > 0 ? `Gather supplies <small>${me.idle} ${me.idle === 1 ? 'villager' : 'villagers'} idle</small>` : 'Gather supplies') + '<i class="dot" id="gather-dot"></i>';
+  $('gather-dot').classList.toggle('hidden', !(me.idle > 0));
   renderDragon();
 }
 
@@ -512,7 +515,7 @@ function renderWorkPanel(wk) {
 function crewSummary() {
   if (!me || !me.crews) return '';
   const inc = Object.entries(me.income || {}).map(([k, v]) => `+${v} ${RES_LABEL[k].toLowerCase()}`).join(' · ');
-  if (!me.crews.length) return `<div class="crews"><b>No crews working.</b> Tap a field, forest, quarry or orichalcum seam on your House's land to start one.</div>`;
+  if (!me.crews.length) return `<div class="crews"><b>No crews working.</b> Tap <b>Gather supplies</b> below to put your villagers to work.</div>`;
   return `<div class="crews"><b>Your crews</b> <span class="hint">${inc} an hour · ${me.idle} free</span>` +
     me.crews.map((c) => `<button class="crew-link" data-x="${c.x}" data-y="${c.y}">${c.villagers} on ${c.label.toLowerCase()} <small>+${c.villagers} ${RES_LABEL[c.res].toLowerCase()}/hr</small></button>`).join('') +
     '</div>';
@@ -706,7 +709,7 @@ const KEEPER = {
     button: 'I see it',
   },
   gather: {
-    text: 'First, stone. Everything we raise begins with stone. I have marked the nearest quarry in orange. Tap it, choose how many villagers to send, and press Start crew.',
+    text: 'First, stone. Everything we raise begins with stone. I have marked the nearest quarry in orange. Tap it and press Start crew. Or tap Gather supplies at the bottom and start a stone crew there: it finds the quarry for you.',
   },
   moves: {
     text: 'That was one of your three moves. Every dawn, 6 AM Mountain time, you get three again. Moves change the island: starting a crew, fortifying, hauling the great stones. Crews keep working while you sleep, and you can run several at once: stone here, food there.',
@@ -813,7 +816,7 @@ const CODEX = [
     '<b>Every seventh dawn a disaster strikes</b>: an earthquake, fire rain or a storm surge. Each one falls on the lands of two Houses. The red bar at the top counts down to the next one and shows how many walls you need: 3 for the first, 6 for the second, and so on. With enough walls you lose nothing. Without them you lose buildings and some of your stores (fire rain burns timber buildings and timber, quakes cost stone, surges spoil food). Your shelter, seed vault and banner always survive.<br><br>' +
     '<b>Where will it strike?</b> Only someone with an observatory in their settlement can read the omens. Build one and the bar shows which Houses are in danger.'],
   ['Moves', 'You get 3 moves a day. They come back every morning at 6 AM Mountain time, the same moment for everyone. Moves change the shared island: starting a work crew, fortifying, hauling great stones and raiding. Decoding, reading and building on your own plot never cost a move.'],
-  ['Gathering', 'Everything comes from your villagers. Tap a patch of your House\'s land and start a crew there:<br><br>' +
+  ['Gathering', 'Everything comes from your villagers. <b>The easy way: tap Gather supplies</b> at the bottom, pick food, timber, stone or orichalcum, and set how many villagers work on it. The game picks the nearest right land for you. (You can also tap a patch of your House\'s land on the map and start a crew there.)<br><br>' +
     '<b>Fields</b> give food · <b>Forest</b> gives timber · <b>Quarry</b> gives stone · <b>Orichalcum seams</b> (rare, flecked with gold) give orichalcum. Meadow, beach and high ground give nothing.<br><br>' +
     'Each villager brings in 1 an hour, day and night, while you are away. You can run several crews at once, say 2 on the fields and 1 in the quarry.<br><br>' +
     '<b>Starting a crew costs 1 move.</b> Adding or removing villagers from a crew you already have is free, and so is calling a crew home. Tap your hut (the one with the white ring) to see all your crews.<br><br>' +
@@ -875,6 +878,45 @@ function openGoals() {
   $('goals').classList.remove('hidden');
 }
 $('btn-goals').onclick = openGoals;
+
+// ---------- Gather sheet: the easy way to get supplies ----------
+const SUPPLIES = [
+  { res: 'food', from: 'Fields', use: 'Recruits villagers' },
+  { res: 'timber', from: 'Forest', use: 'Homes, granaries, timber walls' },
+  { res: 'stone', from: 'Quarries', use: 'Walls, towers, Fortify, the megalith' },
+  { res: 'ore', from: 'Rare gold-flecked seams', use: 'Temples and the finest work' },
+];
+function renderSupplies() {
+  const rows = SUPPLIES.map((s) => {
+    const crew = me.crews.find((c) => c.res === s.res);
+    const n = crew ? crew.villagers : 0;
+    const label = RES_LABEL[s.res];
+    let ctl;
+    if (crew) {
+      ctl = `<button data-r="${s.res}" data-n="${n - 1}" aria-label="One fewer on ${label}">−</button><span class="n">${n}</span>` +
+        `<button data-r="${s.res}" data-n="${n + 1}" ${me.idle < 1 ? 'disabled' : ''} aria-label="One more on ${label}">+</button>`;
+    } else {
+      ctl = `<span class="n">0</span><button class="start" data-r="${s.res}" data-n="1" ${me.idle < 1 || me.movesLeft < 1 ? 'disabled' : ''}>Start <small>1 move</small></button>`;
+    }
+    const rate = crew ? `+${me.income[s.res] ?? n} ${label.toLowerCase()} an hour` : '';
+    return `<div class="supply"><div><b>${label}</b> <small>· you have ${Math.floor(me.resources[s.res])}</small><br><span class="from">From: ${s.from} · For: ${s.use}</span></div>` +
+      `<div class="ctl">${ctl}</div>${rate ? `<div class="rate">${rate}</div>` : ''}</div>`;
+  }).join('');
+  $('supplies-rows').innerHTML = rows;
+  $('supplies-status').innerHTML = `<b>${me.idle}</b> of ${me.villagers} villagers free · <b>${me.movesLeft}</b> ${me.movesLeft === 1 ? 'move' : 'moves'} left today.` +
+    (me.idle < 1 ? ' Need more hands? Recruit villagers with food.' : '');
+  $('supplies-rows').querySelectorAll('button').forEach((b) => {
+    b.onclick = async () => {
+      try {
+        me = await api('/api/gather/resource', { res: b.dataset.r, villagers: Number(b.dataset.n) });
+        say($('supplies-msg'), '');
+        renderSupplies(); renderHud(); refreshWorld();
+      } catch (e) { say($('supplies-msg'), e.message, true); }
+    };
+  });
+}
+$('btn-gather').onclick = () => { say($('supplies-msg'), ''); renderSupplies(); $('supplies').classList.remove('hidden'); };
+$('supplies-close').onclick = () => { $('supplies').classList.add('hidden'); renderPanel(); };
 $('goals-close').onclick = () => $('goals').classList.add('hidden');
 
 // ---------- one-line hints the first time you look at a kind of land ----------

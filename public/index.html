@@ -51,6 +51,7 @@
   <section id="panel" class="hidden">
     <div id="tile-info"></div>
     <div id="tile-actions"></div>
+    <button id="btn-gather" class="gather-btn">Gather supplies<i class="dot hidden" id="gather-dot"></i></button>
     <div class="row">
       <button id="btn-fortify">Fortify <small>1 move · 3 stone</small></button>
       <button id="btn-recruit">Recruit</button>
@@ -107,6 +108,18 @@
       <p id="tablet-reading" class="reading"></p>
       <button id="tablet-check">Read it aloud</button>
       <p id="tablet-msg" class="msg"></p>
+    </div>
+  </section>
+
+  <!-- Gather: put villagers to work on food, timber, stone or orichalcum -->
+  <section id="supplies" class="screen hidden">
+    <div class="card wide">
+      <h2>Gather supplies</h2>
+      <p class="hint">Each villager brings in 1 an hour, day and night, even while you're away. Starting a new kind of work costs 1 move. Adding or taking away villagers after that is free.</p>
+      <div id="supplies-rows"></div>
+      <p id="supplies-status" class="hint"></p>
+      <p id="supplies-msg" class="msg"></p>
+      <button id="supplies-close">Done</button>
     </div>
   </section>
 

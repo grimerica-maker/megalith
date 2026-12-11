@@ -174,3 +174,14 @@ button.icon { position: relative; }
 .exp-bag button img { width: 40px; height: 40px; image-rendering: pixelated; }
 .exp-bag button small { font-size: 10px; line-height: 1.1; }
 .exp-bag button.sel { border-color: var(--gold); border-width: 2px; background: #7a6326; }
+
+/* Gather sheet */
+.gather-btn { position: relative; width: 100%; margin: 6px 0; font-size: 17px; background: #6b5a2a; border-color: var(--gold); }
+.supply { display: grid; grid-template-columns: 1fr auto; gap: 4px 10px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.supply b { font-size: 16px; }
+.supply .from { font-size: 12px; color: var(--muted); }
+.supply .ctl { display: flex; align-items: center; gap: 6px; }
+.supply .ctl button { width: 44px; margin: 0; padding: 8px 0; font-size: 18px; }
+.supply .ctl .start { width: auto; padding: 8px 10px; font-size: 14px; }
+.supply .ctl .n { min-width: 22px; text-align: center; font-size: 18px; font-weight: bold; }
+.supply .rate { grid-column: 1 / -1; font-size: 13px; color: var(--gold); }
