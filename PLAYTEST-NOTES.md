@@ -448,3 +448,13 @@ A bot plays a whole 84-day season three ways (every day, every other day, once a
 - 81. After a minute with no touch the island animates at half the frame rate, to spare phone batteries.
 - 82–83. QA: walkthrough, phone raid, monkey test 80 × 2 (clean). Found while testing: at 130% text the top bar ran off a
   phone screen, so the top bar keeps its own size.
+
+## Cycles 84–90 (the first 50 done)
+- 84. Expeditions say which room you're in: "The flooded hall (room 2 of 3)".
+- 85. The raid result card ends with a tip when the banner still stands (aim higher to drop stones behind the walls,
+  or use the landing notes to adjust), and a "Find another stronghold" button that takes you to the nearest one you
+  haven't stormed today.
+- 86. Zoomed out, each House's name lies faintly across its lands (yours in gold), so the four quarters read at a glance.
+- 87. Recruit with every home full now opens your settlement with Home picked and says why; with too little food it
+  says how much more you need instead of a bare error.
+- 88–90. QA: tests (49), phone raid, map, monkey test (clean).
