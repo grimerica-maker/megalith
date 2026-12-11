@@ -197,3 +197,29 @@ A bot plays a whole 84-day season three ways (every day, every other day, once a
 - Found: the settlement builder was a grid of dark boxes; every empty square looked the same.
 - Changed: it's now a little evening scene: red sky with the Dragon glowing, dark hills, grass and earth along the bottom.
   Empty squares you can't build on vanish; the ones you can build on are softly outlined; buildings cast a small shadow.
+
+## Cycle 26 (Dec 11): the daily myth's moment
+- Played today's myth wrong, then right. Found: after a wrong answer nothing showed which one you'd tried; after the right
+  one, the answer wasn't marked; the fragment just appeared.
+- Changed: wrong answers are struck through in red and can't be picked again, and the card gives a small shake; the right
+  answer turns green with a tick; the fragment glows in. Glyph tablets keep their existing flow.
+
+## Cycle 27 (Dec 11): moments
+- Found: finishing a megalith stage, the biggest shared moment for a House, passed with a log line. Completing a starter
+  goal gave no sign until you opened Goals.
+- Changed: a banner drops in at the top with a chime (if sound is on): "Your House finished the foundation of its megalith!
+  Gathering +5% for everyone in the House." The same for each goal as it's completed ("Claim your reward in Goals").
+  Tap to dismiss; it fades after four seconds.
+
+## Cycle 28 (Dec 11): megaliths worth raising
+- Found: a finished megalith was a flat slab with four posts and two pillars, small next to a hut. Not much to show
+  for 80 great stones.
+- Changed: each House's megalith is now a stone circle that grows stage by stage: a roped-out site with waiting stones,
+  a two-step platform banded in the House colour, a ring of ten standing stones drawn in the round (back half behind the
+  centre, front half in front), a great trilithon in the middle, lintels across the ring and the trilithon, and at the end
+  a glowing sky stone with a faint beam to the sky. The House pennant flies beside it at every stage.
+
+## Cycle 29 (Dec 11): the first second
+- Found: opening the game showed a blank dark screen while the art and the island loaded, longest on a slow phone.
+- Changed: a loading screen in the game's colours ("MEGALITH · Raising the island…") with a moving bar, which fades away
+  when the island is ready. If the server can't be reached it says so instead of hanging.
