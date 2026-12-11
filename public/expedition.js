@@ -2,6 +2,8 @@
 // Tap an item you carry to pick it up, then tap something in the room to use it there.
 // Each room is drawn at 192 x 112 pixels and scaled up, so everything shares the same chunky pixels.
 
+import { play } from './sound.js';
+
 const $ = (id) => document.getElementById(id);
 const T = 16, COLS = 12, ROWS = 7, W = COLS * T, H = ROWS * T;
 
@@ -215,6 +217,49 @@ function drawProp(g, p) {
       rect(g, x + w * 0.1, y + h * 0.55, w * 0.8, 1, '#7a3f28');
       break;
     }
+    case 'campfire': case 'campfire_lit': {
+      for (let k = 0; k < 4; k++) rect(g, x + 2 + k * 3, y + h * 0.7 - (k % 2), 4, 2, '#5e3d22');
+      for (let k = 0; k < 6; k++) rect(g, x + (k * 3) % w, y + h * 0.85, 2, 2, C.stoneD);
+      if (name === 'campfire_lit') { rect(g, x + w * 0.35, y + h * 0.3, 3, 5, C.ember); rect(g, x + w * 0.5, y + h * 0.2, 3, 7, C.emberY); rect(g, x + w * 0.62, y + h * 0.4, 2, 4, C.emberR); }
+      break;
+    }
+    case 'holed_stone': {
+      g.fillStyle = '#8a8274'; g.beginPath(); g.moveTo(x + 2, y + h); g.lineTo(x, y + h * 0.2); g.quadraticCurveTo(x + w / 2, y - 3, x + w, y + h * 0.25); g.lineTo(x + w - 1, y + h); g.fill();
+      disc(g, x + w / 2, y + h * 0.3, 3, '#070912');
+      rect(g, x + 3, y + h * 0.5, 1, h * 0.4, '#6e665e');
+      break;
+    }
+    case 'standing': {
+      g.fillStyle = '#7d7668'; g.beginPath(); g.moveTo(x + 1, y + h); g.lineTo(x, y + 4); g.lineTo(x + w * 0.4, y); g.lineTo(x + w, y + 3); g.lineTo(x + w - 1, y + h); g.fill();
+      rect(g, x + w * 0.3, y + 8, 1, h * 0.6, '#5e584e'); rect(g, x + w - 3, y + 6, 1, h * 0.4, '#9a9284');
+      break;
+    }
+    case 'hole': g.fillStyle = '#0b0705'; g.beginPath(); g.ellipse(x + w / 2, y + h / 2, w / 2, h / 2, 0, 0, Math.PI * 2); g.fill(); rect(g, x + 3, y + h * 0.3, w - 6, 1, '#4a3a2a'); break;
+    case 'cairn': for (let r = 0; r < 4; r++) for (let q = 0; q <= 3 - r; q++) disc(g, x + 3 + q * 4.5 + r * 2.2, y + h - 3 - r * 4, 2.6, r % 2 ? '#8c857a' : '#a39a8d'); rect(g, x + w * 0.55, y + 1, 1, 7, C.wood); break;
+    case 'jars': rect(g, x + 1, y + h * 0.4, w * 0.35, h * 0.6, C.clay); rect(g, x + w * 0.45, y + h * 0.15, w * 0.5, h * 0.85, C.clay); rect(g, x + w * 0.55, y + h * 0.3, w * 0.3, 1, '#7a3f28'); break;
+    case 'spring': {
+      rect(g, x + w * 0.35, y, w * 0.3, 3, '#0b0705');
+      g.fillStyle = 'rgba(150,200,220,.75)'; g.fillRect(x + w * 0.44, y + 2, 2, h - 2);
+      for (let k = 0; k < 5; k++) rect(g, x + w * 0.4 + (k % 2), y + 6 + k * 9, 1, 3, '#e0f0f5');
+      break;
+    }
+    case 'grate': rect(g, x, y, w, h, '#2a2420'); for (let k = x + 2; k < x + w - 1; k += 3) rect(g, k, y + 1, 1, h - 2, '#0b0705'); break;
+    case 'tablet_wall': { rect(g, x, y, w, h, C.stoneD); rect(g, x + 1, y + 1, w - 2, h - 2, C.stoneL); for (let k = 0; k < 4; k++) rect(g, x + 4 + k * 4, y + 4, 2, h * 0.4, C.ink); rect(g, x + w - 8, y + 4, 5, h * 0.5, C.stoneD); break; }
+    case 'basin': case 'basin_some': case 'basin_full': {
+      g.fillStyle = C.stone; g.beginPath(); g.moveTo(x, y + h * 0.35); g.lineTo(x + w, y + h * 0.35); g.lineTo(x + w * 0.85, y + h); g.lineTo(x + w * 0.15, y + h); g.fill();
+      rect(g, x + 2, y + h * 0.35, w - 4, 3, C.stoneD);
+      rect(g, x + 3, y + h * 0.5, w - 6, 1, C.ink); // the line
+      if (name !== 'basin') rect(g, x + 3, y + h * (name === 'basin_full' ? 0.5 : 0.6), w - 6, name === 'basin_full' ? 3 : 2, 'rgba(120,180,210,.9)');
+      break;
+    }
+    case 'star_stone': {
+      rect(g, x, y + 3, w, h - 3, '#5e584e'); rect(g, x + 1, y + 4, w - 2, h - 5, '#8a8274');
+      g.strokeStyle = '#3e3a35'; g.lineWidth = 1; g.beginPath(); g.arc(x + w / 2, y + h * 0.55, h * 0.38, 0, Math.PI * 2); g.stroke();
+      rect(g, x + w * 0.62, y + h * 0.3, 2, 2, C.emberR);
+      for (let k = 0; k < 10; k++) rect(g, x + 3 + k * 2.5, y + h - 4, 1, 2, '#3e3a35');
+      break;
+    }
+    case 'plinth': rect(g, x, y, w, h, C.stoneD); rect(g, x + 1, y + 1, w - 2, 2, C.stone); break;
     default: rect(g, x, y, w, h, '#f0f');
   }
 }
@@ -237,12 +282,36 @@ function drawCliff(g) {
   rect(g, 0, 6 * T - 2, W * 0.82, T + 2, '#5a4637'); rect(g, 0, 6 * T - 2, W * 0.82, 2, '#8a7058');
 }
 
+// A bare hilltop. By night: stars, and the Dragon low over the third stone of the ring.
+function drawHill(g, night) {
+  const sky = g.createLinearGradient(0, 0, 0, H);
+  if (night) { sky.addColorStop(0, '#070912'); sky.addColorStop(1, '#1b2340'); }
+  else { sky.addColorStop(0, '#6f8fb0'); sky.addColorStop(1, '#d9b48a'); }
+  g.fillStyle = sky; g.fillRect(0, 0, W, H);
+  if (night) {
+    let seed = 7;
+    const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+    for (let k = 0; k < 70; k++) rect(g, Math.floor(rnd() * W), Math.floor(rnd() * H * 0.55), 1, 1, rnd() < 0.2 ? '#ffffff' : '#a8b2cc');
+    // The Dragon, framed right over the third stone (x about 9 tiles).
+    const cx = 9.05 * T, cy = 1.1 * T;
+    disc(g, cx, cy, 6, 'rgba(255,90,50,.25)'); disc(g, cx, cy, 2.5, '#ffb08a');
+    g.strokeStyle = 'rgba(255,140,90,.6)'; g.lineWidth = 2; g.beginPath(); g.moveTo(cx, cy); g.lineTo(cx + 18, cy - 7); g.stroke();
+  } else {
+    disc(g, 1.2 * T, 1.2 * T, 9, '#ffe9b0');
+  }
+  // the hill
+  g.fillStyle = night ? '#1f2a1c' : '#5d7a3e';
+  g.beginPath(); g.moveTo(0, H * 0.62); g.quadraticCurveTo(W * 0.5, H * 0.48, W, H * 0.62); g.lineTo(W, H); g.lineTo(0, H); g.fill();
+  for (let k = 0; k < 40; k++) rect(g, (k * 53) % W, H * 0.66 + ((k * 17) % (H * 0.3)), 2, 1, night ? '#2c3a28' : '#6f8f47');
+}
+
 function drawRoom() {
   const c = $('exp-canvas');
   const g = c.getContext('2d');
   c.width = W; c.height = H;
   g.imageSmoothingEnabled = false;
   if (exp.bg === 'cliff') drawCliff(g);
+  else if (exp.bg === 'hill') drawHill(g, exp.env && exp.env.night);
   else {
     // Walls and floor.
     for (let r = 0; r < ROWS; r++) for (let q = 0; q < COLS; q++) {
@@ -254,7 +323,7 @@ function drawRoom() {
   }
   // Things in the room: the back layer, then the rest, then water over everything it covers.
   for (const p of layers()) drawProp(g, p);
-  if (exp.bg === 'cliff') return; // daylight: no darkness
+  if (exp.bg === 'cliff' || exp.bg === 'hill') return; // outdoors: the sky is the light
   // Torch on the wall when you're carrying a lit one, for atmosphere.
   // Darkness, with holes where the light is.
   const dark = document.createElement('canvas'); dark.width = W; dark.height = H;
@@ -280,7 +349,7 @@ function drawRoom() {
 }
 
 // Item pictures for the bag, drawn the same way at 16 x 16.
-function itemIcon(icon) {
+function itemIcon(icon, level = 0) {
   const c = document.createElement('canvas'); c.width = 16; c.height = 16;
   const g = c.getContext('2d');
   switch (icon) {
@@ -294,6 +363,15 @@ function itemIcon(icon) {
     case 'hook': g.strokeStyle = C.bronzeL; g.lineWidth = 2; g.beginPath(); g.moveTo(8, 1); g.lineTo(8, 10); g.arc(5, 10, 3, 0, Math.PI); g.stroke(); break;
     case 'grapnel': g.strokeStyle = C.paperD; g.lineWidth = 1.5; g.beginPath(); g.moveTo(2, 15); g.quadraticCurveTo(2, 4, 9, 4); g.stroke();
       g.strokeStyle = C.bronzeL; g.lineWidth = 2; g.beginPath(); g.moveTo(9, 3); g.lineTo(12, 3); g.arc(12, 6, 3, -Math.PI / 2, Math.PI / 2); g.stroke(); break;
+    case 'stick': g.strokeStyle = C.woodL; g.lineWidth = 2; g.beginPath(); g.moveTo(3, 14); g.lineTo(13, 2); g.stroke(); rect(g, 11, 2, 3, 3, C.ink); break;
+    case 'jar3': case 'jar5': {
+      const big = icon === 'jar5';
+      const x0 = big ? 3 : 5, w0 = big ? 10 : 6, top = big ? 3 : 6;
+      rect(g, x0, top, w0, 15 - top, C.clay); rect(g, x0 + 1, top - 2, w0 - 2, 2, C.clay);
+      const lv = Math.max(0, Math.min(1, level || 0));
+      if (lv) rect(g, x0 + 1, 15 - Math.round((14 - top) * lv), w0 - 2, Math.round((14 - top) * lv), 'rgba(120,180,210,.95)');
+      break;
+    }
     case 'mirror': disc(g, 8, 7, 6, C.bronze); disc(g, 8, 7, 4.5, '#f3d9a4'); rect(g, 7, 12, 2, 4, C.wood); break;
     default: rect(g, 2, 2, 12, 12, '#f0f');
   }
@@ -307,13 +385,13 @@ function render() {
   $('exp-msg').textContent = exp.message || '';
   drawRoom();
   $('exp-bag').innerHTML = exp.items.length
-    ? exp.items.map((it) => `<button data-i="${it.id}" class="${picked === it.id ? 'sel' : ''}" aria-label="${it.label}"><img src="${itemIcon(it.icon)}" alt=""><small>${it.label}</small></button>`).join('')
+    ? exp.items.map((it) => `<button data-i="${it.id}" class="${picked === it.id ? 'sel' : ''}" aria-label="${it.label}"><img src="${itemIcon(it.icon, it.level)}" alt=""><small>${it.label}</small></button>`).join('')
     : '<p class="hint">Your bag is empty. Tap things in the room to look closer.</p>';
   $('exp-bag').querySelectorAll('button').forEach((b) => {
     b.onclick = async () => {
       if (picked && picked !== b.dataset.i) { // use one carried thing on another
         busy = true;
-        try { exp = await post('/api/expedition/act', { id: exp.id, prop: `bag:${b.dataset.i}`, item: picked }); } catch (err) { exp.message = err.message; }
+        try { exp = await post('/api/expedition/act', { id: exp.id, prop: `bag:${b.dataset.i}`, item: picked }); play('chime'); } catch (err) { exp.message = err.message; }
         busy = false; picked = null; render(); return;
       }
       picked = picked === b.dataset.i ? null : b.dataset.i;
@@ -344,8 +422,10 @@ async function tapRoom(e) {
   if (!p) { exp.message = picked ? 'Use it where? Tap something in the room.' : 'Nothing there. Try tapping the things in the room.'; render(); return; }
   busy = true;
   try {
+    const had = exp.items.length, scene = exp.scene;
     exp = await post('/api/expedition/act', { id: exp.id, prop: p.id, item: picked });
     picked = null;
+    play(exp.done ? 'success' : exp.items.length > had ? 'chime' : exp.scene !== scene ? 'knock' : 'ui');
     if (navigator.vibrate) navigator.vibrate(8);
   } catch (err) { exp.message = err.message; }
   busy = false;

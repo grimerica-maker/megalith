@@ -1,6 +1,7 @@
 // Megalith client: draws the island and talks to the server.
 import * as raidUI from './raid.js';
 import { openExpedition, initExpedition } from './expedition.js';
+import { play, setEnabled as setSound, isEnabled as soundOn, initSound } from './sound.js';
 const $ = (id) => document.getElementById(id);
 
 const COLORS = {
@@ -152,6 +153,16 @@ function drawRuin([tx, ty]) {
   g.fillStyle = '#ffb070'; g.fillRect(tx - 1, b - 5, 2, 2); // a faint glow inside
 }
 
+// A small ring of standing stones on a hilltop.
+function drawRing([tx, ty]) {
+  const g = ctx, b = ty + TH / 2;
+  for (let i = 0; i < 7; i++) {
+    const a = (i / 7) * Math.PI * 2, x = tx + Math.cos(a) * 9, y = b - 4 + Math.sin(a) * 4;
+    g.fillStyle = '#3e3a35'; g.fillRect(x - 1.5, y - 8, 4, 9);
+    g.fillStyle = '#9a9284'; g.fillRect(x - 1, y - 8, 3, 8);
+  }
+}
+
 // A cliff with a cave mouth high up and a ladder hanging from it.
 function drawCave([tx, ty]) {
   const g = ctx, b = ty + TH / 2;
@@ -242,7 +253,7 @@ function draw() {
     }
   }
   for (const wk of world.works || []) drawMegalith(wk, tileTop(wk.x, wk.y), houseColor[wk.house]);
-  for (const ex of world.expeditions || []) (ex.id === 'scribes-cave' ? drawCave : drawRuin)(tileTop(ex.x, ex.y));
+  for (const ex of world.expeditions || []) ({ 'scribes-cave': drawCave, 'watchers-hill': drawRing }[ex.id] || drawRuin)(tileTop(ex.x, ex.y));
   for (const p of world.plots) { // player plots: a hut with a House banner. Priesthood strongholds: a dark tower.
     const [cx, cy] = tileTop(p.x, p.y);
     if (p.npc) {
@@ -462,6 +473,7 @@ function showFlood() {
     ' Walls and the megalith start again from nothing. Your fragments, expeditions and House stay with you.';
   $('flood-go').textContent = `Begin season ${f.season + 1}`;
   $('flood').classList.remove('hidden');
+  play('flood');
 }
 $('flood-go').onclick = async () => {
   me = await api('/api/flood/seen', {});
@@ -663,6 +675,7 @@ const STEP_FOR_ACTION = { '/api/gather': 'gather', '/api/block': 'build', '/api/
 async function act(path, data, okText) {
   try {
     me = await api(path, data || {});
+    play(path === '/api/block' ? 'build' : path === '/api/fortify' || path === '/api/haul' ? 'build' : path === '/api/gather' ? 'knock' : 'ui');
     say($('panel-msg'), okText);
     say($('plot-msg'), '');
     if (me.tutorial && me.tutorial.step === STEP_FOR_ACTION[path]) {
@@ -671,7 +684,7 @@ async function act(path, data, okText) {
     }
     renderHud(); renderPanel(); renderKeeper();
     if (!$('plot').classList.contains('hidden')) renderPlot();
-  } catch (e) { say($('panel-msg'), e.message, true); say($('plot-msg'), e.message, true); }
+  } catch (e) { play('fail'); say($('panel-msg'), e.message, true); say($('plot-msg'), e.message, true); }
 }
 
 $('btn-fortify').onclick = () => act('/api/fortify', {}, 'Your sea wall is stronger.');
@@ -831,6 +844,10 @@ async function loadChat() {
     $('chat-dot').classList.toggle('hidden', !last || last.id <= chatSeen || last.pid === me.id);
   } catch {}
 }
+function renderSoundBtn() { $('btn-sound').classList.toggle('off', !soundOn()); $('btn-sound').title = soundOn() ? 'Sound on' : 'Sound off'; }
+$('btn-sound').onclick = () => { setSound(!soundOn()); renderSoundBtn(); play('ui'); };
+initSound(); renderSoundBtn();
+
 $('btn-chat').onclick = async () => {
   await loadChat();
   const h = world.houses.find((x) => x.id === me.house);
@@ -1111,6 +1128,7 @@ function renderSupplies() {
     b.onclick = async () => {
       try {
         me = await api('/api/gather/resource', { res: b.dataset.r, villagers: Number(b.dataset.n) });
+        play('knock');
         if (me.tutorial && me.tutorial.step === 'gather' && me.crews.some((c) => c.res === 'stone')) me = await api('/api/tutorial', {});
         say($('supplies-msg'), '');
         renderKeeper();
@@ -1207,6 +1225,7 @@ $('myth-check').onclick = async () => {
     const r = await api('/api/myth', { answer: kind === 'riddle' ? mythPick : mythReading });
     me = r;
     const res = r.mythResult;
+    play(res.right ? 'success' : 'fail');
     if (res.right) say($('myth-msg'), `Right. The Keeper pays you ${rewardText(res.paid)}.`);
     else if (me.myth.done) say($('myth-msg'), `Not this time. The Keeper gives you ${rewardText(res.paid)} for trying.`, true);
     else say($('myth-msg'), `Not quite. ${me.myth.triesLeft} ${me.myth.triesLeft === 1 ? 'try' : 'tries'} left. Read it again.`, true);

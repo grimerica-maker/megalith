@@ -1,6 +1,7 @@
 // Catapult raid screen: aim, fire, and watch the server's physics play out.
 // Also plays replays of raids on your own settlement.
 import { drawCatapult, CATAPULT_ART_WIDTH } from './catapult.js';
+import { play } from './sound.js';
 
 const COLORS = {
   wall_stone: '#a59a8a', tower: '#9b9184', temple: '#b8ad9c', observatory: '#a8a090',
@@ -308,8 +309,11 @@ async function fire() {
   busy = true;
   try {
     raid.currentAmmo = raid.nextAmmo;
+    play('fire');
     const r = await api('/api/raid/shoot', { id: raid.id, angle: shot.angle, power: shot.power });
+    const before = gone.size;
     await playRecord(r.shot);
+    if (r.destroyed.length > before) play('hit'); else play('knock');
     const icons = raid.icons;
     raid = { ...r, icons };
     gone = new Set(r.destroyed); setPoses(r.poses);

@@ -227,3 +227,5 @@ button.icon { position: relative; }
 .chat-form { display: flex; gap: 6px; margin-top: 6px; }
 .chat-form input { flex: 1; margin: 0; }
 .chat-form button { width: auto; margin: 0; padding: 0 16px; }
+
+#btn-sound.off { opacity: .45; text-decoration: line-through; }
