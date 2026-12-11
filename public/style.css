@@ -235,7 +235,7 @@ button.icon { position: relative; }
 
 /* Keep the main buttons in view; only the place info above them scrolls. */
 #panel { padding-bottom: 0; }
-.panel-actions { position: sticky; bottom: 0; background: var(--panel); margin: 0 -12px; padding: 4px 12px calc(env(safe-area-inset-bottom) + 10px);
+.panel-actions { position: sticky; bottom: 0; background: #1d1411; margin: 0 -12px; padding: 4px 12px calc(env(safe-area-inset-bottom) + 10px);
   box-shadow: 0 -8px 12px -6px rgba(0,0,0,.5); }
 .panel-actions .msg { margin: 2px 0; min-height: 0; }
 .panel-actions .msg:empty { display: none; }
@@ -256,3 +256,22 @@ button.icon { position: relative; }
   #res small.inc { font-size: 10px; }
   button.icon { width: 38px; height: 38px; font-size: 18px; }
 }
+
+/* Title screen: the living island above, the way in below. */
+.title-screen { background: linear-gradient(180deg, rgba(15,9,7,0) 0%, rgba(15,9,7,.15) 38%, rgba(15,9,7,.85) 62%, rgba(15,9,7,.95) 100%);
+  display: flex; flex-direction: column; justify-content: space-between; align-items: center; padding: calc(env(safe-area-inset-top) + 28px) 16px calc(env(safe-area-inset-bottom) + 16px); overflow-y: auto; }
+.title { text-align: center; margin-top: 2vh; pointer-events: none; }
+.title h1 { font-size: clamp(40px, 13vw, 76px); letter-spacing: .12em; margin: 0; color: #f0c860;
+  text-shadow: 0 2px 0 #6b4a12, 0 0 24px rgba(255,140,60,.55), 0 0 2px #000; }
+.title .sub { font-style: italic; font-size: clamp(16px, 4.6vw, 22px); color: #f3e6cf; margin: 2px 0 0; text-shadow: 0 1px 6px #000; letter-spacing: .06em; }
+.title-card { margin-top: 24px; }
+.title-card .pitch { font-size: 16px; line-height: 1.45; margin-top: 0; }
+.features { list-style: none; padding: 0; margin: 10px 0; font-size: 14px; }
+.features li { padding: 4px 0 4px 20px; position: relative; color: #e8d9c0; }
+.features li::before { content: '✶'; position: absolute; left: 0; color: var(--gold); font-size: 12px; top: 6px; }
+#res span.full b { color: #f0b050; }
+#res small.inc.full { color: #f0b050; text-transform: uppercase; letter-spacing: .04em; }
+#res span.full b { color: #ff9a5a; }
+.stage-box { margin-top: 10px; }
+.stage-box summary { cursor: pointer; color: var(--gold); padding: 6px 0; }
+#party { margin-top: 8px; }

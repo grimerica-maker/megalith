@@ -24,6 +24,9 @@ let gone = new Set();
 let burning = new Set();
 let proj = null;          // [x, y, angle] of the shot in flight
 let puffs = [];           // little clouds where buildings fell
+let parts = [];           // debris, embers and trail smoke: {x, y, vx, vy, life, size, color, grav}
+let shake = 0;            // screen shake, in pixels, dying away
+let fxTimer = null;
 let arrows = [];          // tower shots flying back at the catapult
 let aim = null;           // { sx, sy, x, y } while dragging
 let busy = false;
@@ -104,12 +107,25 @@ function draw() {
   if (c.width !== Math.round(w * dpr)) { c.width = Math.round(w * dpr); c.height = Math.round(h * dpr); }
   const g = c.getContext('2d');
   g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  if (shake) g.translate((Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake);
 
   const sky = g.createLinearGradient(0, 0, 0, groundY);
-  sky.addColorStop(0, '#3a1612'); sky.addColorStop(1, '#6a4a3a');
-  g.fillStyle = sky; g.fillRect(0, 0, w, groundY);
-  g.fillStyle = 'rgba(255,140,80,.5)';
-  g.beginPath(); g.arc(w * 0.85, h * 0.12, 4, 0, Math.PI * 2); g.fill();
+  sky.addColorStop(0, '#2a1010'); sky.addColorStop(0.6, '#5a2e22'); sky.addColorStop(1, '#8a5a3e');
+  g.fillStyle = sky; g.fillRect(-20, -20, w + 40, groundY + 20);
+  // The Dragon, low over the far hills.
+  const kx = w * 0.84, ky = h * 0.13;
+  const glow = g.createRadialGradient(kx, ky, 2, kx, ky, h * 0.35);
+  glow.addColorStop(0, 'rgba(255,120,70,.55)'); glow.addColorStop(1, 'rgba(255,80,40,0)');
+  g.fillStyle = glow; g.fillRect(0, 0, w, groundY);
+  g.strokeStyle = 'rgba(255,190,140,.7)'; g.lineWidth = 3; g.lineCap = 'round';
+  g.beginPath(); g.moveTo(kx, ky); g.lineTo(kx + 40, ky - 16); g.stroke();
+  g.fillStyle = '#ffe0bc'; g.beginPath(); g.arc(kx, ky, 4, 0, Math.PI * 2); g.fill();
+  // Far hills, two layers.
+  for (const [col, base, amp, f] of [['#3e2a22', 0.72, 0.1, 0.011], ['#4a3428', 0.84, 0.06, 0.019]]) {
+    g.fillStyle = col; g.beginPath(); g.moveTo(-20, groundY);
+    for (let x = -20; x <= w + 20; x += 8) g.lineTo(x, groundY * base - Math.sin(x * f) * groundY * amp - Math.sin(x * f * 2.7) * groundY * amp * 0.4);
+    g.lineTo(w + 20, groundY); g.fill();
+  }
   drawGround(g, w, h, groundY);
   if (!raid) return;
 
@@ -175,6 +191,20 @@ function draw() {
     }
     g.restore();
   }
+  for (const q of parts) {
+    const r = Math.max(1, scale * q.size);
+    if (q.color === 'dust' || q.color === 'smoke') {
+      g.fillStyle = q.color === 'dust' ? `rgba(200,180,150,${q.life * 0.5})` : `rgba(170,160,150,${q.life * 0.45})`;
+      g.beginPath(); g.arc(sx(q.x), sy(q.y), r * (1.6 - q.life), 0, Math.PI * 2); g.fill();
+    } else if (q.color === 'ember') {
+      g.fillStyle = `rgba(255,${150 + Math.floor(Math.random() * 80)},60,${q.life})`;
+      g.fillRect(sx(q.x) - r / 2, sy(q.y) - r / 2, r, r);
+    } else {
+      g.globalAlpha = Math.min(1, q.life * 1.5);
+      g.fillStyle = q.color; g.fillRect(sx(q.x) - r / 2, sy(q.y) - r / 2, r, r);
+      g.globalAlpha = 1;
+    }
+  }
   for (const pf of puffs) {
     g.fillStyle = `rgba(220,200,170,${pf.life})`;
     g.beginPath(); g.arc(sx(pf.x), sy(pf.y), scale * (1.2 - pf.life) * 0.8, 0, Math.PI * 2); g.fill();
@@ -210,6 +240,24 @@ function setPoses(p) {
   poses = new Map(Object.entries(p || {}).map(([k, v]) => [Number(k), v]));
 }
 
+// Move debris, embers and smoke along, and keep animating until they settle.
+function stepParts(dt) {
+  for (const q of parts) {
+    q.x += q.vx * dt; q.y += q.vy * dt;
+    if (q.grav) { q.vy -= GRAV * dt; if (q.y < q.size) { q.y = q.size; q.vy *= -0.3; q.vx *= 0.6; } }
+    q.life -= dt * (q.grav ? 0.5 : 1.1);
+  }
+  parts = parts.filter((q) => q.life > 0);
+  shake *= 0.82; if (shake < 0.3) shake = 0;
+}
+function settleFx() {
+  if (fxTimer) return;
+  fxTimer = setInterval(() => {
+    stepParts(0.033); draw();
+    if (!parts.length && !shake) { clearInterval(fxTimer); fxTimer = null; }
+  }, 33);
+}
+
 function playRecord(rec) {
   return new Promise((resolve) => {
     const events = rec.events.slice();
@@ -217,6 +265,7 @@ function playRecord(rec) {
     const tick = () => {
       if (i >= rec.frames.length) {
         proj = null; burning = new Set();
+        settleFx();
         return towersFire(rec).then(resolve);
       }
       const [step, changes, burn] = rec.frames[i++];
@@ -229,10 +278,31 @@ function playRecord(rec) {
         const [, , id] = events.shift();
         gone.add(id);
         const p = poses.get(id);
-        if (p) puffs.push({ x: p[0], y: p[1], life: 1 });
+        if (p) {
+          puffs.push({ x: p[0], y: p[1], life: 1 });
+          const kind = raid.level.cells.find((c) => c.id === id)?.kind;
+          const col = COLORS[kind] || '#8c857a';
+          for (let k = 0; k < 12; k++) {
+            parts.push({ x: p[0] + (Math.random() - 0.5) * 0.6, y: p[1] + (Math.random() - 0.5) * 0.6,
+              vx: (Math.random() - 0.5) * 7, vy: 2 + Math.random() * 6, life: 1, size: 0.12 + Math.random() * 0.16, color: col, grav: 1 });
+          }
+          for (let k = 0; k < 6; k++) {
+            parts.push({ x: p[0], y: p[1], vx: (Math.random() - 0.5) * 2, vy: 0.5 + Math.random(), life: 1, size: 0.5 + Math.random() * 0.4, color: 'dust', grav: 0 });
+          }
+          shake = Math.min(14, shake + 7);
+        }
         if (navigator.vibrate) navigator.vibrate(15);
       }
       puffs = puffs.map((pf) => ({ ...pf, life: pf.life - 0.06 })).filter((pf) => pf.life > 0);
+      if (proj) {
+        const fire = raid.currentAmmo === 'firepot';
+        parts.push({ x: proj[0], y: proj[1], vx: 0, vy: 0.3, life: 0.7, size: fire ? 0.22 : 0.28, color: fire ? 'ember' : 'smoke', grav: 0 });
+      }
+      for (const id of burning) {
+        const p = poses.get(id);
+        if (p && Math.random() < 0.7) parts.push({ x: p[0] + (Math.random() - 0.5) * 0.8, y: p[1] + 0.3, vx: (Math.random() - 0.5) * 0.6, vy: 1.5 + Math.random() * 1.5, life: 0.8, size: 0.1, color: 'ember', grav: 0 });
+      }
+      stepParts(0.05);
       draw();
       setTimeout(tick, 50);
     };
@@ -268,7 +338,7 @@ function show(r, replay) {
   replayMode = replay;
   gone = new Set(replay ? [] : r.destroyed);
   setPoses(replay ? {} : r.poses);
-  burning = new Set(); proj = null; puffs = []; arrows = []; aim = null;
+  burning = new Set(); proj = null; puffs = []; arrows = []; aim = null; parts = []; shake = 0;
   $('raid').classList.remove('hidden');
   const portrait = window.innerHeight > window.innerWidth;
   $('raid-msg').textContent = replay ? '' : `Drag back from anywhere and let go to fire.${portrait ? ' Turn your phone sideways for a bigger view.' : ''}`;

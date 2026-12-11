@@ -18,6 +18,7 @@ let selected = null;
 let crewSize = null; // defaults to all your villagers
 let plotTool = 'wall_stone';
 let islandImage = null;
+let waterSparks = [];
 
 // Kenney sprites (CC0), loaded once.
 const SPRITES = {};
@@ -141,6 +142,15 @@ function buildIslandImage() {
     }
   }
   islandImage = { canvas: off, ox, oy };
+  // Spots on the water that glint now and then (about one tile in three).
+  waterSparks = [];
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+    if (world.tiles[y * n + x] !== 'water') continue;
+    const r = tileRng(x + 101, y + 307);
+    if (r() > 0.35) continue;
+    const [px, py] = iso(x, y);
+    waterSparks.push([px + (r() - 0.5) * TW * 0.6, py + TH / 2 + (r() - 0.5) * TH * 0.5, r() * 6.28, 0.6 + r() * 0.8]);
+  }
 }
 
 // The sea-gate of a drowned temple: two broken columns and a lintel, with surf at the foot.
@@ -245,11 +255,25 @@ function draw() {
   const houseColor = Object.fromEntries(world.houses.map((h) => [h.id, h.color]));
   const tileTop = (x, y) => { const [cx, cy] = iso(x, y); return [cx, cy - HEIGHT[world.tiles[y * world.size + x]]]; };
 
-  for (const c of world.crews) { // work crews
+  const t = performance.now();
+  // Water glints, each fading in and out on its own beat.
+  for (const [sx, sy, ph, sp] of waterSparks) {
+    const a = Math.sin(t / 900 * sp + ph);
+    if (a < 0.6) continue;
+    ctx.fillStyle = `rgba(210,235,245,${(a - 0.6) * 2})`;
+    ctx.fillRect(Math.round(sx), Math.round(sy), 2, 1);
+  }
+  for (const c of world.crews) { // work crews: little villagers swinging their tools
     const [cx, cy] = tileTop(c.x, c.y);
-    ctx.fillStyle = '#f3e6cf';
+    const kind = world.tiles[c.y * world.size + c.x];
+    const tool = kind === 'forest' ? '#a8794a' : kind === 'farm' ? '#c9b07a' : '#9a9a9a';
     for (let i = 0; i < Math.min(c.villagers, 6); i++) {
-      ctx.beginPath(); ctx.arc(cx - 8 + (i % 3) * 8, cy + 6 + Math.floor(i / 3) * 4, 1.8, 0, Math.PI * 2); ctx.fill();
+      const fx = Math.round(cx - 9 + (i % 3) * 8), fy = Math.round(cy + 3 + Math.floor(i / 3) * 5);
+      const swing = Math.sin(t / 180 + i * 1.7) > 0;
+      ctx.fillStyle = 'rgba(0,0,0,.25)'; ctx.fillRect(fx - 1, fy + 4, 5, 1);  // shadow
+      ctx.fillStyle = '#7a4f2e'; ctx.fillRect(fx, fy, 3, 4);                 // tunic
+      ctx.fillStyle = '#e8c9a0'; ctx.fillRect(fx, fy - 3, 3, 3);             // head
+      ctx.fillStyle = tool; ctx.fillRect(fx + (swing ? 3 : -1), fy - (swing ? 3 : 0), 1, 4); // tool
     }
   }
   for (const wk of world.works || []) drawMegalith(wk, tileTop(wk.x, wk.y), houseColor[wk.house]);
@@ -267,11 +291,32 @@ function draw() {
     else { ctx.fillStyle = '#6b4a2e'; ctx.fillRect(cx - 5, cy + 2, 10, 7); }
     ctx.fillStyle = houseColor[p.house];
     ctx.fillRect(cx + 6, cy - 9, 1, 9);
-    ctx.beginPath(); ctx.moveTo(cx + 7, cy - 9); ctx.lineTo(cx + 12, cy - 7); ctx.lineTo(cx + 7, cy - 5); ctx.fill();
+    const flap = Math.sin(performance.now() / 260 + p.id) * 1.2;
+    ctx.beginPath(); ctx.moveTo(cx + 7, cy - 9); ctx.lineTo(cx + 12, cy - 7 + flap); ctx.lineTo(cx + 7, cy - 5); ctx.fill();
     if (me && p.id === me.id) {
       ctx.strokeStyle = '#f3e6cf'; ctx.lineWidth = 1;
       ctx.beginPath(); ctx.arc(cx, cy + 4, 11, 0, Math.PI * 2); ctx.stroke();
     }
+  }
+  // Chimney smoke from every hut, rising and fading.
+  for (const p of world.plots) {
+    if (p.npc) continue;
+    const [cx, cy] = tileTop(p.x, p.y);
+    for (let k = 0; k < 3; k++) {
+      const life = ((t / 2600 + k / 3 + (p.id % 7) / 7) % 1);
+      ctx.fillStyle = `rgba(200,195,185,${0.45 * (1 - life)})`;
+      const r = 1.2 + life * 2.5;
+      ctx.beginPath(); ctx.arc(cx - 3 + Math.sin(life * 6 + p.id) * 2 + life * 4, cy - 6 - life * 14, r, 0, Math.PI * 2); ctx.fill();
+    }
+  }
+  // Cloud shadows drifting slowly across the island.
+  for (let k = 0; k < 3; k++) {
+    const span = world.size * TW;
+    const cxw = ((t / 90 + k * span / 3) % (span * 1.4)) - span * 0.7;
+    const cyw = world.size * TH * (0.25 + 0.25 * k);
+    const g = ctx.createRadialGradient(cxw, cyw, 10, cxw, cyw, 140);
+    g.addColorStop(0, 'rgba(10,15,25,.16)'); g.addColorStop(1, 'rgba(10,15,25,0)');
+    ctx.fillStyle = g; ctx.beginPath(); ctx.ellipse(cxw, cyw, 160, 80, 0, 0, Math.PI * 2); ctx.fill();
   }
   const target = me && me.tutorial && me.tutorial.target;
   if (target) {
@@ -291,6 +336,14 @@ function draw() {
   }
   ctx.restore();
 }
+
+// A gentle animation tick: about 15 frames a second, only while the map is what you're looking at.
+const COVERS = ['exp', 'chat', 'raid', 'myth', 'supplies', 'today', 'codex', 'flood', 'plot', 'goals', 'tablet', 'report'];
+setInterval(() => {
+  if (document.hidden || !world || !islandImage) return;
+  if (COVERS.some((id) => { const el = document.getElementById(id); return el && !el.classList.contains('hidden'); })) return;
+  requestAnimationFrame(draw);
+}, 66);
 
 function centreOn(x, y) {
   const [cx, cy] = iso(x, y);
@@ -350,7 +403,11 @@ const RES_LABEL = { food: 'Food', stone: 'Stone', timber: 'Timber', ore: 'Oricha
 
 function renderHud() {
   $('res').innerHTML = Object.entries(me.resources)
-    .map(([k, v]) => `<span>${RES_LABEL[k]} <b>${v}</b>${me.income && me.income[k] ? `<small class="inc">+${me.income[k]}/hr</small>` : ''}</span>`).join('') +
+    .map(([k, v]) => {
+      const full = me.storeCap && v >= me.storeCap;
+      const inc = full ? '<small class="inc full">full</small>' : me.income && me.income[k] ? `<small class="inc">+${me.income[k]}/hr</small>` : '';
+      return `<span${full ? ' class="full" title="Your stores are full. Build a granary to hold more."' : ''}>${RES_LABEL[k]} <b>${v}</b>${inc}</span>`;
+    }).join('') +
     `<span>Villagers <b>${me.villagers}</b>${me.idle ? ` <small>(${me.idle} free)</small>` : ''}</span><span>Walls <b>${me.fortify}</b></span>`;
   $('moves').innerHTML = Array.from({ length: me.movesPerDay }, (_, i) =>
     `<i class="${i < me.movesLeft ? 'on' : ''}"></i>`).join('');
@@ -401,6 +458,7 @@ function todayList() {
   if (built < 4) add(built ? 'Build more in your settlement' : 'Build your first walls and homes', false, 'settlement', r.timber >= 2 || r.stone >= 3);
   if (me.housing > me.villagers && r.food >= me.nextRecruitCost) add(`Recruit a villager (${me.nextRecruitCost} food)`, false, 'recruit');
   if (me.work && me.haulCost && r.stone >= me.haulCost.stone && r.timber >= me.haulCost.timber) add('Haul a great stone to your megalith', false, 'haul', moves > 0);
+  if (me.work && me.partyReady && me.partyCost && r.stone >= me.partyCost.stone && r.timber >= me.partyCost.timber && r.food >= me.partyCost.food) add('Send a work party to the megalith (no move)', false, 'haul', true);
   const ex = (me.expeditions || []).find((e) => e.status === 'active') || (me.expeditions || []).find((e) => e.status === 'new');
   if (ex) add(`${ex.status === 'active' ? 'Finish' : 'Explore'} ${ex.title}`, false, `exp:${ex.id}`, ex.status === 'active' || moves > 0);
   const npcs = (world.plots || []).filter((p) => p.npc && !(me.raidedToday || []).includes(p.id));
@@ -639,19 +697,29 @@ function renderWorkPanel(wk) {
   info.innerHTML = `<span class="label">The megalith of the ${house.name}</span><br>${w.stones} great ${w.stones === 1 ? 'stone' : 'stones'} hauled` +
     (next ? ` · ${next.at - w.stones} more to finish ${next.name.toLowerCase()}` : ' · finished') +
     `<div class="bar"><i style="width:${pct}%"></i></div>`;
-  let html = '<ul class="stages">' + stages.map((st, i) =>
+  const list = '<ul class="stages">' + stages.map((st, i) =>
     `<li class="${i < w.stage ? 'done' : i === w.stage ? 'now' : ''}"><b>${st.name}</b> <small>(${st.at})</small><br>${st.gives}</li>`).join('') + '</ul>';
+  let html = '';
   if (mine) {
-    if (me.work.top.length) html += '<p class="hint">Most stones: ' + me.work.top.map((t) => `${escapeHtml(t.name)} ${t.hauled}`).join(' · ') + `. You: ${me.hauled}.</p>`;
     html += `<button id="haul">Haul a great stone <small>1 move · ${me.haulCost.stone} stone · ${me.haulCost.timber} timber</small></button>`;
+    const pc = me.partyCost;
+    html += `<button id="party" class="secondary">${me.partyReady ? 'Send a work party' : 'Work party is out until dawn'} <small>no move · once a day · ${pc.stone} stone · ${pc.timber} timber · ${pc.food} food</small></button>`;
+    if (me.work.top.length) html += '<p class="hint">Most stones: ' + me.work.top.map((t) => `${escapeHtml(t.name)} ${t.hauled}`).join(' · ') + `. You: ${me.hauled}.</p>`;
+    html += `<details class="stage-box"${w.stones ? '' : ' open'}><summary>What each stage gives the House</summary>${list}</details>`;
   } else {
-    html += '<p class="hint">Another House\'s work. Only its own people can raise it.</p>';
+    html += '<p class="hint">Another House\'s work. Only its own people can raise it.</p>' + list;
   }
   acts.innerHTML = html;
   if (mine) {
     $('haul').disabled = me.movesLeft < 1 || me.resources.stone < me.haulCost.stone || me.resources.timber < me.haulCost.timber;
     $('haul').onclick = async () => {
       await act('/api/haul', {}, 'Your villagers drag the stone on rollers to the site. The House is a step closer.');
+      await refreshWorld();
+    };
+    const pc = me.partyCost, r = me.resources;
+    $('party').disabled = !me.partyReady || r.stone < pc.stone || r.timber < pc.timber || r.food < pc.food;
+    $('party').onclick = async () => {
+      await act('/api/haul/party', {}, 'A work party of your people, fed and equipped from your stores, hauls a great stone to the site.');
       await refreshWorld();
     };
   }
@@ -910,7 +978,12 @@ async function start() {
     if (!me.house) { renderJoin(); $('join').classList.remove('hidden'); }
     else enterGame();
   } catch {
+    // Signed out: show the island big in the top half, behind the title.
+    cam.zoom *= 1.1;
+    const [cx, cy] = iso(world.size / 2, world.size / 2);
+    cam.x = cx; cam.y = cy + innerHeight * 0.22 / cam.zoom;
     $('signin').classList.remove('hidden');
+    requestAnimationFrame(draw);
   }
   connectLive();
   // Refresh resources every minute so gathering shows up without reloading.
@@ -1048,12 +1121,12 @@ const CODEX = [
     '<b>Fields</b> give food · <b>Forest</b> gives timber · <b>Quarry</b> gives stone · <b>Orichalcum seams</b> (rare, flecked with gold) give orichalcum. Meadow, beach and high ground give nothing.<br><br>' +
     'Each villager brings in 1 an hour, day and night, while you are away. You can run several crews at once, say 2 on the fields and 1 in the quarry.<br><br>' +
     '<b>Starting a crew costs 1 move.</b> Adding or removing villagers from a crew you already have is free, and so is calling a crew home. Tap your hut (the one with the white ring) to see all your crews.<br><br>' +
-    '<b>More, faster:</b> recruit villagers with food (each costs more than the last, and they need homes). Workshops in your settlement add 10% to everything gathered, 15% beside a granary, up to 60%.<br><br>' +
+    '<b>Stores:</b> you can keep 150 of each resource. Each granary holds 100 more. When a store is full, that crew\'s work is wasted, so spend it or build.<br><br><b>More, faster:</b> recruit villagers with food (each costs more than the last, and they need homes). Workshops in your settlement add 10% to everything gathered, 15% beside a granary, up to 60%.<br><br>' +
     '<b>Other ways:</b> decoding tablets and finishing goals pay out, and raiding a rival takes a share of their stockpile.'],
-  ['Your settlement', 'Press Settlement to build, from the ground up: walls, homes (room for 2 more villagers each), granaries (keep food safe from raiders), workshops (faster gathering, more beside a granary), towers (shoot at raiders), a temple (sturdier neighbours), an observatory, a shelter and a seed vault. Building costs materials but never moves. Your settlement is also the level raiders attack, so plan it well. The shelter and seed vault can never be damaged.'],
+  ['Your settlement', 'Press Settlement to build, from the ground up: walls, homes (room for 2 more villagers each), granaries (each holds 100 more of every resource and keeps food safe from raiders), workshops (faster gathering, more beside a granary), towers (shoot at raiders), a temple (sturdier neighbours), an observatory, a shelter and a seed vault. Building costs materials but never moves. Your settlement is also the level raiders attack, so plan it well. The shelter and seed vault can never be damaged.'],
   ['The Great Flood', 'On the dawn after day 84 the Dragon strikes and the sea comes over the land. How you come through is a score:<br><br>' +
     'Walls ×2 · each finished megalith stage 25 · a shelter 40 · a seed vault 25 · each great stone you hauled 3 · each fragment found 4 · each Priesthood secret 8.<br><br>' +
-    '<b>200 or more: Unbroken.</b> You keep half your stores and all your buildings.<br><b>110: Survived.</b> 30% of stores, half your buildings become ruins.<br><b>50: Scattered.</b> 15% of stores, everything but shelter and vault is ruins.<br><b>Under 50: Washed away.</b> Almost nothing left.<br><br>' +
+    '<b>800 or more: Unbroken.</b> You keep half your stores and all your buildings.<br><b>400: Survived.</b> 30% of stores, half your buildings become ruins.<br><b>120: Scattered.</b> 15% of stores, everything but shelter and vault is ruins.<br><b>Under 120: Washed away.</b> Almost nothing left.<br><br>' +
     'Then season 2 begins on the same island. Ruins can be cleared for stone. Walls and megaliths start again; your fragments, expeditions and House carry on. Houses are ranked by how their people fared.'],
   ['Megaliths', 'Each House has a site near the middle of the island where it raises its megalith. Tap it on the map (or tap your hut and follow the link).<br><br>' +
     '<b>Haul a great stone</b>: 1 move, 20 stone and 5 timber. Everyone in your House adds to the same monument, and you can raise it alone if you have to.<br><br>' +
