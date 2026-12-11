@@ -414,3 +414,23 @@ A bot plays a whole 84-day season three ways (every day, every other day, once a
   The synthesized drone is quieter now so it sits under the music.
 - The server now sends audio as audio/mpeg and answers byte-range requests, which Safari needs before it will play
   music (tested).
+
+## Cycles 65–69
+- 65. Minimap: the whole island in a corner, each House's lands tinted, rivers, every settlement a dot (yours white,
+  strongholds red, other players online in their colours) and a box for what you're looking at. Tap it to go there.
+  The ◈ button (or N) shows and hides it; on by default on big screens, remembered. Map buttons sit higher on phones
+  so the tile panel no longer covers them.
+- 66. Life on the island: fish leap from the sea now and then with a splash, and fireflies blink over the forests at night.
+- 67. The day before a disaster, if your sea wall is short, the red bar pulses and says "tap to raise it" (or "gather
+  stone" if you can't afford it); tapping does it.
+- 68. Tapping a quarry, forest or field in another House's land used to show nothing to do. It now says whose land it
+  is, that crews only work your own House's lands, and offers the nearest square of the same kind in yours.
+- 69. Today's list puts what's left first and sinks what's done to the bottom, with "3 of 9 done".
+
+## Cycles 70–74
+- 70. The first time you storm anything, a short card explains aiming, the shot types, five shots and the towers
+  shooting back, and toppling the banner. Shown once.
+- 71. (Checked chat: it already shows times and lets you hide people; nothing to change.)
+- 72. Greyed-out Haul and Work party buttons now say what's missing ("Needs 8 more stone", "No moves left today").
+- 73. A thin line along the bottom of the red countdown bar shows how far into the season you are.
+- 74. The settlement's sky follows the island clock: blue by day, red at dusk, starry at night.
