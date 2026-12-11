@@ -1,4 +1,5 @@
 // Megalith client: draws the island and talks to the server.
+import * as raidUI from './raid.js';
 const $ = (id) => document.getElementById(id);
 
 const COLORS = {
@@ -13,7 +14,7 @@ let world = null;
 let me = null;
 let selected = null;
 let crewSize = null; // defaults to all your villagers
-let plotTool = 'stone';
+let plotTool = 'wall_stone';
 let islandImage = null;
 const cam = { x: 0, y: 0, zoom: 1.4 };
 
@@ -226,6 +227,19 @@ function renderPanel() {
     (plotHere ? `<br>Home of <b>${escapeHtml(plotHere.name)}</b>.` : '') +
     (crew ? `<br>${crew.villagers} ${crew.villagers === 1 ? 'villager' : 'villagers'} working here.` : '');
   acts.innerHTML = '';
+  if (plotHere && plotHere.id !== me.id) {
+    acts.innerHTML = '<p id="raid-check" class="hint">Checking…</p>';
+    api('/api/raid/check', { target: plotHere.id }).then((r) => {
+      if (!$('raid-check')) return;
+      if (!r.ok) { $('raid-check').textContent = r.reason; return; }
+      acts.innerHTML = `<button id="raid-go">Raid ${escapeHtml(plotHere.name)}'s settlement <small>1 move · 5 shots</small></button>`;
+      $('raid-go').onclick = async () => {
+        try { await raidUI.startRaid(plotHere.id, icons()); me = await api('/api/me'); renderHud(); }
+        catch (e) { say($('panel-msg'), e.message, true); }
+      };
+    }).catch(() => {});
+    return;
+  }
   if (terrain.yields && region.id === me.house) {
     crewSize = Math.min(Math.max(1, crewSize ?? me.villagers), me.villagers);
     acts.innerHTML = `<div class="stepper">
@@ -274,22 +288,32 @@ $('btn-plot').onclick = () => { $('plot').classList.remove('hidden'); renderPlot
 $('plot-close').onclick = () => $('plot').classList.add('hidden');
 
 function renderPlot() {
-  const kinds = { ...world.blocks, clear: { label: 'Clear', cost: {} } };
-  $('palette').innerHTML = Object.entries(kinds).map(([k, b]) => {
+  const kinds = Object.entries(world.buildings).filter(([, b]) => !b.fixed);
+  kinds.push(['clear', { label: 'Clear', icon: '✕', cost: {}, job: 'Remove a building. Nothing is refunded.' }]);
+  $('palette').innerHTML = kinds.map(([k, b]) => {
     const cost = Object.entries(b.cost).map(([r, n]) => `${n} ${RES_LABEL[r].toLowerCase()}`).join(', ');
-    return `<button data-k="${k}" class="${k === plotTool ? 'sel' : ''}">${b.label}${cost ? ` <small>${cost}</small>` : ''}</button>`;
+    return `<button data-k="${k}" class="${k === plotTool ? 'sel' : ''}">${b.icon} ${b.label}${cost ? `<small>${cost}</small>` : ''}</button>`;
   }).join('');
   $('palette').querySelectorAll('button').forEach((b) => { b.onclick = () => { plotTool = b.dataset.k; renderPlot(); }; });
+  const sel = plotTool === 'clear' ? null : world.buildings[plotTool];
+  $('build-info').textContent = sel ? `${sel.label}: ${sel.job}` : 'Tap a building to remove it.';
+  const granaries = me.blocks.filter((b) => b.kind === 'granary').length;
+  $('town-stats').textContent = `Housing ${me.villagers} of ${me.housing} villagers · gathering +${Math.round(me.gatherBonus * 100)}%` +
+    ` · ${granaries * 50} food safe from raids`;
   const at = Object.fromEntries(me.blocks.map((b) => [`${b.bx},${b.by}`, b.kind]));
   const grid = $('plot-grid');
   grid.innerHTML = '';
-  for (let by = 0; by < world.plotSize; by++) {
-    for (let bx = 0; bx < world.plotSize; bx++) {
+  for (let by = world.plotH - 1; by >= 0; by--) { // top row first, the ground last
+    for (let bx = 0; bx < world.plotW; bx++) {
       const d = document.createElement('div');
       const k = at[`${bx},${by}`];
-      if (k) d.className = k;
-      d.title = k ? world.blocks[k].label : 'Empty';
-      d.onclick = () => act('/api/block', { bx, by, kind: plotTool }, '');
+      d.className = k || (by === 0 ? 'ground' : '');
+      if (k) d.textContent = world.buildings[k].icon;
+      d.title = k ? world.buildings[k].label : 'Empty';
+      d.onclick = () => {
+        if (k && plotTool !== 'clear') { say($('plot-msg'), `${world.buildings[k].label}: ${world.buildings[k].job}`); return; }
+        act('/api/block', { bx, by, kind: plotTool }, '');
+      };
       grid.appendChild(d);
     }
   }
@@ -297,7 +321,14 @@ function renderPlot() {
 
 function showReport() {
   if (me.tutorial || !me.report.length) return;
-  $('report-list').innerHTML = me.report.map((r) => `<li>${escapeHtml(r.text)}</li>`).join('');
+  $('report-list').innerHTML = me.report.map((r) => {
+    const m = r.text.match(/\[replay:(\d+)\]/);
+    const text = escapeHtml(r.text.replace(/\s*\[replay:\d+\]/, ''));
+    return `<li>${text}${m ? `<br><button data-replay="${m[1]}">Watch the replay</button>` : ''}</li>`;
+  }).join('');
+  $('report-list').querySelectorAll('button[data-replay]').forEach((b) => {
+    b.onclick = () => raidUI.replay(Number(b.dataset.replay), icons());
+  });
   $('report').classList.remove('hidden');
 }
 $('report-close').onclick = async () => {
@@ -346,8 +377,17 @@ function enterGame() {
     selected = { ...me.plot };
   }
   renderHud(); renderPanel(); renderKeeper(); showReport();
+  if (me.liveRaid) raidUI.open(me.liveRaid, icons());
   requestAnimationFrame(draw);
 }
+
+function icons() {
+  return Object.fromEntries(Object.entries(world.buildings).map(([k, b]) => [k, b.icon]));
+}
+
+raidUI.setup(api, async () => {
+  try { me = await api('/api/me'); renderHud(); renderPanel(); await refreshWorld(); } catch {}
+});
 
 function connectLive() {
   const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
@@ -395,7 +435,7 @@ const KEEPER = {
     button: 'Understood',
   },
   build: {
-    text: 'Your own plot is different. Building there costs materials, never moves. Press My plot and set one stone.',
+    text: 'Your settlement is different. Building there costs materials, never moves. Press Settlement and raise a stone wall on the ground row.',
   },
   recruit: {
     text: 'More hands, more stone. Press Recruit and trade food for a villager. Each one after costs more, so keep your fields worked.',
@@ -494,10 +534,10 @@ const CODEX = [
   ['The Dragon', 'A great comet returns about every 13,000 years. When it strikes, fire falls, the seas rise and the land shifts. The old peoples hid the warning in their stories, carvings and star alignments. This season ends with the Great Flood. Prepare before it comes.'],
   ['Moves', 'You get 3 moves a day. They come back every morning at 6 AM Mountain time, the same moment for everyone. Moves change the shared island: sending villagers to gather, fortifying, hauling great stones and raiding. Decoding, reading and building on your own plot never cost a move.'],
   ['Villagers', 'You start with 3 villagers. Send them to a quarry, forest, field or orichalcum seam in your House\'s lands and they keep working, day and night, until you send them somewhere else. Recruit more with food. Each new villager costs more than the last.'],
-  ['Your plot', 'Your hut sits on your own plot. Press My plot to build on it: dressed stone, timber, homes and orichalcum inlay. Building there costs materials but never moves. Your shelter and seed vault on your plot can never be raided.'],
+  ['Your settlement', 'Press Settlement to build, from the ground up: walls, homes (room for 2 more villagers each), granaries (keep food safe from raiders), workshops (faster gathering, more beside a granary), towers (shoot at raiders), a temple (sturdier neighbours), an observatory, a shelter and a seed vault. Building costs materials but never moves. Your settlement is also the level raiders attack, so plan it well. The shelter and seed vault can never be damaged.'],
   ['Fortifying', 'Fortifying costs a move and 3 stone, and strengthens your sea wall. Every week a disaster strikes somewhere on the island. Places that were not fortified flood and are lost.'],
   ['Houses', 'There are four Houses, named for the kings of Atlantis: Atlas, Gadeirus, Mneseus and Azaes. Each holds a quarter of the island, and every quarter has the same land. Work with your House; compete with the others.'],
-  ['Raids', 'Houses can raid each other. A raid costs one of your 3 moves. It can steal resources, damage builds and take over a quarry for a while. Your shelter and seed vault can never be raided, new players are shielded for their first two weeks, and anyone can choose peaceful mode: no raiding and no being raided.'],
+  ['Raids', 'Tap a rival House\'s hut on the island to raid it. A raid costs one of your 3 moves and gives you 5 catapult shots at their real settlement: boulders smash timber, fire pots burn wooden buildings, and the orichalcum bolt pierces stone. Drag back and let go to fire. Their towers shoot back at your catapult. Every building you knock down adds to your loot, and toppling their banner sends their villagers running. Shelters and seed vaults can never be damaged, new players are shielded for two weeks, and peaceful mode means no raiding and no being raided.'],
   ['Decoding', 'The texts and carvings of the old peoples hold the warning: when the Dragon comes, from where, and what to build. Each mark you learn goes into your list and makes the next tablet easier. Fragments come from ruins, expeditions and the daily myth.'],
   ['The Great Flood', 'At the end of the season the Dragon strikes. Everything built is swept away and becomes ruins for the next season. You are scored on how ready you were: your shelter, your seeds and what your House raised together. Carve a message into your stones before it ends. Someone will read it.'],
 ];
@@ -508,6 +548,10 @@ function renderCodex() {
   $('codex-tabs').querySelectorAll('button').forEach((b) => { b.onclick = () => { codexPage = Number(b.dataset.i); renderCodex(); }; });
   const [title, text] = CODEX[codexPage];
   $('codex-page').innerHTML = `<h3>${title}</h3><p>${text}</p>`;
+  if (title === 'Raids' && me) {
+    $('codex-page').innerHTML += `<button id="peace">${me.peaceful ? 'Leave peaceful mode' : 'Turn on peaceful mode'}</button>`;
+    $('peace').onclick = async () => { me = await api('/api/peaceful', { on: !me.peaceful }); renderCodex(); };
+  }
 }
 $('btn-help').onclick = () => { renderCodex(); $('codex').classList.remove('hidden'); };
 $('codex-close').onclick = () => $('codex').classList.add('hidden');

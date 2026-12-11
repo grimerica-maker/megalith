@@ -1,0 +1,303 @@
+// Catapult raid screen: aim, fire, and watch the server's physics play out.
+// Also plays replays of raids on your own settlement.
+
+const COLORS = {
+  wall_stone: '#a59a8a', tower: '#9b9184', temple: '#b8ad9c', observatory: '#a8a090',
+  wall_timber: '#a06a35', workshop: '#9a6534', granary: '#b07a3e', home: '#c46a3c',
+  shelter: '#d9b24c', vault: '#d9b24c', banner: '#d9b24c',
+};
+const GRAV = 10;
+const view = { x0: -18, x1: 13.5 }; // world metres shown across the screen
+
+let api, onDone;
+let raid = null;          // the raid as the server last described it
+let poses = new Map();    // id -> [x, y, angle]
+let gone = new Set();
+let burning = new Set();
+let proj = null;          // [x, y, angle] of the shot in flight
+let puffs = [];           // little clouds where buildings fell
+let arrows = [];          // tower shots flying back at the catapult
+let aim = null;           // { sx, sy, x, y } while dragging
+let busy = false;
+let replayMode = false;
+
+const $ = (id) => document.getElementById(id);
+const canvas = () => $('raid-canvas');
+
+export function setup(apiFn, done) {
+  api = apiFn; onDone = done;
+  const c = canvas();
+  c.addEventListener('pointerdown', (e) => {
+    if (busy || replayMode || !raid || raid.status !== 'live') return;
+    c.setPointerCapture(e.pointerId);
+    aim = { sx: e.clientX, sy: e.clientY, x: e.clientX, y: e.clientY };
+    draw();
+  });
+  c.addEventListener('pointermove', (e) => { if (aim) { aim.x = e.clientX; aim.y = e.clientY; draw(); } });
+  c.addEventListener('pointerup', () => { if (aim) fire(); });
+  c.addEventListener('pointercancel', () => { aim = null; draw(); });
+  $('raid-retreat').onclick = retreat;
+  $('raid-close').onclick = close;
+  window.addEventListener('resize', () => { if (raid) draw(); });
+}
+
+// ---------- screen geometry ----------
+function metrics() {
+  const c = canvas();
+  const w = c.clientWidth, h = c.clientHeight;
+  // Fit the catapult and the settlement across the screen, with room above for high shots.
+  const scale = Math.min(w / (view.x1 - view.x0), (h - 150) / 11);
+  const groundY = Math.min(h - 140, h / 2 + scale * 5);
+  return { w, h, scale, groundY, sx: (x) => (x - view.x0) * scale, sy: (y) => groundY - y * scale };
+}
+
+function aimShot() {
+  if (!aim) return null;
+  const { scale } = metrics();
+  const dx = (aim.sx - aim.x) / scale, dy = (aim.y - aim.sy) / scale; // pull back to throw forward
+  const len = Math.hypot(dx, dy);
+  const angle = Math.min(1.5, Math.max(0.05, Math.atan2(dy, dx)));
+  const power = Math.min(1, Math.max(0.1, len / 6));
+  return { angle, power };
+}
+
+// ---------- drawing ----------
+function draw() {
+  const c = canvas();
+  const dpr = window.devicePixelRatio || 1;
+  const { w, h, scale, groundY, sx, sy } = metrics();
+  if (c.width !== Math.round(w * dpr)) { c.width = Math.round(w * dpr); c.height = Math.round(h * dpr); }
+  const g = c.getContext('2d');
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+  const sky = g.createLinearGradient(0, 0, 0, groundY);
+  sky.addColorStop(0, '#3a1612'); sky.addColorStop(1, '#6a4a3a');
+  g.fillStyle = sky; g.fillRect(0, 0, w, groundY);
+  g.fillStyle = 'rgba(255,140,80,.5)';
+  g.beginPath(); g.arc(w * 0.85, h * 0.12, 4, 0, Math.PI * 2); g.fill();
+  g.fillStyle = '#4b3a2a'; g.fillRect(0, groundY, w, h - groundY);
+  g.fillStyle = '#5e7a3f'; g.fillRect(0, groundY, w, 4);
+  if (!raid) return;
+
+  // The catapult
+  const cx = sx(raid.catapult.x), cy = sy(0);
+  g.fillStyle = '#5a3a1e';
+  g.fillRect(cx - scale * 0.9, cy - scale * 0.5, scale * 1.8, scale * 0.35);
+  g.strokeStyle = '#7a5230'; g.lineWidth = Math.max(2, scale * 0.15);
+  const arm = aimShot();
+  const armA = arm ? Math.PI - arm.angle : Math.PI * 0.6;
+  g.beginPath(); g.moveTo(cx, cy - scale * 0.5);
+  g.lineTo(cx + Math.cos(armA) * scale * 1.4, cy - scale * 0.5 - Math.sin(armA) * scale * 1.4); g.stroke();
+  // Catapult health
+  const hpw = scale * 2.2;
+  g.fillStyle = '#2a1e18'; g.fillRect(cx - hpw / 2, cy - scale * 2.4, hpw, 6);
+  g.fillStyle = raid.catapultHp > 4 ? '#7fae5a' : '#c2553d';
+  g.fillRect(cx - hpw / 2, cy - scale * 2.4, hpw * raid.catapultHp / raid.catapultMaxHp, 6);
+
+  // Aiming line: where the shot will go (ignoring wind, which pushes it a little)
+  if (arm) {
+    const speed = 9 + arm.power * 13;
+    const vx = Math.cos(arm.angle) * speed, vy = Math.sin(arm.angle) * speed;
+    g.fillStyle = 'rgba(255,230,180,.8)';
+    for (let t = 0.1; t < 1.4; t += 0.1) {
+      const x = raid.catapult.x + vx * t, y = raid.catapult.y + vy * t - GRAV * t * t / 2;
+      if (y < 0) break;
+      g.beginPath(); g.arc(sx(x), sy(y), 2.2, 0, Math.PI * 2); g.fill();
+    }
+  }
+
+  // Buildings
+  for (const cell of raid.level.cells) {
+    if (gone.has(cell.id)) continue;
+    const p = poses.get(cell.id) || [cell.bx + 0.5, cell.by + 0.5, 0];
+    g.save();
+    g.translate(sx(p[0]), sy(p[1]));
+    g.rotate(-p[2]);
+    const s = scale * 0.98;
+    if (cell.kind === 'banner') {
+      g.fillStyle = '#6b4a2e'; g.fillRect(-s * 0.05, -s / 2, s * 0.1, s);
+      g.fillStyle = '#d9b24c'; g.beginPath(); g.moveTo(0, -s / 2); g.lineTo(s * 0.45, -s * 0.32); g.lineTo(0, -s * 0.14); g.fill();
+    } else {
+      g.fillStyle = COLORS[cell.kind] || '#999';
+      g.fillRect(-s / 2, -s / 2, s, s);
+      g.fillStyle = 'rgba(0,0,0,.25)'; g.fillRect(-s / 2, s / 2 - s * 0.12, s, s * 0.12);
+      g.fillStyle = '#1d1410'; g.font = `${Math.round(s * 0.55)}px serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.fillText(raid.icons[cell.kind] || '', 0, s * 0.03);
+    }
+    if (burning.has(cell.id)) {
+      g.fillStyle = `rgba(255,${100 + Math.random() * 80},40,.55)`;
+      g.beginPath(); g.ellipse(0, -s * 0.3, s * 0.45, s * 0.6, 0, 0, Math.PI * 2); g.fill();
+    }
+    g.restore();
+  }
+
+  // The shot in flight
+  if (proj) {
+    g.save(); g.translate(sx(proj[0]), sy(proj[1])); g.rotate(-proj[2]);
+    const ammo = raid.currentAmmo;
+    if (ammo === 'bolt') { g.fillStyle = '#e0bf5a'; g.fillRect(-scale * 0.4, -scale * 0.08, scale * 0.8, scale * 0.16); }
+    else {
+      g.fillStyle = ammo === 'firepot' ? '#d0603a' : '#6f665c';
+      g.beginPath(); g.arc(0, 0, scale * (ammo === 'firepot' ? 0.3 : 0.4), 0, Math.PI * 2); g.fill();
+    }
+    g.restore();
+  }
+  for (const pf of puffs) {
+    g.fillStyle = `rgba(220,200,170,${pf.life})`;
+    g.beginPath(); g.arc(sx(pf.x), sy(pf.y), scale * (1.2 - pf.life) * 0.8, 0, Math.PI * 2); g.fill();
+  }
+  for (const a of arrows) {
+    g.strokeStyle = '#f3e6cf'; g.lineWidth = 2;
+    const x = a.x0 + (a.x1 - a.x0) * a.t, y = a.y0 + (a.y1 - a.y0) * a.t + Math.sin(a.t * Math.PI) * 3;
+    g.beginPath(); g.moveTo(sx(x), sy(y)); g.lineTo(sx(x - 0.6), sy(y + 0.2)); g.stroke();
+  }
+}
+
+function renderHud() {
+  if (!raid) return;
+  $('raid-title').textContent = replayMode ? `Replay: ${raid.attacker} raids ${raid.defender}` : `Raiding ${raid.defender}`;
+  const wind = raid.wind;
+  $('raid-wind').textContent = Math.abs(wind) < 0.3 ? 'No wind' : `Wind ${wind > 0 ? '→' : '←'} ${Math.abs(wind).toFixed(1)}`;
+  const left = raid.shotsTotal - raid.shotsFired;
+  $('raid-ammo').textContent = raid.status === 'live' && raid.nextAmmo
+    ? `Shot ${raid.shotsFired + 1} of ${raid.shotsTotal}: ${raid.ammo[raid.nextAmmo].label} (${raid.ammo[raid.nextAmmo].note})`
+    : `${left} shots left`;
+  $('raid-retreat').classList.toggle('hidden', replayMode || raid.status !== 'live');
+  $('raid-close').classList.toggle('hidden', !replayMode && raid.status === 'live');
+  if (raid.status === 'done' && raid.result && !replayMode) {
+    const r = raid.result;
+    const loot = Object.entries(r.loot).filter(([, n]) => n > 0).map(([k, n]) => `${n} ${k === 'ore' ? 'orichalcum' : k}`).join(', ') || 'nothing';
+    $('raid-msg').textContent = `Raid over. ${r.buildingsLost} buildings down${r.bannerDown ? ', banner toppled' : ''}. Loot: ${loot}.`;
+  }
+}
+
+// ---------- playing back what the server worked out ----------
+function setPoses(p) {
+  poses = new Map(Object.entries(p || {}).map(([k, v]) => [Number(k), v]));
+}
+
+function playRecord(rec) {
+  return new Promise((resolve) => {
+    const events = rec.events.slice();
+    let i = 0;
+    const tick = () => {
+      if (i >= rec.frames.length) {
+        proj = null; burning = new Set();
+        return towersFire(rec).then(resolve);
+      }
+      const [step, changes, burn] = rec.frames[i++];
+      for (const ch of changes) {
+        if (ch[0] === 'p') proj = [ch[1], ch[2], ch[3]];
+        else poses.set(ch[0], [ch[1], ch[2], ch[3]]);
+      }
+      burning = new Set(burn);
+      while (events.length && events[0][0] <= step) {
+        const [, , id] = events.shift();
+        gone.add(id);
+        const p = poses.get(id);
+        if (p) puffs.push({ x: p[0], y: p[1], life: 1 });
+        if (navigator.vibrate) navigator.vibrate(15);
+      }
+      puffs = puffs.map((pf) => ({ ...pf, life: pf.life - 0.06 })).filter((pf) => pf.life > 0);
+      draw();
+      setTimeout(tick, 50);
+    };
+    tick();
+  });
+}
+
+function towersFire(rec) {
+  if (!rec.towersFiring) return Promise.resolve();
+  const towers = raid.level.cells.filter((c) => c.kind === 'tower' && !gone.has(c.id));
+  arrows = towers.map((t) => {
+    const p = poses.get(t.id) || [t.bx + 0.5, t.by + 0.5];
+    return { x0: p[0], y0: p[1] + 0.6, x1: raid.catapult.x, y1: 1, t: 0 };
+  });
+  return new Promise((resolve) => {
+    const step = () => {
+      arrows.forEach((a) => { a.t += 0.06; });
+      draw();
+      if (arrows.length && arrows[0].t < 1) return requestAnimationFrame(step);
+      arrows = [];
+      raid.catapultHp = rec.catapultHp;
+      draw();
+      resolve();
+    };
+    step();
+  });
+}
+
+// ---------- actions ----------
+function show(r, replay) {
+  raid = r;
+  raid.icons = raid.icons || {};
+  replayMode = replay;
+  gone = new Set(replay ? [] : r.destroyed);
+  setPoses(replay ? {} : r.poses);
+  burning = new Set(); proj = null; puffs = []; arrows = []; aim = null;
+  $('raid').classList.remove('hidden');
+  const portrait = window.innerHeight > window.innerWidth;
+  $('raid-msg').textContent = replay ? '' : `Drag back from anywhere and let go to fire.${portrait ? ' Turn your phone sideways for a bigger view.' : ''}`;
+  renderHud();
+  requestAnimationFrame(draw);
+}
+
+export async function open(raidId, icons) {
+  const r = await api(`/api/raid/${raidId}`);
+  r.icons = icons;
+  show(r, false);
+}
+
+export async function startRaid(targetId, icons) {
+  const r = await api('/api/raid/start', { target: targetId });
+  r.icons = icons;
+  show(r, false);
+  return r;
+}
+
+export async function replay(raidId, icons) {
+  const r = await api(`/api/raid/${raidId}?replay=1`);
+  r.icons = icons;
+  show({ ...r, catapultHp: r.catapultMaxHp }, true);
+  busy = true;
+  for (const rec of r.records) {
+    raid.currentAmmo = rec.shot.ammo;
+    await playRecord(rec);
+  }
+  busy = false;
+  $('raid-msg').textContent = 'End of replay.';
+}
+
+async function fire() {
+  const shot = aimShot();
+  aim = null;
+  if (!shot) return draw();
+  busy = true;
+  try {
+    raid.currentAmmo = raid.nextAmmo;
+    const r = await api('/api/raid/shoot', { id: raid.id, angle: shot.angle, power: shot.power });
+    await playRecord(r.shot);
+    const icons = raid.icons;
+    raid = { ...r, icons };
+    gone = new Set(r.destroyed); setPoses(r.poses);
+    renderHud(); draw();
+  } catch (e) { $('raid-msg').textContent = e.message; }
+  busy = false;
+}
+
+async function retreat() {
+  if (busy) return;
+  busy = true;
+  try {
+    const r = await api('/api/raid/finish', { id: raid.id });
+    raid = { ...r, icons: raid.icons };
+    renderHud();
+  } catch (e) { $('raid-msg').textContent = e.message; }
+  busy = false;
+}
+
+function close() {
+  $('raid').classList.add('hidden');
+  raid = null;
+  onDone && onDone();
+}
