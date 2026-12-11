@@ -767,8 +767,8 @@ function todayList() {
   if (me.work && me.partyReady && me.partyCost && r.stone >= me.partyCost.stone && r.timber >= me.partyCost.timber && r.food >= me.partyCost.food) add('Send a work party to the megalith (no move)', false, 'haul', true);
   const ex = (me.expeditions || []).find((e) => e.status === 'active') || (me.expeditions || []).find((e) => e.status === 'new');
   if (ex) add(`${ex.status === 'active' ? 'Finish' : 'Explore'} ${ex.title}`, false, `exp:${ex.id}`, ex.status === 'active' || moves > 0);
-  const npcs = (world.plots || []).filter((p) => p.npc && !(me.raidedToday || []).includes(p.id));
-  if (npcs.length && moves > 0) add('Storm a Priesthood stronghold', false, 'raid');
+  const npcs = (world.plots || []).filter((p) => p.npc && (me.admin || !(me.raidedToday || []).includes(p.id)));
+  if (npcs.length && (moves > 0 || me.admin)) add(me.admin ? 'Storm a Priesthood stronghold (admin practice: free)' : 'Storm a Priesthood stronghold', false, 'raid');
   return items;
 }
 
@@ -787,7 +787,7 @@ function doNext(go) {
   }
   if (go === 'raid') {
     const home = world.plots.find((p) => p.id === me.id);
-    const npcs = world.plots.filter((p) => p.npc && !(me.raidedToday || []).includes(p.id))
+    const npcs = world.plots.filter((p) => p.npc && (me.admin || !(me.raidedToday || []).includes(p.id)))
       .sort((a, b) => Math.hypot(a.x - home.x, a.y - home.y) - Math.hypot(b.x - home.x, b.y - home.y));
     if (npcs[0]) return jumpTo(npcs[0].x, npcs[0].y);
   }
@@ -920,7 +920,7 @@ function renderPanel() {
       if (!$('raid-check')) return;
       if (!r.ok) { $('raid-check').textContent = r.reason; return; }
       acts.innerHTML = plotHere.npc
-        ? `<button id="raid-go">Storm the stronghold <small>1 move · 5 shots</small></button>`
+        ? `<button id="raid-go">Storm the stronghold <small>${r.practice ? 'practice: free and unlimited for admins' : '1 move · 5 shots'}</small></button>`
         : `<button id="raid-go">Raid ${escapeHtml(plotHere.name)}'s settlement <small>1 move · 5 shots</small></button>`;
       $('raid-go').onclick = async () => {
         try { await raidUI.startRaid(plotHere.id, icons()); me = await api('/api/me'); renderHud(); }
