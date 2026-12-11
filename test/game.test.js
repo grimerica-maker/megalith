@@ -396,7 +396,7 @@ test('old counted sea walls become real stone on the sea side, with anything tha
   const now = Date.parse('2026-12-11T18:00:00Z');
   const pid = newPlayer(db, 'old@example.com', now);
   game.joinHouse(db, pid, 'Old', 'atlas', now);
-  db.prepare('UPDATE players SET fortify = 20, stone = 0 WHERE id = ?').run(pid);
+  db.prepare('UPDATE players SET fortify = 20, stone = 0, walls_moved = 0 WHERE id = ?').run(pid);
   const v = game.playerView(db, pid, now);
   assert.equal(v.blocks.filter((b) => b.kind === 'seawall').length, 16, 'two full columns');
   assert.equal(v.seaWall.height, 8); assert.equal(v.seaWall.thick, 2);
@@ -984,7 +984,7 @@ test('the Flood preview scores like the real Flood and says how far to the next 
   const db = openDb(':memory:');
   const pid = newPlayer(db, 'fp@example.com');
   game.joinHouse(db, pid, 'Flo', 'mneseus');
-  db.prepare('UPDATE players SET fortify = 10, hauled = 2 WHERE id = ?').run(pid);
+  db.prepare('UPDATE players SET fortify = 10, hauled = 2, walls_moved = 0 WHERE id = ?').run(pid);
   game.settle(db, pid); // the old counted wall becomes 10 blocks of sea wall
   const f = game.floodPreview(db, pid);
   assert.equal(f.parts.walls, 20); assert.equal(f.parts.hauling, 6);
