@@ -375,3 +375,9 @@ A bot plays a whole 84-day season three ways (every day, every other day, once a
 - 59. Orichalcum seams twinkle gold now and then, so the rare metal reads as rare metal from across the map.
 - 60. QA: walkthrough again (gets through build and recruit on the Keeper's buttons alone), monkey test 150 × 2: no page
   errors, no server errors. 47 tests pass.
+
+## Cycles 61–64
+- 61. Goals shows a number when rewards are waiting to be claimed (they were easy to miss).
+- 62. Every item on Today's list is tagged "free" or "1 move", so a day's three moves can be planned at a glance.
+- 63. Your own workers on the map wear your House's colour, and chips fly as their tools come down.
+- 64. Faint dashed borders between the four Houses' lands (brighter around yours), since you can only gather in your own.
