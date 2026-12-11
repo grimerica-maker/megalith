@@ -1,5 +1,6 @@
 // Catapult raid screen: aim, fire, and watch the server's physics play out.
 // Also plays replays of raids on your own settlement.
+import { drawCatapult, CATAPULT_ART_WIDTH } from './catapult.js';
 
 const COLORS = {
   wall_stone: '#a59a8a', tower: '#9b9184', temple: '#b8ad9c', observatory: '#a8a090',
@@ -13,7 +14,7 @@ for (const k of Object.keys(COLORS)) {
   img.onload = () => { IMG[k] = img; };
   img.src = `/assets/${k}.png`;
 }
-const view = { x0: -18, x1: 13.5 }; // world metres shown across the screen
+const view = { x0: -19.5, x1: 13.5 }; // world metres shown across the screen
 
 let api, onDone;
 let raid = null;          // the raid as the server last described it
@@ -68,6 +69,33 @@ function aimShot() {
 }
 
 // ---------- drawing ----------
+// Earth with pebbles and a grass edge with tufts, in chunky pixels. Fixed pattern, so it never shimmers.
+function drawGround(g, w, h, groundY) {
+  const P = 4;
+  g.fillStyle = '#4b3a2a'; g.fillRect(0, groundY, w, h - groundY);
+  g.fillStyle = '#3e3022';
+  for (let y = groundY + 10; y < h; y += P * 3) g.fillRect(0, y, w, 1);
+  for (let x = 0; x < w; x += P) {
+    const n = hash(x / P);
+    if (n % 7 === 0) { g.fillStyle = '#6a5641'; g.fillRect(x, groundY + 10 + (n % 9) * P, P, P); }
+    if (n % 11 === 0) { g.fillStyle = '#2f241a'; g.fillRect(x, groundY + 16 + (n % 13) * P, P, P); }
+    if (n % 5 === 0) { g.fillStyle = '#8a8070'; g.fillRect(x, groundY + 30 + (n % 17) * P, P * 2, P); }
+  }
+  g.fillStyle = '#4a6431'; g.fillRect(0, groundY, w, 8);
+  g.fillStyle = '#5e7a3f'; g.fillRect(0, groundY, w, 5);
+  for (let x = 0; x < w; x += P) {
+    const n = hash(x / P + 999);
+    if (n % 3 === 0) { g.fillStyle = '#7fa052'; g.fillRect(x, groundY - P, P, P); }
+    if (n % 7 === 0) { g.fillStyle = '#6f8f47'; g.fillRect(x, groundY - P * 2, P, P * 2); }
+    if (n % 4 === 0) { g.fillStyle = '#3f5629'; g.fillRect(x, groundY + 8, P, P); }
+  }
+}
+function hash(i) {
+  let x = (Math.floor(i) * 2654435761) >>> 0;
+  x ^= x >>> 15; x = Math.imul(x, 2246822519) >>> 0; x ^= x >>> 13;
+  return x >>> 0;
+}
+
 function draw() {
   const c = canvas();
   const dpr = window.devicePixelRatio || 1;
@@ -81,24 +109,20 @@ function draw() {
   g.fillStyle = sky; g.fillRect(0, 0, w, groundY);
   g.fillStyle = 'rgba(255,140,80,.5)';
   g.beginPath(); g.arc(w * 0.85, h * 0.12, 4, 0, Math.PI * 2); g.fill();
-  g.fillStyle = '#4b3a2a'; g.fillRect(0, groundY, w, h - groundY);
-  g.fillStyle = '#5e7a3f'; g.fillRect(0, groundY, w, 4);
+  drawGround(g, w, h, groundY);
   if (!raid) return;
 
-  // The catapult
+  // The catapult: arm resting up and back, pulled low while you aim, thrown forward while a shot flies.
   const cx = sx(raid.catapult.x), cy = sy(0);
-  g.fillStyle = '#5a3a1e';
-  g.fillRect(cx - scale * 0.9, cy - scale * 0.5, scale * 1.8, scale * 0.35);
-  g.strokeStyle = '#7a5230'; g.lineWidth = Math.max(2, scale * 0.15);
   const arm = aimShot();
-  const armA = arm ? Math.PI - arm.angle : Math.PI * 0.6;
-  g.beginPath(); g.moveTo(cx, cy - scale * 0.5);
-  g.lineTo(cx + Math.cos(armA) * scale * 1.4, cy - scale * 0.5 - Math.sin(armA) * scale * 1.4); g.stroke();
+  const armA = arm ? Math.PI + 0.1 + arm.power * 0.4 : proj ? Math.PI * 0.3 : Math.PI * 0.8;
+  const px = Math.max(1, Math.round(scale * 3.2 / CATAPULT_ART_WIDTH));
+  drawCatapult(g, cx, cy, px, armA, raid.catapultHp <= 4);
   // Catapult health
   const hpw = scale * 2.2;
-  g.fillStyle = '#2a1e18'; g.fillRect(cx - hpw / 2, cy - scale * 2.4, hpw, 6);
+  g.fillStyle = '#2a1e18'; g.fillRect(cx - hpw / 2, cy - scale * 3.9, hpw, 6);
   g.fillStyle = raid.catapultHp > 4 ? '#7fae5a' : '#c2553d';
-  g.fillRect(cx - hpw / 2, cy - scale * 2.4, hpw * raid.catapultHp / raid.catapultMaxHp, 6);
+  g.fillRect(cx - hpw / 2, cy - scale * 3.9, hpw * raid.catapultHp / raid.catapultMaxHp, 6);
 
   // Aiming line: where the shot will go (ignoring wind, which pushes it a little)
   if (arm) {

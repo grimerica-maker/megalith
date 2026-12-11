@@ -51,6 +51,57 @@ const ctx = canvas.getContext('2d');
 
 function iso(x, y) { return [(x - y) * TW / 2, (x + y) * TH / 2]; }
 
+// ---------- ground texture: a few pixels of detail on each tile ----------
+function tileRng(x, y) {
+  let a = (Math.imul(x + 1, 73856093) ^ Math.imul(y + 1, 19349663)) >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function shade(hex, f) {
+  const n = parseInt(hex.slice(1), 16);
+  const ch = (v) => Math.max(0, Math.min(255, Math.round(v * (1 + f))));
+  return `rgb(${ch(n >> 16)},${ch((n >> 8) & 255)},${ch(n & 255)})`;
+}
+
+function tileDetail(g, t, px, py, r, shore) {
+  const inside = (dx, dy) => Math.abs(dx) / (TW / 2) + Math.abs(dy - TH / 2) / (TH / 2) <= 0.82;
+  const dots = (count, colors, w = 1, h = 1, maxDy = TH) => {
+    for (let i = 0; i < count; i++) {
+      const dx = Math.floor(r() * TW - TW / 2), dy = Math.floor(r() * maxDy);
+      if (!inside(dx + w / 2, dy + h / 2)) continue;
+      g.fillStyle = colors[Math.floor(r() * colors.length)];
+      g.fillRect(px + dx, py + dy, w, h);
+    }
+  };
+  switch (t) {
+    case 'water':
+      dots(3, ['#3a6e88', '#2f6079'], 3, 1);
+      if (shore) dots(12, ['#9cc3cf', '#c9e0e4', '#6c9db2'], 2, 1);
+      break;
+    case 'sand': dots(9, ['#e8d4a2', '#b9a070', '#c9b07a']); break;
+    case 'grass': dots(12, ['#93ad62', '#6c8746', '#a3bb6c']); dots(3, ['#5d7440'], 1, 2); break;
+    case 'farm': // furrows running along the tile, with a few green shoots
+      for (const c of [3, 7, 11]) {
+        for (let s = -8; s <= 8; s++) {
+          const dx = s * 2, dy = s + c;
+          if (!inside(dx + 1, dy + 0.5)) continue;
+          g.fillStyle = '#93853e'; g.fillRect(px + dx, py + dy, 2, 1);
+          if (r() < 0.25) { g.fillStyle = '#7f9a52'; g.fillRect(px + dx, py + dy - 1, 1, 1); }
+        }
+      }
+      break;
+    case 'forest': dots(10, ['#2c4727', '#4f7442', '#35552f']); break;
+    case 'quarry': dots(9, ['#c2b8a8', '#6f675c', '#8e857a'], 2, 1); break;
+    case 'ore': dots(7, ['#9a7048', '#4a3220']); dots(2, ['#d9b24c'], 1, 1); break;
+    case 'peak': dots(8, ['#a49a90', '#6e665e']); dots(5, ['#e8e4dc', '#d4d0c8'], 2, 1, TH * 0.4); break;
+  }
+}
+
 function buildIslandImage() {
   const n = world.size;
   const w = n * TW + TW, h = n * TH + TH + 40;
@@ -73,10 +124,13 @@ function buildIslandImage() {
         g.lineTo(px + TW / 2, py + TH / 2 + HEIGHT[t]); g.lineTo(px, py + TH + HEIGHT[t]);
         g.lineTo(px - TW / 2, py + TH / 2 + HEIGHT[t]); g.closePath(); g.fill();
       }
-      g.fillStyle = top;
+      const r = tileRng(x, y);
+      g.fillStyle = shade(top, (r() - 0.5) * 0.08);
       g.beginPath();
       g.moveTo(px, py); g.lineTo(px + TW / 2, py + TH / 2); g.lineTo(px, py + TH); g.lineTo(px - TW / 2, py + TH / 2);
       g.closePath(); g.fill();
+      const land = (a, b) => a >= 0 && b >= 0 && a < n && b < n && world.tiles[b * n + a] !== 'water';
+      tileDetail(g, t, px, py, r, t === 'water' && (land(x - 1, y) || land(x + 1, y) || land(x, y - 1) || land(x, y + 1)));
       const deco = { forest: 'tree', quarry: 'rocks', ore: 'gold' }[t];
       if (deco && SPRITES[deco] && (x * 7 + y * 13) % (t === 'quarry' ? 3 : 1) === 0) {
         const sz = t === 'forest' ? 18 : 14;
