@@ -187,6 +187,24 @@ export function gather(db, playerId, x, y, villagers, now = Date.now()) {
   return getPlayer(db, playerId);
 }
 
+// The Gather sheet: set how many villagers gather one resource, without hunting the map.
+// Uses your crew for that resource if you have one (changing it is free); otherwise starts one
+// on the nearest tile of the right land to your hut (1 move).
+export function gatherResource(db, playerId, res, villagers, now = Date.now()) {
+  const p = settle(db, playerId, now);
+  if (!p.house) fail('Join a House first.');
+  const kinds = Object.entries(TERRAIN).filter(([, t]) => t.yields === res).map(([k]) => k);
+  if (!kinds.length) fail('Nothing on the island gives that.');
+  const crew = crewsOf(db, playerId).find((c) => c.res === res);
+  if (crew) return gather(db, playerId, crew.x, crew.y, villagers, now);
+  if (Number(villagers) === 0) fail('Nobody is gathering that.');
+  const near = island
+    .filter((t) => t.region === p.house && kinds.includes(t.terrain))
+    .sort((a, b) => Math.hypot(a.x - p.plot_x, a.y - p.plot_y) - Math.hypot(b.x - p.plot_x, b.y - p.plot_y))[0];
+  if (!near) fail(`Your House's lands have no ${TERRAIN[kinds[0]].label.toLowerCase()}.`);
+  return gather(db, playerId, near.x, near.y, villagers, now);
+}
+
 function busyVillagers(db, playerId) {
   return db.prepare('SELECT COALESCE(SUM(villagers), 0) AS n FROM crews WHERE player_id = ?').get(playerId).n;
 }
