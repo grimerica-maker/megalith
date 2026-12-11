@@ -458,3 +458,22 @@ A bot plays a whole 84-day season three ways (every day, every other day, once a
 - 87. Recruit with every home full now opens your settlement with Home picked and says why; with too little food it
   says how much more you need instead of a bare error.
 - 88–90. QA: tests (49), phone raid, map, monkey test (clean).
+
+## The next 50 — cycles 91–95
+- 91. Invite links: Goals → "Share an invite link" (the phone's share sheet, or copied). The link opens the game with
+  your House highlighted for your friend ("Ilun invited you"), remembered through the sign-in email.
+- 92. House roster in Goals: everyone in your House, stones hauled, roughly when they were last here ("today",
+  "this week"; never exact times), and a green dot for who's on now. Tested.
+- 93. Errors in players' browsers are sent to the server log (five per page at most, twenty per address an hour, just
+  the message and where), so problems on real phones show up in the droplet's logs.
+- 94. Players whose phones ask for less motion get no screen shake in raids, a third of the particles, and no pulsing.
+- 95. QA: 50 tests pass, monkey test clean.
+
+## Cycles 96–100
+- 96. At a computer, a small label follows the pointer over the map: what the square is, what it gives (with "+50%"
+  by a river), and whose land it is ("(yours)").
+- 97. The arrow keys move around the island.
+- 98. Rain sweeps across the island the day before a storm surge and on the day it strikes (not for reduced motion).
+- 99. Daily database backups: a clean copy a minute after the server starts and once a day after that, in a backups/
+  folder beside the database; the last seven are kept. Tested (the copies open as real databases).
+- 100. QA: 51 tests pass, monkey test clean.
