@@ -60,7 +60,7 @@ export function resetSeat(db, playerId) {
     db.prepare(`DELETE FROM ${t} WHERE player_id = ?`).run(playerId);
   }
   db.prepare('DELETE FROM raids WHERE attacker_id = ? OR defender_id = ?').run(playerId, playerId);
-  db.prepare(`UPDATE players SET house = NULL, plot_x = NULL, plot_y = NULL, food = 20, stone = 5, timber = 5, ore = 0, villagers = 3,
+  db.prepare(`UPDATE players SET house = NULL, plot_x = NULL, plot_y = NULL, food = 30, stone = 20, timber = 15, ore = 0, villagers = 3,
     fortify = 0, moves_day = NULL, moves_used = 0, moves_banked = 3, hauled = 0, secrets = 0, disasters_seen = 0, floods_seen = 0,
     party_day = NULL, streak = 0, streak_day = NULL, walls_moved = 1, peaceful = 0, board_id = NULL, bot_day = NULL WHERE id = ?`).run(playerId);
 }

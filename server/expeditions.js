@@ -54,6 +54,10 @@ export const STAR_LAYOUT = { pos: STAR_POS, order: STAR_ORDER };
 export const EXPEDITIONS = {
   'drowned-temple': {
     id: 'drowned-temple',
+    // Why go: what bringing the prize home tells you, on top of the supplies.
+    reveals: 'surge',
+    aim: 'It records the day and height of every storm surge still to come.',
+    why: 'The priests cut the sea\'s moods into the temple walls. Bring back their tablet and you will know the day and the height of every storm surge still to come this season, so you can raise your sea wall in time.',
     title: 'The Drowned Temple',
     blurb: 'A temple the sea took long ago. At low tide its gate stands clear of the water, and someone has been going in.',
     sites: sitesFrom([8, 21]),
@@ -191,6 +195,9 @@ export const EXPEDITIONS = {
   },
   'scribes-cave': {
     id: 'scribes-cave',
+    reveals: 'quake+fire',
+    aim: 'It records the day and strength of every earthquake and fire rain still to come.',
+    why: 'The scribe wrote down when the earth shakes and when fire falls. Bring back his book and you will know the day and strength of every earthquake and fire rain still to come this season.',
     title: 'The Scribe\'s Cave',
     blurb: 'High in a cliff above the plain there is a cave mouth no one can reach. The old songs say a scribe hid his books there, above where the waters could climb.',
     sites: sitesFrom([14, 13]),
@@ -334,6 +341,9 @@ export const EXPEDITIONS = {
   },
   'watchers-hill': {
     id: 'watchers-hill',
+    reveals: 'houses',
+    aim: 'It shows which Houses every disaster this season will strike.',
+    why: 'The watchers kept a stone map of where the Dragon\'s blows land. Find it and you will know which Houses every disaster this season will strike, without an observatory.',
     title: 'The Watchers\' Hill',
     blurb: 'A ring of standing stones on a bare hilltop. Shepherds will not sleep there. They say the stones watch the sky, and that something is buried under one of them.',
     sites: sitesFrom([22, 15]),
@@ -520,14 +530,33 @@ export function view(exp, s, message = null) {
     env: sc.env ? sc.env(s) : {},
     props, items: s.items.map((i) => ({ id: i, ...ITEMS[i], ...(i === 'jar3' || i === 'jar5' ? { label: `${ITEMS[i].label.replace(/ \(.*/, '')}: ${s.flags[i] || 0} of ${i === 'jar3' ? 3 : 5}`, level: (s.flags[i] || 0) / (i === 'jar3' ? 3 : 5) } : {}) })),
     message, done: s.done, signs: SIGNS,
-    fragment: s.done ? exp.fragment : null, reward: exp.reward,
+    fragment: s.done ? exp.fragment : null, reward: exp.reward, aim: exp.aim, prize: exp.prize,
+    learned: s.done ? LEARNED[exp.reveals] : null,
   };
+}
+
+// What the season's forecast gains when an expedition is done (see the Codex, under The Dragon).
+const LEARNED = {
+  surge: 'Your forecast now shows the day and height of every storm surge still to come this season.',
+  'quake+fire': 'Your forecast now shows the day and strength of every earthquake and fire rain still to come this season.',
+  houses: 'Your forecast now shows which Houses every disaster this season will strike.',
+};
+// The season ahead as one player can see it: each disaster's day, and as much about it as their finds tell.
+// The next one's kind is public (the bar at the top shows it); the rest stay hidden until an expedition reads them.
+export function forecast(db, playerId, ahead, seesHouses) {
+  const done = new Set(db.prepare(`SELECT key FROM lore WHERE player_id = ? AND key LIKE 'exp:%'`).all(playerId).map((r) => r.key.slice(4)));
+  const knows = (kind) => (kind === 'surge' ? done.has('drowned-temple') : done.has('scribes-cave'));
+  const houses = seesHouses || done.has('watchers-hill');
+  return ahead.map((d, i) => {
+    const kind = i === 0 || knows(d.kind);
+    return { inDays: d.inDays, kind: kind ? d.kind : null, label: kind ? d.label : null, words: kind ? d.words : null, houses: houses ? d.houses : null };
+  });
 }
 
 export function statusFor(db, playerId) {
   return Object.values(EXPEDITIONS).map((e) => {
     const s = load(db, playerId, e.id);
-    return { id: e.id, title: e.title, blurb: e.blurb, status: !s ? 'new' : s.done ? 'done' : 'active' };
+    return { id: e.id, title: e.title, blurb: e.blurb, why: e.why, reveals: e.reveals, prize: e.prize, reward: e.reward, status: !s ? 'new' : s.done ? 'done' : 'active' };
   });
 }
 
@@ -578,7 +607,7 @@ export function act(db, playerId, id, propId, itemId, now = Date.now()) {
     for (const [res, n] of Object.entries(exp.reward)) db.prepare(`UPDATE players SET ${res} = ${res} + ? WHERE id = ?`).run(n, playerId);
     db.prepare('INSERT OR IGNORE INTO lore (player_id, key, at) VALUES (?, ?, ?)').run(playerId, `exp:${exp.id}`, now);
     const what = Object.entries(exp.reward).map(([k, n]) => `${n} ${k === 'ore' ? 'orichalcum' : k}`).join(', ');
-    db.prepare('INSERT INTO events (player_id, at, text) VALUES (?, ?, ?)').run(playerId, now, `You came back from ${exp.title} with ${exp.prize}, and ${what}. It is in your Codex under Fragments.`);
+    db.prepare('INSERT INTO events (player_id, at, text) VALUES (?, ?, ?)').run(playerId, now, `You came back from ${exp.title} with ${exp.prize}, and ${what}. ${LEARNED[exp.reveals]} It is in your Codex under The Dragon.`);
   }
   save(db, playerId, id, s);
   return view(exp, s, msg);

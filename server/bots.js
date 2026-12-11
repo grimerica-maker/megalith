@@ -11,8 +11,8 @@ const NAMES = ['Evaimon', 'Mestor', 'Autochthon', 'Elasippus', 'Ampheres', 'Diap
 
 export function seat(db, board, house, n, vnow) {
   const name = NAMES[(board.seed + n * 7) % NAMES.length];
-  const id = Number(db.prepare(`INSERT INTO players (email, name, bot, board_id, settled_at, created_at, tutorial_step, walls_moved)
-    VALUES (?, ?, 1, ?, ?, ?, 99, 1)`).run(`bot-b${board.id}-${n}@npc.megalith`, name, board.id, vnow, vnow).lastInsertRowid);
+  const id = Number(db.prepare(`INSERT INTO players (email, name, bot, board_id, settled_at, created_at, tutorial_step, walls_moved, food, stone, timber)
+    VALUES (?, ?, 1, ?, ?, ?, 99, 1, 30, 20, 15)`).run(`bot-b${board.id}-${n}@npc.megalith`, name, board.id, vnow, vnow).lastInsertRowid);
   game.joinHouse(db, id, name, house, vnow);
   game.starterCrews(db, id, vnow);
   return id;

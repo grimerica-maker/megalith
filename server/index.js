@@ -311,7 +311,7 @@ async function handleApi(req, res, url) {
   }
   if (key === 'POST /api/myth') {
     const r = daily.answer(db, pid, (await body(req)).answer, now);
-    return send(res, 200, { ...fullView(pid, now), mythResult: { right: r.right, paid: r.paid } });
+    return send(res, 200, { ...fullView(pid, now), mythResult: { right: r.right, paid: r.paid, marksRight: r.marksRight } });
   }
   if (key === 'POST /api/peaceful') {
     raid.setPeaceful(db, pid, !!(await body(req)).on);

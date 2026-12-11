@@ -11,7 +11,8 @@ export const MOVES_MAX = 6; // unused moves are saved, up to this many
 export const RESET_HOUR = 6; // 6 AM Mountain time, the same moment for everyone
 export const RESET_TZ = 'America/Edmonton';
 export const START_VILLAGERS = 3;
-export const YIELD_PER_VILLAGER_HOUR = 1;
+// Each villager brings in a quarter of a load an hour: six a day.
+export const YIELD_PER_VILLAGER_HOUR = Number(process.env.YIELD || 0.25);
 
 export function cellsOf(db, playerId) {
   return db.prepare('SELECT bx, by, kind FROM plot_blocks WHERE player_id = ?').all(playerId);
@@ -240,6 +241,8 @@ function moveOldWalls(db, playerId, now) {
   }
 }
 
+const tierScale = (p) => (p && p.board_id ? season.BOARD_TIER_SCALE : 1);
+
 // How you'd score if the Flood came today: the same reckoning as the real one, so players can see what counts.
 export function floodPreview(db, playerId) {
   const p = getPlayer(db, playerId);
@@ -251,8 +254,8 @@ export function floodPreview(db, playerId) {
     walls: cells.filter((c) => c.kind === 'seawall').length, stage,
     shelter: cells.some((c) => c.kind === 'shelter'), vault: cells.some((c) => c.kind === 'vault'),
     hauled: p.hauled, lore, secrets: p.secrets,
-  });
-  const next = season.FLOOD.tiers.slice().reverse().find((t) => t.at > r.score) || null;
+  }, tierScale(p));
+  const next = season.tiersFor(tierScale(p)).slice().reverse().find((t) => t.at > r.score) || null;
   return { score: r.score, parts: r.parts, tier: { id: r.tier.id, label: r.tier.label }, next: next ? { label: next.label, at: next.at } : null };
 }
 
@@ -272,7 +275,7 @@ export function applyFlood(db, playerId, n, now) {
     walls: cells.filter((c) => c.kind === 'seawall').length, stage,
     shelter: cells.some((c) => c.kind === 'shelter'), vault: cells.some((c) => c.kind === 'vault'),
     hauled: p.hauled, lore, secrets: p.secrets,
-  });
+  }, tierScale(p));
   const t = result.tier;
   // Stores: a share kept; a seed vault always saves at least half the food.
   const hasVault = cells.some((c) => c.kind === 'vault');
@@ -517,7 +520,8 @@ export function haul(db, playerId, now = Date.now(), { party = false } = {}) {
   const after = before + 1;
   const house = HOUSES.find((h) => h.id === p.house);
   log(db, playerId, `${party ? 'Your work party' : 'You'} hauled a great stone to the ${house.name}'s megalith. It now has ${after}.`, now);
-  const was = works.stageOf(before), is = works.stageOf(after);
+  const scale = works.needScale(db, p.house, boardIdOf(p));
+  const was = works.stageOf(before, scale), is = works.stageOf(after, scale);
   if (is > was) {
     const st = works.STAGES[is - 1];
     for (const m of db.prepare(`SELECT id FROM players WHERE house = ? AND npc != 1 AND ${SAME_BOARD}`).all(p.house, boardIdOf(p))) {
@@ -586,6 +590,7 @@ export function playerView(db, playerId, now = Date.now(), opts = {}) {
   const since = opts.since ?? (p.last_seen || 0);
   const report = db.prepare('SELECT at, text FROM events WHERE player_id = ? AND at > ? ORDER BY at DESC LIMIT 20')
     .all(playerId, since);
+  const omens = blocks.some((b) => b.kind === 'observatory') || works.seesOmens(works.houseStage(db, p.house, boardIdOf(p)));
   const round = (n) => Math.floor(n);
   return {
     id: p.id, name: p.name, house: p.house, plot: p.plot_x == null ? null : { x: p.plot_x, y: p.plot_y },
@@ -594,7 +599,8 @@ export function playerView(db, playerId, now = Date.now(), opts = {}) {
     movesLeft: movesLeft(p, now), movesPerDay: MOVES_PER_DAY, movesMax: MOVES_MAX,
     nextRecruitCost: recruitCost(p.villagers),
     housing: town.housing(blocks), gatherBonus: town.gatherBonus(blocks), peaceful: !!p.peaceful,
-    dragon: cal.dragonView(gameDay(now), blocks.some((b) => b.kind === 'observatory') || works.seesOmens(works.houseStage(db, p.house, boardIdOf(p)))),
+    dragon: cal.dragonView(gameDay(now), omens),
+    forecast: expeditions.forecast(db, playerId, cal.ahead(gameDay(now)), omens),
     work: p.house ? works.view(db, p.house, boardIdOf(p)) : null,
     waveCut: works.waveCut(works.houseStage(db, p.house, boardIdOf(p))), seawallCost: SEAWALL_COST, boardId: p.board_id || null,
     hauled: p.hauled, haulCost: works.HAUL_COST, storeCap: storeCapOf(db, playerId),

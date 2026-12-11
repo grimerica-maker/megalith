@@ -43,6 +43,11 @@ export function applyDamage(ctx, step, hits) {
   for (const [id, dmg] of hits) {
     if (!bodies.has(id)) continue;
     state.hp[id] -= dmg;
+    // How battered it looks: cracked at two thirds, badly broken at one third (only shown, never part of the rules).
+    if (state.hp0 && state.hp[id] > 0) {
+      const f = state.hp[id] / state.hp0[id], lvl = f < 0.34 ? 2 : f < 0.67 ? 1 : 0;
+      if (lvl > (state.wear[id] || 0)) { state.wear[id] = lvl; if (record) record.events.push([step, 'crack', id, lvl]); }
+    }
     if (state.hp[id] <= 0) {
       world.destroyBody(bodies.get(id));
       bodies.delete(id);

@@ -70,6 +70,13 @@ export function openDb(file = process.env.DB_FILE || 'megalith.db') {
       PRIMARY KEY (board_id, player_id)
     );
 
+    -- The marks of the old script each player has learned (beyond the ones every apprentice starts with).
+    CREATE TABLE IF NOT EXISTS glyphs_known (
+      player_id INTEGER NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+      glyph TEXT NOT NULL,
+      PRIMARY KEY (player_id, glyph)
+    );
+
     CREATE TABLE IF NOT EXISTS login_tokens (
       token TEXT PRIMARY KEY,
       email TEXT NOT NULL,

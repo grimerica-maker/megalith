@@ -285,10 +285,28 @@ export function mythFor(day) {
   return MYTHS[i];
 }
 
-// What the client sees: never the answer.
-export function publicMyth(m) {
-  if (m.kind === 'glyphs') return { id: m.id, kind: m.kind, title: m.title, glyphs: m.glyphs, lexicon: m.lexicon };
-  return { id: m.id, kind: m.kind, title: m.title, source: m.source, passage: m.passage, question: m.question, options: m.options };
+// The marks every apprentice knows from the Keeper's first lesson. The rest are learned by reading tablets.
+export const STARTING_GLYPHS = ['≈', '▲', '↺', '✶', '◠'];
+const hash = (str) => { let x = 2166136261; for (const ch of str) x = Math.imul(x ^ ch.codePointAt(0), 16777619) >>> 0; return x; };
+
+// What the client sees: never the answer. On a tablet, the Keeper's list holds only the marks this reader knows;
+// for up to two marks they don't, the possible words are shown without their marks, to be worked out from the
+// tablet's name and the rest of the sentence. (If more are unknown, the Keeper remembers the rest.)
+export function publicMyth(m, known = new Set(STARTING_GLYPHS)) {
+  if (m.kind !== 'glyphs') return { id: m.id, kind: m.kind, title: m.title, source: m.source, passage: m.passage, question: m.question, options: m.options };
+  const onTablet = [...new Set(m.glyphs)];
+  const unknown = onTablet.filter((g) => !known.has(g));
+  const toWork = unknown.slice(0, 2), remembered = new Set(unknown.slice(2));
+  const lexicon = m.lexicon.filter((l) => known.has(l.glyph) || remembered.has(l.glyph));
+  const decoys = m.lexicon.filter((l) => !onTablet.includes(l.glyph) && !known.has(l.glyph)).map((l) => l.word).slice(0, 2);
+  const unread = [...toWork.map((g) => GLYPHS[g]), ...decoys].sort((a, b) => hash(m.id + a) - hash(m.id + b));
+  return { id: m.id, kind: m.kind, title: m.title, glyphs: m.glyphs, lexicon, unread, unknown: toWork };
+}
+
+// How many marks of a reading are right, to tell a reader how close they came.
+export function marksRight(m, answer) {
+  if (m.kind !== 'glyphs' || !Array.isArray(answer)) return null;
+  return m.answer.filter((w, i) => String(answer[i]) === w).length;
 }
 
 export const REWARD = { stone: 6, timber: 6, food: 10, ore: 1 };

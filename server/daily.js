@@ -9,13 +9,18 @@ function row(db, playerId, day) {
   return db.prepare('SELECT * FROM myth_days WHERE player_id = ? AND day = ?').get(playerId, day);
 }
 
+// The marks a player can read: the ones every apprentice knows, and every one learned from a tablet since.
+export function knownGlyphs(db, playerId) {
+  return new Set([...myths.STARTING_GLYPHS, ...db.prepare('SELECT glyph FROM glyphs_known WHERE player_id = ?').all(playerId).map((r) => r.glyph)]);
+}
+
 export function todayView(db, playerId, now = Date.now()) {
   const day = gameDay(now);
   const p = db.prepare('SELECT * FROM players WHERE id = ?').get(playerId);
   const m = myths.mythFor(calOf(db, p).seasonDay(day) + (p && p.board_id ? p.board_id * 7 : 0));
   const r = row(db, playerId, day) || { tries: 0, done: 0, solved: 0 };
   return {
-    myth: myths.publicMyth(m),
+    myth: myths.publicMyth(m, knownGlyphs(db, playerId)), glyphsKnown: knownGlyphs(db, playerId).size, glyphsAll: Object.keys(myths.GLYPHS).length,
     tries: r.tries, triesLeft: myths.MAX_TRIES - r.tries, done: !!r.done, solved: !!r.solved,
     answer: r.done ? myths.answerText(m) : null,
     fragment: r.solved ? m.fragment : null,
@@ -37,6 +42,8 @@ export function answer(db, playerId, given, now = Date.now()) {
               ON CONFLICT(player_id, day) DO UPDATE SET tries = excluded.tries, done = excluded.done, solved = excluded.solved`)
     .run(playerId, day, m.id, tries, done ? 1 : 0, right ? 1 : 0);
   let paid = null;
+  // Finishing a tablet, read or not, teaches its marks: the Keeper shows what they meant.
+  if (done && m.kind === 'glyphs') for (const g of m.glyphs) db.prepare('INSERT OR IGNORE INTO glyphs_known (player_id, glyph) VALUES (?, ?)').run(playerId, g);
   if (done) {
     paid = myths.rewardFor(r.tries, right);
     for (const [res, n] of Object.entries(paid)) {
@@ -47,7 +54,7 @@ export function answer(db, playerId, given, now = Date.now()) {
     db.prepare('INSERT INTO events (player_id, at, text) VALUES (?, ?, ?)').run(playerId, now,
       right ? `You read today's myth, "${m.title}". The Keeper paid you ${what}.` : `Today's myth, "${m.title}", beat you. The Keeper told you the answer and gave you ${what} anyway.`);
   }
-  return { right, paid, ...todayView(db, playerId, now) };
+  return { right, paid, marksRight: right ? null : myths.marksRight(m, given), ...todayView(db, playerId, now) };
 }
 
 export function addLore(db, playerId, key, now = Date.now()) {

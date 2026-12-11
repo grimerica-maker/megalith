@@ -77,6 +77,16 @@ export function makeCalendar({ start, days = SEASON_DAYS, every = DISASTER_EVERY
     return { kind: 'fire', side, stones: dis.strength.stones };
   };
   cal.floodEvent = (n) => ({ k: 0, n, j: perSeason + 1, kind: 'surge', flood: true, label: 'The Great Flood', strength: { height: FLOOD_HEIGHT }, words: describe('surge', { height: FLOOD_HEIGHT }) });
+  // Every disaster still to come this season (not the Flood), soonest first.
+  cal.ahead = (gameDayString) => {
+    const day = cal.seasonDay(gameDayString), n = cal.seasonOf(day), out = [];
+    for (let k = cal.disastersBy(day) + 1; ; k++) {
+      const d = cal.disaster(k);
+      if (d.day >= cal.floodDay(n)) break;
+      out.push({ ...d, inDays: d.day - day });
+    }
+    return out;
+  };
   // The Dragon as everyone sees it. Where the next disaster lands is only shown to those with an observatory.
   cal.dragonView = (gameDayString, hasObservatory = false) => {
     const day = cal.seasonDay(gameDayString);
@@ -124,13 +134,16 @@ export const FLOOD = {
   ],
 };
 
-export function floodScore({ walls, stage, shelter, vault, hauled, lore, secrets }) {
+// A board's season is short, so its Flood asks for less: the bars for each result are lowered in proportion.
+export const BOARD_TIER_SCALE = 0.6;
+export const tiersFor = (scale = 1) => FLOOD.tiers.map((t) => ({ ...t, at: Math.round(t.at * scale) }));
+export function floodScore({ walls, stage, shelter, vault, hauled, lore, secrets }, scale = 1) {
   const parts = {
     walls: walls * FLOOD.walls, megalith: stage * FLOOD.stage, shelter: shelter ? FLOOD.shelter : 0,
     vault: vault ? FLOOD.vault : 0, hauling: hauled * FLOOD.hauled, fragments: lore * FLOOD.lore, secrets: secrets * FLOOD.secrets,
   };
   const score = Object.values(parts).reduce((a, b) => a + b, 0);
-  const tier = FLOOD.tiers.find((t) => score >= t.at);
+  const tier = tiersFor(scale).find((t) => score >= t.at);
   return { score, parts, tier };
 }
 

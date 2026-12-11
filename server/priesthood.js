@@ -89,7 +89,7 @@ export function restore(db, npcId, now = Date.now()) {
   for (const [bx, by, kind] of layoutFor(now, cal)) ins.run(npcId, bx, by, kind);
   ins.run(npcId, 10, 0, 'banner');
   db.prepare(`UPDATE players SET stone = ?, timber = ?, food = ?, ore = ?, npc_day = ?, settled_at = ? WHERE id = ?`)
-    .run(150 + 20 * w, 120 + 15 * w, 100 + 10 * w, 6 + w, today, now, npcId);
+    .run(40 + 10 * w, 30 + 8 * w, 30 + 6 * w, 2 + Math.floor(w / 2), today, now, npcId); // what a raider can carry off, in line with a day's gathering
   return getPlayer(db, npcId);
 }
 

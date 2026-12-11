@@ -96,7 +96,7 @@ function simulateShot(level, state, shot, wind, record) {
 // Replay all shots so far from the start, recording the last one (or all of them).
 export function simulate(level, shots, seed, recordAll = false) {
   const hp = startHp(level);
-  const state = { destroyed: new Set(), hp, burning: new Set(), poses: new Map() };
+  const state = { destroyed: new Set(), hp, hp0: { ...hp }, wear: {}, burning: new Set(), poses: new Map() };
   const wind = (rng(seed)() - 0.5) * 6;
   const records = [];
   let catapultHp = CATAPULT.hp;
@@ -117,7 +117,8 @@ export function simulate(level, shots, seed, recordAll = false) {
     if (record) { record.towersFiring = towers; record.engine = engine; record.catapultHp = Math.max(0, catapultHp); records.push(record); }
   });
   const poses = Object.fromEntries([...state.poses].map(([id, p]) => [id, [Math.round(p.x * 100) / 100, Math.round(p.y * 100) / 100, Math.round(p.a * 100) / 100]]));
-  return { destroyed: [...state.destroyed], catapultHp: Math.max(0, catapultHp), wind, records, poses };
+  const wear = Object.fromEntries(Object.entries(state.wear).filter(([id]) => !state.destroyed.has(Number(id))));
+  return { destroyed: [...state.destroyed], catapultHp: Math.max(0, catapultHp), wind, records, poses, wear };
 }
 
 // ---------- the rules around a raid ----------
@@ -197,7 +198,7 @@ export function view(db, raidId, playerId, replay = false) {
     attacker: attacker.name, defender: defender.name, defenderHouse: defender.house,
     level: publicLevel(raid.level), catapult: CATAPULT, ammo: AMMO,
     shotsFired: raid.shots.length, nextAmmo: SHOTS[raid.shots.length] || null, shotsTotal: SHOTS.length, order: SHOTS,
-    destroyed: sim.destroyed, poses: sim.poses, catapultHp: sim.catapultHp, catapultMaxHp: CATAPULT.hp,
+    destroyed: sim.destroyed, poses: sim.poses, wear: sim.wear, catapultHp: sim.catapultHp, catapultMaxHp: CATAPULT.hp,
     records: replay ? sim.records : [], result: raid.result,
   };
 }

@@ -32,9 +32,19 @@ export function stonesOf(db, house, boardId = 0) {
   return db.prepare('SELECT COALESCE(SUM(hauled), 0) AS n FROM players WHERE house = ? AND npc != 1 AND COALESCE(board_id, 0) = ?').get(house, boardId).n;
 }
 
-export function stageOf(stones) {
+// On a board the megalith is sized to the House: every member adds their share of stones to each stage, so a
+// House of one can finish it, and a full House has to work as hard. The island everyone shares keeps the old sizes.
+export const SHARE_PER_MEMBER = Number(process.env.MEGALITH_SHARE || 0.5);
+export function needScale(db, house, boardId = 0) {
+  if (!boardId || !house) return 1;
+  const n = db.prepare('SELECT COUNT(*) AS n FROM players WHERE house = ? AND npc = 0 AND board_id = ?').get(house, boardId).n;
+  return Math.max(1, n) * SHARE_PER_MEMBER;
+}
+export const stagesFor = (scale = 1) => STAGES.map((st) => ({ ...st, at: Math.max(1, Math.round(st.at * scale)) }));
+
+export function stageOf(stones, scale = 1) {
   let s = 0;
-  for (const st of STAGES) if (stones >= st.at) s++;
+  for (const st of stagesFor(scale)) if (stones >= st.at) s++;
   return s;
 }
 
@@ -43,19 +53,22 @@ export const gatherBonus = (stage) => (stage >= 1 ? 0.05 : 0) + (stage >= 4 ? 0.
 export const waveCut = (stage) => (stage >= 2 ? 1 : 0);
 export const seesOmens = (stage) => stage >= 3;
 
-export function houseStage(db, house, boardId = 0) { return house ? stageOf(stonesOf(db, house, boardId)) : 0; }
+export function houseStage(db, house, boardId = 0) { return house ? stageOf(stonesOf(db, house, boardId), needScale(db, house, boardId)) : 0; }
 
 // Everything about one House's work, for the map and the panel.
 export function view(db, house, boardId = 0) {
   const stones = stonesOf(db, house, boardId);
-  const stage = stageOf(stones);
+  const scale = needScale(db, house, boardId);
+  const stage = stageOf(stones, scale);
+  const stages = stagesFor(scale);
   const top = db.prepare('SELECT name, hauled FROM players WHERE house = ? AND hauled > 0 AND npc != 1 AND COALESCE(board_id, 0) = ? ORDER BY hauled DESC LIMIT 5').all(house, boardId);
-  return { house, ...SITES[house], stones, stage, stages: STAGES, next: STAGES[stage] || null, top };
+  return { house, ...SITES[house], stones, stage, stages, next: stages[stage] || null, top };
 }
 
 export function allViews(db, boardId = 0) {
   return HOUSES.map((h) => {
     const stones = stonesOf(db, h.id, boardId);
-    return { house: h.id, ...SITES[h.id], stones, stage: stageOf(stones) };
+    const scale = needScale(db, h.id, boardId);
+    return { house: h.id, ...SITES[h.id], stones, stage: stageOf(stones, scale), need: stagesFor(scale).at(-1).at };
   });
 }
