@@ -159,3 +159,41 @@ A bot plays a whole 84-day season three ways (every day, every other day, once a
 - Strongholds get harder each month: a fair shot topples the banner 80% / 57% / 45% of the time.
 - Next ideas: more expeditions (each is about 15 actions; players will finish all three in a week or two); a House goal
   each week that everyone in the House works on together; sound effects for the night.
+
+# Round 2: getting ready for Darren's first real play
+
+## Cycle 21 (Dec 11): monkey test
+- Bot: 900 random taps across four accounts (buttons, map squares, settlement squares, every sheet). No script errors, no
+  server errors, every screen could be closed.
+- Found: the game let you try things it then refused: building on a square with nothing under it (most common), putting a
+  shelter or vault off the ground, recruiting with no room, taking a villager off a crew that had none.
+- Changed: the settlement answers impossible builds on the spot (and flashes the squares you can use), says exactly what
+  you're short of before asking the server, the Recruit button reads "build a home first" when there's no room, and − is
+  disabled at zero.
+
+## Cycle 22 (Dec 11): you can see what happened
+- Found: actions changed numbers silently. After fortifying, the only sign was a line of text in the panel.
+- Changed: every change to the top bar floats up from the number it changed (+1 wall, −3 stone, +2 food as crews bring
+  it in). Words also rise from the island where it happened: "+1 wall" over your hut, "+1 great stone" over your megalith,
+  "+1 villager", "3 at work" over a new crew.
+
+## Cycle 23 (Dec 11): raids on a phone held upright
+- Played a raid in the browser on an upright phone. Found: to fit the catapult and the stronghold across a narrow screen,
+  everything was tiny. The stronghold was a thin strip, and you could barely see what each shot did. Nothing showed
+  where your last shot went, so correcting your aim was guesswork.
+- Changed: the camera now leans in on the stronghold as a shot passes halfway (2.1× on an upright phone, 1.45× sideways),
+  holds on the wreckage, then eases back out before the towers answer. While aiming you see power and angle (e.g.
+  "78% · 41°"), your last throw's path stays faintly on screen, and a line shows how this aim differs from the last
+  ("last: +6% · −3°").
+
+## Cycle 24 (Dec 11): every expedition room, looked at
+- Screenshotted all nine rooms. Found: every indoor room was the same flat grey wall; the cave looked like masonry; long
+  room names ("The star chamber") pushed the Ask Ena and Leave links onto three lines.
+- Changed: temple and hill rooms get courses of dressed stone (staggered blocks, shade variation, cracks), damp green stains
+  in the drowned temple, a shadowed ceiling and flagstone floor. The Scribe's Cave is rough living rock with fissures.
+  The header keeps its links on one line.
+
+## Cycle 25 (Dec 11): the settlement as a place
+- Found: the settlement builder was a grid of dark boxes; every empty square looked the same.
+- Changed: it's now a little evening scene: red sky with the Dragon glowing, dark hills, grass and earth along the bottom.
+  Empty squares you can't build on vanish; the ones you can build on are softly outlined; buildings cast a small shadow.
