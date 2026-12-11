@@ -434,3 +434,17 @@ A bot plays a whole 84-day season three ways (every day, every other day, once a
 - 72. Greyed-out Haul and Work party buttons now say what's missing ("Needs 8 more stone", "No moves left today").
 - 73. A thin line along the bottom of the red countdown bar shows how far into the season you are.
 - 74. The settlement's sky follows the island clock: blue by day, red at dusk, starry at night.
+
+## Cycles 75–83
+- 75. Double-tap the map to zoom in there (double-tap when fully in to zoom back out); the mouse wheel now zooms
+  toward the pointer instead of the middle of the screen.
+- 76. New food crews (Gather supplies → Start, and the starting crew) go to riverside fields when there's one within
+  reach, since they give half as much again. Tests updated; the Keeper's first lines say so.
+- 77. Raids: under the angle and power, what you threw last time ("last 41°"), and after each shot where it came
+  down: "Short by about 3 m", "Over by about 5 m" or "Right among their buildings". Still no flight path.
+- 78. Archers stand on the stronghold's towers beside the braziers and raise their bows when the towers shoot.
+- 79. Text size in the Codex (first page): A− / A+ from 90% to 130%, for the panels and sheets; remembered.
+- 80. Footsteps (quiet) as the explorer walks in expeditions.
+- 81. After a minute with no touch the island animates at half the frame rate, to spare phone batteries.
+- 82–83. QA: walkthrough, phone raid, monkey test 80 × 2 (clean). Found while testing: at 130% text the top bar ran off a
+  phone screen, so the top bar keeps its own size.
