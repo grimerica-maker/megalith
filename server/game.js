@@ -406,12 +406,12 @@ export function placeBlock(db, playerId, bx, by, kind, now = Date.now()) {
 }
 
 // Everything the client needs about one player.
-export function playerView(db, playerId, now = Date.now()) {
+export function playerView(db, playerId, now = Date.now(), opts = {}) {
   const p = settle(db, playerId, now);
   const crews = crewsOf(db, playerId);
   const income = Object.fromEntries(Object.entries(incomeOf(db, playerId)).map(([k, v]) => [k, Math.round(v * 10) / 10]));
   const blocks = cellsOf(db, playerId);
-  const since = p.last_seen || 0;
+  const since = opts.since ?? (p.last_seen || 0);
   const report = db.prepare('SELECT at, text FROM events WHERE player_id = ? AND at > ? ORDER BY at DESC LIMIT 20')
     .all(playerId, since);
   const round = (n) => Math.floor(n);

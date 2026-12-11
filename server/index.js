@@ -83,9 +83,18 @@ function broadcastChat(msg) {
 
 // The player's view plus the prologue and first-week goals.
 function fullView(pid) {
-  db.prepare('UPDATE players SET last_seen = ? WHERE id = ?').run(Date.now(), pid);
-  game.touchStreak(db, pid);
-  const view = game.playerView(db, pid);
+  // The report covers everything since the player last looked, so read that before marking this visit.
+  const prev = db.prepare('SELECT last_seen FROM players WHERE id = ?').get(pid)?.last_seen || 0;
+  const now = Date.now();
+  db.prepare('UPDATE players SET last_seen = ? WHERE id = ?').run(now, pid);
+  game.touchStreak(db, pid, now);
+  const view = game.playerView(db, pid, now, { since: prev });
+  // Away for an hour or more: roughly what the crews brought in meanwhile.
+  const hours = prev ? (now - prev) / 3600000 : 0;
+  view.away = hours >= 1 ? {
+    hours: Math.round(hours),
+    gathered: Object.fromEntries(Object.entries(game.incomeOf(db, pid)).map(([k, v]) => [k, Math.floor(v * Math.min(hours, 72))]).filter(([, n]) => n > 0)),
+  } : null;
   const p = db.prepare('SELECT * FROM players WHERE id = ?').get(pid);
   const step = p.tutorial_step;
   view.tutorial = step >= tut.DONE ? null : {
