@@ -162,6 +162,18 @@ function buildIslandImage() {
   // The shore, ring by ring, for the sea that creeps in before the Flood: beaches first, then low land beside them.
   const t = (x, y) => (x < 0 || y < 0 || x >= n || y >= n ? 'water' : world.tiles[y * n + x]);
   const nearWater = (x, y, kinds) => [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => kinds.includes(t(x + dx, y + dy)));
+  // Surf: points along the edge of every water tile that touches land, on the side facing it.
+  surf = [];
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+    if (t(x, y) !== 'water') continue;
+    const [px, py] = iso(x, y);
+    // the four edges of the diamond, by neighbour: +x is the lower right edge, -x upper left, +y lower left, -y upper right
+    const edges = [[1, 0, [TW / 2, TH / 2], [0, TH]], [-1, 0, [0, 0], [-TW / 2, TH / 2]], [0, 1, [0, TH], [-TW / 2, TH / 2]], [0, -1, [0, 0], [TW / 2, TH / 2]]];
+    for (const [dx, dy, a, b] of edges) {
+      if (t(x + dx, y + dy) === 'water') continue;
+      for (let k = 0.15; k < 1; k += 0.22) surf.push([px + a[0] + (b[0] - a[0]) * k, py + a[1] + (b[1] - a[1]) * k, (x * 13 + y * 7 + k * 10) % 6.28]);
+    }
+  }
   shoreRings = [[], []];
   for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
     const k = t(x, y);
@@ -170,6 +182,7 @@ function buildIslandImage() {
   }
 }
 let shoreRings = [[], []];
+let surf = [];
 
 // How far the sea has crept in: 0 until two weeks before the Flood, then rising to 1 on its eve.
 function seaRise() {
@@ -334,6 +347,13 @@ function draw() {
     if (a < 0.6) continue;
     ctx.fillStyle = `rgba(210,235,245,${(a - 0.6) * 2})`;
     ctx.fillRect(Math.round(sx), Math.round(sy), 2, 1);
+  }
+  // Surf breaking along the shore, a few pixels at a time.
+  for (const [sx, sy, ph] of surf) {
+    const a = Math.sin(t / 650 + ph);
+    if (a < 0.2) continue;
+    ctx.fillStyle = `rgba(235,245,250,${(a - 0.2) * 0.8})`;
+    ctx.fillRect(Math.round(sx), Math.round(sy + (1 - a)), 2, 1);
   }
   const rise = seaRise();
   if (rise > 0) { // the sea creeps onto the beaches, then the low fields
@@ -1328,6 +1348,9 @@ const CODEX = [
   ['The Dragon', 'A great comet returns about every 13,000 years. When it strikes, fire falls, the seas rise and the land shifts. The old peoples hid the warning in their stories, carvings and star alignments. This season lasts 84 days and ends with the Great Flood. Watch it grow in the sky.<br><br>' +
     '<b>Every seventh dawn a disaster strikes</b>: an earthquake, fire rain or a storm surge. Each one falls on the lands of two Houses. The red bar at the top counts down to the next one and shows how many walls you need: 3 for the first, 6 for the second, and so on. With enough walls you lose nothing. Without them you lose buildings and some of your stores (fire rain burns timber buildings and timber, quakes cost stone, surges spoil food). Your shelter, seed vault and banner always survive.<br><br>' +
     '<b>Where will it strike?</b> Only someone with an observatory in their settlement can read the omens. Build one and the bar shows which Houses are in danger.'],
+  ['Every day', 'A good day takes five minutes. Read the myth (✶ at the top). Spend your 3 moves: the bar at the top always suggests the next one. Put idle villagers to work in Gather supplies. Build with what you have; building never costs a move. Send your work party if your stores are full.<br><br>' +
+    '<b>Streak:</b> come back the next day and your streak grows. The Keepers send gifts at 3, 7, 14 and 28 days in a row. Tap the bar at the top to see it.<br><br>' +
+    '<b>The island keeps time:</b> it follows the clock in Mountain time. Night falls, windows light up, and dawn at 6 AM brings new moves and a new myth. In the last two weeks before the Flood, watch the sea creep over the beaches.'],
   ['Moves', 'You get 3 moves a day. They come back every morning at 6 AM Mountain time, the same moment for everyone. Moves change the shared island: starting a work crew, fortifying, hauling great stones and raiding. Decoding, reading and building on your own plot never cost a move.'],
   ['Gathering', 'Everything comes from your villagers. <b>The easy way: tap Gather supplies</b> at the bottom, pick food, timber, stone or orichalcum, and set how many villagers work on it. The game picks the nearest right land for you. (You can also tap a patch of your House\'s land on the map and start a crew there.)<br><br>' +
     '<b>Fields</b> give food · <b>Forest</b> gives timber · <b>Quarry</b> gives stone · <b>Orichalcum seams</b> (rare, flecked with gold) give orichalcum. Meadow, beach and high ground give nothing.<br><br>' +
@@ -1342,11 +1365,13 @@ const CODEX = [
     'Then season 2 begins on the same island. Ruins can be cleared for stone. Walls and megaliths start again; your fragments, expeditions and House carry on. Houses are ranked by how their people fared.'],
   ['Megaliths', 'Each House has a site near the middle of the island where it raises its megalith. Tap it on the map (or tap your hut and follow the link).<br><br>' +
     '<b>Haul a great stone</b>: 1 move, 20 stone and 5 timber. Everyone in your House adds to the same monument, and you can raise it alone if you have to.<br><br>' +
+    '<b>Send a work party</b>: once a day, without a move, a party fed and equipped from your stores hauls a stone for you: 60 stone, 20 timber and 30 food. It is the best use for full stores.<br><br>' +
+    'Goals shows the race of the Houses: whose megalith stands highest.<br><br>' +
     '<b>Each finished stage helps the whole House, for the rest of the season:</b><br>' +
     '8 stones, the foundation: gathering +5%.<br>20, the stone ring: 2 extra walls against every disaster.<br>36, the pillars: everyone sees where the next disaster lands.<br>56, the lintels: gathering +10% more.<br>80, the sky stone: counts the most when the Flood comes.'],
   ['Expeditions', 'There are places to explore on your House\'s lands: broken columns at the water\'s edge, a cave high in a cliff. Tap your hut to find them.<br><br>' +
     'Setting out costs 1 move. After that, come and go as you like until you finish. Tap things in a room to look at them, take them or go through them. Tap something in your bag, then tap something in the room to use it there, or tap another thing in your bag to put the two together. Everything you need is in the rooms.<br><br>' +
-    'Each expedition pays out once, and brings back a fragment of the hidden story.'],
+    'Each expedition pays out once, and brings back a fragment of the hidden story. Stuck? Press <b>Ask Ena</b> at the top for a nudge toward the next step.'],
   ['Fortifying', 'Fortifying costs a move and 3 stone and adds one wall. Walls are kept for the whole season. Each weekly disaster needs more of them to hold: 3 for the first, then 6, 9 and so on. The red bar at the top shows what the next one needs and what you have.'],
   ['Houses', 'There are four Houses, named for the kings of Atlantis: Atlas, Gadeirus, Mneseus and Azaes. Each holds a quarter of the island, and every quarter has the same land. Work with your House; compete with the others.'],
   ['Raids', 'Tap a rival House\'s hut on the island to raid it. A raid costs one of your 3 moves and gives you 5 catapult shots at their real settlement: boulders smash timber, fire pots burn wooden buildings, and the orichalcum bolt pierces stone. Drag back and let go to fire. Their towers shoot back at your catapult. Every building you knock down adds to your loot, and toppling their banner sends their villagers running. Shelters and seed vaults can never be damaged, new players are shielded for two weeks, and peaceful mode means no raiding and no being raided.<br><br>' +
@@ -1354,7 +1379,6 @@ const CODEX = [
   ['Decoding', 'The texts and carvings of the old peoples hold the warning: when the Dragon comes, from where, and what to build.<br><br>' +
     '<b>Every dawn there is a new myth</b>, the same one for everyone. Tap the ✶ at the top (it glows when today\'s is waiting). Some are glyph tablets to read with the Keeper\'s list, some are old stories with a question. Everything you need is on the screen. You get three tries; the first is worth the most. Each one you read goes into your Fragments.'],
   ['Fragments', ''],
-  ['The Great Flood', 'At the end of the season the Dragon strikes. Everything built is swept away and becomes ruins for the next season. You are scored on how ready you were: your shelter, your seeds and what your House raised together. Carve a message into your stones before it ends. Someone will read it.'],
 ];
 let codexPage = 0;
 
