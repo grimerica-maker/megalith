@@ -393,3 +393,39 @@ test('the Priesthood cannot be signed into', () => {
   const link = auth.createLoginLink(db, 'priesthood-atlas@npc.megalith', 'http://x');
   assert.equal(auth.redeemLoginToken(db, new URL(link).searchParams.get('token')), null);
 });
+
+import * as works from '../server/works.js';
+
+test('megaliths: hauling costs a move and materials, stages give the whole House bonuses', () => {
+  const db = openDb(':memory:');
+  const now = Date.parse('2026-12-11T18:00:00Z');
+  const a = newPlayer(db, 'haul-a@example.com', now);
+  const b = newPlayer(db, 'haul-b@example.com', now);
+  game.joinHouse(db, a, 'Hauler', 'gadeirus', now);
+  game.joinHouse(db, b, 'Friend', 'gadeirus', now);
+  assert.throws(() => game.haul(db, a, now), /takes 20 stone and 5 timber/);
+  db.prepare('UPDATE players SET stone = 1000, timber = 1000 WHERE id = ?').run(a);
+  game.haul(db, a, now);
+  let v = game.playerView(db, a, now);
+  assert.equal(v.movesLeft, 2);
+  assert.equal(v.resources.stone, 980);
+  assert.equal(v.work.stones, 1);
+  // Reach the foundation (8) and the ring (20): a few days of hauling.
+  db.prepare('UPDATE players SET hauled = 19 WHERE id = ?').run(a);
+  const tomorrow = now + 86400000;
+  game.haul(db, a, tomorrow);
+  v = game.playerView(db, b, tomorrow);
+  assert.equal(v.work.stage, 2);
+  assert.equal(v.wallsBonus, 2, 'the ring counts as walls for everyone in the House');
+  assert.ok(v.report.some((e) => /stone ring/.test(e.text)), 'the whole House hears about it');
+  const site = works.SITES.gadeirus;
+  assert.ok(!db.prepare('SELECT 1 FROM players WHERE plot_x = ? AND plot_y = ?').get(site.x, site.y), 'nobody is housed on the site');
+});
+
+test('the four megalith sites sit symmetrically, one in each House\'s lands', () => {
+  for (const [house, s] of Object.entries(works.SITES)) {
+    const t = game.island[s.y * 64 + s.x];
+    assert.equal(t.region, house);
+    assert.notEqual(t.terrain, 'water');
+  }
+});
