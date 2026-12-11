@@ -190,6 +190,7 @@ async function handleApi(req, res, url) {
   if (!pid) return send(res, 401, { error: 'Sign in first.' });
 
   if (key === 'GET /api/me') return send(res, 200, fullView(pid));
+  if (key === 'GET /api/flood/preview') return send(res, 200, game.floodPreview(db, pid) || {});
   if (key === 'GET /api/house') {
     const house = db.prepare('SELECT house FROM players WHERE id = ?').get(pid)?.house;
     const online = new Set(presence.list().map((x) => x.pid));
@@ -300,6 +301,10 @@ async function serveStatic(res, pathname, range) {
 
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, BASE_URL);
+  // Basic hardening for every response: no type sniffing, no framing by other sites, no leaking URLs elsewhere.
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+  res.setHeader('Referrer-Policy', 'same-origin');
   try {
     if (url.pathname === '/auth') {
       const result = auth.redeemLoginToken(db, url.searchParams.get('token'));

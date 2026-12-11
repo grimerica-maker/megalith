@@ -152,6 +152,22 @@ function applyDisaster(db, playerId, k, now) {
   log(db, playerId, `${dis.label} ${season.KINDS[dis.kind].verb} the lands of the ${where}. You had ${walls} of the ${dis.wallsNeeded} walls needed, and lost ${lostText || 'little'}.`, now);
 }
 
+// How you'd score if the Flood came today: the same reckoning as the real one, so players can see what counts.
+export function floodPreview(db, playerId) {
+  const p = getPlayer(db, playerId);
+  if (!p || !p.house) return null;
+  const cells = cellsOf(db, playerId);
+  const stage = works.houseStage(db, p.house);
+  const lore = db.prepare('SELECT COUNT(*) AS c FROM lore WHERE player_id = ?').get(playerId).c;
+  const r = season.floodScore({
+    walls: p.fortify + works.extraWalls(stage), stage,
+    shelter: cells.some((c) => c.kind === 'shelter'), vault: cells.some((c) => c.kind === 'vault'),
+    hauled: p.hauled, lore, secrets: p.secrets,
+  });
+  const next = season.FLOOD.tiers.slice().reverse().find((t) => t.at > r.score) || null;
+  return { score: r.score, parts: r.parts, tier: { id: r.tier.id, label: r.tier.label }, next: next ? { label: next.label, at: next.at } : null };
+}
+
 // The Great Flood at the end of season n. Scores the settlement, then carries what survives into the next season:
 // some stores and people, the shelter and vault, and the rest of the buildings as ruins to clear for stone.
 export function applyFlood(db, playerId, n, now) {
