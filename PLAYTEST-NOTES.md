@@ -315,3 +315,28 @@ A bot plays a whole 84-day season three ways (every day, every other day, once a
     a stone at your catapult while their banner stands. You see it fly; it hits about 40% of the time for 3 damage, less as
     the settlement falls. Topple the banner and the engine falls silent. Your catapult has 12 health (was 10).
   - Messages say what happened: "Their war engine hit your catapult! Arrows from 2 towers too. −5".
+
+## Better scenes (Dec 11, Darren's request)
+- Raid screen: a deep dusk sky with stars; the Dragon with a long tail of sparks and faint red beams through the haze;
+  clouds drifting, lit orange from below; three ranges of hills fading into the distance, pines along the ridges and a
+  ruined tower on the far one; shadows under the settlement and the catapult; buildings outlined and lit from the right;
+  braziers flickering on every standing tower; flames that lick upward on burning buildings; boulders with light and shade,
+  fire pots trailing flame, glowing bolts; a soft vignette. The scene keeps moving between shots (about 20 frames a second).
+- Expedition rooms: lights breathe and flicker; dust drifts through the air indoors (pollen outdoors); water drips in the
+  drowned temple; a soft vignette. The Watchers' Hill got drifting clouds, distant ridges, a sunlit crown, swaying grass
+  and wildflowers.
+
+# Round 3: fifty more (Dec 11)
+
+## Cycles 41–45
+- 41. Words that meant two things: the top bar's "Walls" and the Fortify button are now **Sea wall** (against the
+  disasters and the Flood), and the Settlement screen is **Settlement & defences**, with a line saying that's what
+  raiders fire at. The Today list, the red bar and the Codex use the same words.
+- 42. Map buttons on the left edge: zoom in, zoom out, and ⌂ to jump back to your hut. For mice, and anyone who
+  doesn't pinch.
+- 43. A Codex page, "The land", with a colour swatch and one line for every kind of square, and what the towers,
+  stone circles and huts on the map are.
+- 44. Raids: the five shots shown as icons (spent ones faded, the loaded one lit, with what it's good for), and a wind
+  pennant by the catapult that streams with the wind, longer when it's stronger.
+- 45. Raids end on a result card: "Banner toppled!" / "A heavy blow" / "Some damage" / "They held", buildings down, the
+  loot as chips, any Priesthood secret found. Retreating early now says so instead of "All shots fired".
