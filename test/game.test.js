@@ -665,3 +665,41 @@ test('admin: only listed emails, stats add up', () => {
   assert.equal(s.funnel[0].reached, 2);
   assert.equal(s.houses.length, 4);
 });
+
+test('the Watchers\' Hill: night sighting, digging, and four measures of water', () => {
+  const db = openDb(':memory:');
+  const now = Date.parse('2026-12-11T18:00:00Z');
+  const pid = newPlayer(db, 'watcher@example.com', now);
+  game.joinHouse(db, pid, 'Watcher', 'gadeirus', now);
+  const id = 'watchers-hill';
+  const A = (prop, item) => expeditions.act(db, pid, id, prop, item, now);
+  let v = expeditions.open(db, pid, id, now);
+  assert.equal(v.bg, 'hill');
+  assert.equal(v.env.night, false);
+  assert.match(A('sight').message, /empty daytime sky/);
+  v = A('fire');
+  assert.equal(v.env.night, true);
+  assert.match(A('sight').message, /third stone/);
+  A('cairn');
+  assert.match(A('stone2', 'stick').message, /Only earth/);
+  A('stone3', 'stick');
+  v = A('steps');
+  assert.equal(v.scene, 'well');
+  A('jars');
+  // Too much: 5 into the basin overflows and drains.
+  A('spring', 'jar5');
+  assert.match(A('basin', 'jar5').message, /Too much/);
+  // Fill 3, pour into 5; fill 3, top up 5 (leaves 1 in the small jar); 1 into the basin; then 3 more.
+  A('spring', 'jar3'); A('bag:jar5', 'jar3');
+  A('spring', 'jar3'); v = A('bag:jar5', 'jar3');
+  assert.equal(v.items.find((i) => i.id === 'jar3').label, 'Small jar: 1 of 3');
+  A('basin', 'jar3');
+  A('spring', 'jar3');
+  v = A('basin', 'jar3');
+  assert.match(v.message, /exactly on the line/);
+  v = A('door');
+  assert.equal(v.scene, 'vault');
+  v = A('star');
+  assert.equal(v.done, true);
+  assert.ok(daily.loreOf(db, pid).some((l) => l.title === 'The Star Stone'));
+});
