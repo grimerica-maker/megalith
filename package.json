@@ -10,7 +10,7 @@
   "scripts": {
     "start": "node --no-warnings server/index.js",
     "dev": "DEV=1 node --no-warnings server/index.js",
-    "test": "node --no-warnings --test test/*.test.js"
+    "test": "YIELD=1 MEGALITH_SHARE=0.25 node --no-warnings --test test/*.test.js"
   },
   "dependencies": {
     "planck": "^1.4.2",

@@ -586,3 +586,22 @@ Darren's call: instead of one never-ending island, people join a game and play i
 - Load: a whole 8-seat live board took about 6 seconds of processor time over its 35 minutes. Thirty at once would
   use under a tenth of one core.
 - Tests: 64 pass, including 3 for boards (full game to the Flood with ratings; boards kept apart; leaving).
+
+## Darren's first live game: stone too fast, myths gave the answer (Dec 11)
+- Stone: a board of computer-run players had full stores on 17-23 of 28 days and three Houses finished the megalith
+  by day 13. Gathering is now a quarter of what it was (6 loads a villager a day). Board seats start with 30 food,
+  20 stone, 15 timber so the first day still has something to do. Measured again: stores were never full, about 45
+  stone a day comes in mid-game, timber limits hauling, and a full House of two finishes the megalith on day 24-26.
+- The megalith on a board is sized to the House: each member adds half the old sizes (a House of two needs 80, as
+  the island did; a lone player 40).
+- A board's Flood bars are 60% of the island's (Unbroken 480, Survived 240, Scattered 72); sensible computer players
+  score 320-430 (Survived), so a sharp player can reach Unbroken.
+- Recruiting: each villager costs 1.3x the last (was 1.5x); if the next costs more than the stores hold, the button
+  says to build a granary and opens the Settlement with one picked.
+- Glyph tablets: the Keeper's list now holds only the marks you've learned (five to start). Up to two marks on a
+  tablet are new to you: their possible words are listed without marks, with a decoy or two, to be worked out from the
+  tablet's name and the rest of the line. A wrong reading says how many marks were right. Finishing a tablet teaches
+  its marks, and what you've learned stays with you from game to game.
+- Priesthood strongholds now hold about a quarter of what they did (40+10 a week stone, 30+8 timber, 30+6 food),
+  so a raid is worth a day's gathering or so, not a week's.
+- Tests run at round-number rates (YIELD=1, MEGALITH_SHARE=0.25) to check the rules; the live game uses the new ones.
