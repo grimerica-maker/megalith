@@ -31,3 +31,10 @@ curl -fsSL https://raw.githubusercontent.com/grimerica-maker/megalith/main/deplo
 
 Run the same command again to update. Settings are in `/etc/megalith.env`.
 Set `RESEND_API_KEY` and remove `DEV=1` to send real sign-in emails.
+
+
+## Updates
+
+After the first setup, the server checks GitHub every 5 minutes (`megalith-update.timer`) and,
+if `main` has new commits, pulls them, installs packages and restarts the game. To update by hand
+instead: `bash /opt/megalith/deploy/setup.sh`. To see update history: `journalctl -u megalith-update`.
