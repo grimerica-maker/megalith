@@ -36,9 +36,16 @@ const cam = { x: 0, y: 0, zoom: 1.4 };
 
 // ---------- talking to the server ----------
 async function api(path, data) {
-  const res = await fetch(path, data === undefined ? {} : {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data),
-  });
+  let res;
+  try {
+    res = await fetch(path, data === undefined ? {} : {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data),
+    });
+  } catch {
+    $('offline').classList.remove('hidden');
+    throw new Error('No connection. Check your signal and try again.');
+  }
+  $('offline').classList.add('hidden');
   const json = await res.json().catch(() => ({}));
   if (!res.ok) { const e = new Error(json.error || 'Something went wrong.'); e.status = res.status; throw e; }
   return json;
@@ -666,6 +673,8 @@ function renderNext() {
 function openToday() {
   const list = todayList();
   $('today-sub').textContent = `${me.movesLeft} of ${me.movesPerDay} moves left today. Crews keep working while you're away.`;
+  $('streak').innerHTML = me.streak ? `<b>${me.streak}</b> ${me.streak === 1 ? 'day' : 'days in a row'}` +
+    (me.nextGift ? ` · the Keepers send a gift at ${me.nextGift}` : ' · the Keepers are proud of you') : '';
   $('today-list').innerHTML = list.map((it, i) =>
     `<li class="${it.done ? 'done' : ''}"><span class="tick">${it.done ? '✓' : '○'}</span><span class="t">${escapeHtml(it.text)}</span>` +
     (it.done || !it.can ? '' : `<button data-i="${i}">Go</button>`) + '</li>').join('');
@@ -1148,6 +1157,23 @@ function connectLive() {
   ws.onclose = () => setTimeout(connectLive, 5000);
 }
 
+// Back to the game after a while away (the phone slept, or the tab was hidden): catch up at once,
+// so moves that came back at dawn, and anything that happened overnight, show straight away.
+let hiddenAt = 0;
+document.addEventListener('visibilitychange', async () => {
+  if (document.hidden) { hiddenAt = Date.now(); return; }
+  if (!me || !me.house || Date.now() - hiddenAt < 20_000) return;
+  try {
+    const before = me.movesLeft;
+    me = await api('/api/me');
+    await refreshWorld();
+    renderHud(); renderPanel();
+    if (me.flood) showFlood(); else showReport();
+    if (me.movesLeft > before) say($('panel-msg'), `Dawn came while you were away: ${me.movesLeft} fresh moves.`);
+  } catch {}
+});
+window.addEventListener('online', () => $('offline').classList.add('hidden'));
+
 async function start() {
   await loadSprites();
   await refreshWorld();
@@ -1392,7 +1418,11 @@ $('panel-min').onclick = () => {
   const min = $('panel').classList.toggle('min');
   try { localStorage.setItem('panelMin', min ? '1' : '0'); } catch {}
 };
-try { if (localStorage.getItem('panelMin') === '1') $('panel').classList.add('min'); } catch {}
+// Short screens start with the panel folded so the island shows; tapping a square opens it. A saved choice wins.
+try {
+  const saved = localStorage.getItem('panelMin');
+  if (saved === '1' || (saved === null && innerHeight < 720)) $('panel').classList.add('min');
+} catch {}
 
 // ---------- Gather sheet: the easy way to get supplies ----------
 const SUPPLIES = [

@@ -34,6 +34,12 @@ export async function openExpedition(id, done) {
   render();
 }
 
+$('exp-ask').onclick = async () => {
+  if (!exp) return;
+  try { const r = await post('/api/expedition/hint', { id: exp.id }); $('exp-msg').innerHTML = `<b class="keeper-inline">Ena:</b> ${r.hint}`; }
+  catch (e) { $('exp-msg').textContent = e.message; }
+};
+
 function close() {
   $('exp').classList.add('hidden');
   exp = null;

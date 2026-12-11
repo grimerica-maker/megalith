@@ -50,6 +50,8 @@
     </div>
   </section>
 
+  <div id="offline" class="offline hidden">No connection. Your island is safe; we'll catch up when you're back online.</div>
+
   <!-- In-game interface -->
   <header id="hud" class="hidden">
     <div class="res" id="res"></div>
@@ -162,6 +164,7 @@
     <div class="card wide">
       <h2>Today</h2>
       <p class="hint" id="today-sub"></p>
+      <p class="streak" id="streak"></p>
       <ul id="today-list" class="today"></ul>
       <label class="remind"><input type="checkbox" id="remind-on"> Email me a short note each morning when my moves are back</label>
       <p class="hint" id="remind-note"></p>
@@ -185,7 +188,7 @@
   <section id="exp" class="hidden">
     <header class="exp-head">
       <div><b id="exp-title"></b> · <span id="exp-room"></span></div>
-      <button id="exp-leave" class="link">Leave for now</button>
+      <span><button id="exp-ask" class="link">Ask Ena</button> · <button id="exp-leave" class="link">Leave for now</button></span>
     </header>
     <canvas id="exp-canvas" width="192" height="112"></canvas>
     <p id="exp-msg" class="exp-msg"></p>

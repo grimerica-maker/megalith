@@ -299,3 +299,20 @@ body:has(section.screen:not(.hidden)) #keeper { display: none; }
 .stand .rank { font-size: 20px; color: var(--gold); text-align: center; }
 .stand small { color: var(--muted); }
 .stand .bar { margin: 4px 0 2px; height: 6px; }
+.offline { position: fixed; left: 10px; right: 10px; bottom: calc(env(safe-area-inset-bottom) + 10px); z-index: 50; background: #5a1f18;
+  border: 1px solid #c2553d; color: #f3e6cf; border-radius: 10px; padding: 10px 12px; font-size: 14px; text-align: center; }
+
+/* Fingers, not mouse pointers: every tappable thing at least about 40 px each way. */
+button.icon { width: 42px; height: 42px; }
+.nextbar .next-text, .nextbar #next-go { min-height: 40px; }
+.dragon { min-height: 32px; }
+.panel-min { width: 44px; height: 34px; }
+.crew-link { min-height: 40px; }
+.goals li button, .today li button, #report-list button { min-height: 40px; min-width: 52px; }
+.palette button { min-height: 40px; }
+.remind { padding: 8px 0; cursor: pointer; }
+.remind input { width: 24px; height: 24px; }
+@media (max-width: 430px) { button.icon { width: 40px; height: 40px; } }
+.streak { margin: 4px 0 0; font-size: 14px; color: #ffcf8a; }
+.streak:empty { display: none; }
+.streak b { font-size: 18px; }
