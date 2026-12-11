@@ -1,0 +1,4 @@
+Sprites in this folder are from Kenney (www.kenney.nl):
+"Platformer Pack: Medieval Expansion" and "Medieval RTS".
+License: Creative Commons Zero (CC0), http://creativecommons.org/publicdomain/zero/1.0/
+Credit is not required, but thank you, Kenney.
