@@ -2,6 +2,7 @@
 import * as raidUI from './raid.js';
 import { openExpedition, initExpedition } from './expedition.js';
 import { play, setEnabled as setSound, isEnabled as soundOn, initSound } from './sound.js';
+import { pickTile } from './pick.js';
 const $ = (id) => document.getElementById(id);
 
 const COLORS = {
@@ -14,7 +15,7 @@ const TW = 32, TH = 16; // tile width and height in base pixels
 
 let world = null;
 let me = null;
-let selected = null;
+let selected = null, hover = null;
 let crewSize = null; // defaults to all your villagers
 let plotTool = 'wall_stone';
 let islandImage = null;
@@ -210,14 +211,40 @@ function drawMegalithAt(g, st, cx, base, color) {
   g.fillStyle = color; g.fillRect(cx - 11, base + 1, 22, 1); // a band of the House colour
 }
 
+// A settlement seen from afar grows with what is built there: more roofs, a wall, a tower, a temple.
+function drawSettlement(l, cx, cy, color) {
+  const n = l || { homes: 0, walls: 0, tower: 0, temple: 0, shelter: 0, ruins: 0, size: 0 };
+  const px = (x, y, w, h, c) => { ctx.fillStyle = c; ctx.fillRect(Math.round(cx + x), Math.round(cy + y), w, h); };
+  const roof = (x, y, c) => { // a tiny house: wall, door, pitched roof
+    px(x - 3, y - 3, 7, 4, '#c9b08a'); px(x, y - 1, 1, 2, '#4a3220');
+    ctx.fillStyle = c; ctx.beginPath(); ctx.moveTo(cx + x - 4, cy + y - 3); ctx.lineTo(cx + x + 0.5, cy + y - 7); ctx.lineTo(cx + x + 5, cy + y - 3); ctx.fill();
+  };
+  // Extra roofs behind the hut, up to four, in the order they appear.
+  const spots = [[-9, 3], [8, 4], [-4, -1], [4, 0]];
+  const homes = Math.min(4, Math.ceil(n.homes / 2));
+  for (let i = 0; i < homes; i++) roof(spots[i][0], spots[i][1] + 6, i % 2 ? '#8a4b32' : '#9a5a3a');
+  if (n.temple) { px(-14, -2, 6, 7, '#d8d0c0'); px(-15, -4, 8, 2, '#f3e6cf'); px(-13, 0, 1, 5, '#a8a090'); px(-10, 0, 1, 5, '#a8a090'); }
+  if (n.tower) { px(10, -8, 5, 13, '#8e857a'); px(9, -10, 7, 2, '#6f675c'); px(12, -5, 1, 2, '#1d1410'); }
+  if (SPRITES.hut) ctx.drawImage(SPRITES.hut, cx - 9, cy - 6, 18, 18);
+  else px(-5, 2, 10, 7, '#6b4a2e');
+  if (n.walls >= 3) { // a low wall along the front edge, longer as more walls go up
+    const len = Math.min(26, 8 + n.walls * 2);
+    for (let i = 0; i < len; i += 2) px(-len / 2 + i, 12 + Math.abs(i - len / 2) * 0.25, 2, 2, i % 4 ? '#a49a8c' : '#8e857a');
+  }
+  if (n.ruins) { px(-12, 9, 3, 2, '#6f675c'); px(-9, 10, 2, 1, '#8e857a'); }
+}
+
 function screenToTile(sx, sy) {
   const r = canvas.getBoundingClientRect();
   const wx = (sx - r.width / 2) / cam.zoom + cam.x;
-  const wy = (sy - r.height / 2) / cam.zoom + cam.y - TH / 2;
-  const x = Math.floor((wx / (TW / 2) + wy / (TH / 2)) / 2 + 0.5);
-  const y = Math.floor((wy / (TH / 2) - wx / (TW / 2)) / 2 + 0.5);
-  if (x < 0 || y < 0 || x >= world.size || y >= world.size) return null;
-  return { x, y };
+  const wy = (sy - r.height / 2) / cam.zoom + cam.y;
+  const n = world.size;
+  const things = [
+    ...world.plots.map((p) => ({ x: p.x, y: p.y, kind: 'plot' })),
+    ...(world.works || []).map((w) => ({ x: w.x, y: w.y, kind: 'work' })),
+    ...(world.expeditions || []).map((e) => ({ x: e.x, y: e.y, kind: 'site' })),
+  ];
+  return pickTile(wx, wy, n, (x, y) => HEIGHT[world.tiles[y * n + x]] || 0, things);
 }
 
 function draw() {
@@ -287,8 +314,7 @@ function draw() {
       ctx.beginPath(); ctx.moveTo(cx + 10, cy - 20); ctx.lineTo(cx + 16, cy - 17); ctx.lineTo(cx + 10, cy - 14); ctx.fill();
       continue;
     }
-    if (SPRITES.hut) ctx.drawImage(SPRITES.hut, cx - 9, cy - 6, 18, 18);
-    else { ctx.fillStyle = '#6b4a2e'; ctx.fillRect(cx - 5, cy + 2, 10, 7); }
+    drawSettlement(p.look, cx, cy, houseColor[p.house]);
     ctx.fillStyle = houseColor[p.house];
     ctx.fillRect(cx + 6, cy - 9, 1, 9);
     const flap = Math.sin(performance.now() / 260 + p.id) * 1.2;
@@ -327,12 +353,24 @@ function draw() {
     ctx.moveTo(cx, cy - 2); ctx.lineTo(cx + TW / 2 + 3, cy + TH / 2); ctx.lineTo(cx, cy + TH + 2); ctx.lineTo(cx - TW / 2 - 3, cy + TH / 2);
     ctx.closePath(); ctx.stroke();
   }
-  if (selected) {
-    const [cx, cy] = tileTop(selected.x, selected.y);
-    ctx.strokeStyle = '#ffd770'; ctx.lineWidth = 1.5;
+  const diamond = (cx, cy) => {
     ctx.beginPath();
     ctx.moveTo(cx, cy); ctx.lineTo(cx + TW / 2, cy + TH / 2); ctx.lineTo(cx, cy + TH); ctx.lineTo(cx - TW / 2, cy + TH / 2);
-    ctx.closePath(); ctx.stroke();
+    ctx.closePath();
+  };
+  if (hover && !(selected && hover.x === selected.x && hover.y === selected.y)) {
+    const [cx, cy] = tileTop(hover.x, hover.y);
+    diamond(cx, cy); ctx.fillStyle = 'rgba(255,240,200,.14)'; ctx.fill();
+    ctx.strokeStyle = 'rgba(255,240,200,.5)'; ctx.lineWidth = 1; ctx.stroke();
+  }
+  if (selected) {
+    const [cx, cy] = tileTop(selected.x, selected.y);
+    const a = 0.22 + 0.1 * Math.sin(t / 300);
+    diamond(cx, cy); ctx.fillStyle = `rgba(255,215,112,${a})`; ctx.fill();
+    ctx.strokeStyle = '#ffd770'; ctx.lineWidth = 1.5; ctx.stroke();
+    // corner ticks so the square still reads when something stands on it
+    ctx.fillStyle = '#ffd770';
+    for (const [dx, dy] of [[0, -1], [TW / 2 + 1, TH / 2], [0, TH + 1], [-TW / 2 - 1, TH / 2]]) ctx.fillRect(Math.round(cx + dx) - 1, Math.round(cy + dy) - 1, 3, 3);
   }
   ctx.restore();
 }
@@ -364,7 +402,13 @@ canvas.addEventListener('pointerdown', (e) => {
     pinchStart = { d: Math.hypot(a.x - b.x, a.y - b.y), zoom: cam.zoom };
   }
 });
+
 canvas.addEventListener('pointermove', (e) => {
+  if (e.pointerType === 'mouse' && !pointers.size && world && me && me.house) {
+    const r = canvas.getBoundingClientRect();
+    const t = screenToTile(e.clientX - r.left, e.clientY - r.top);
+    if ((t && t.x) !== (hover && hover.x) || (t && t.y) !== (hover && hover.y)) { hover = t; requestAnimationFrame(draw); }
+  }
   if (!pointers.has(e.pointerId)) return;
   pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
   if (pointers.size === 2 && pinchStart) {
@@ -391,6 +435,7 @@ function endPointer(e) {
 }
 canvas.addEventListener('pointerup', endPointer);
 canvas.addEventListener('pointercancel', endPointer);
+canvas.addEventListener('pointerleave', () => { if (hover) { hover = null; requestAnimationFrame(draw); } });
 canvas.addEventListener('wheel', (e) => {
   e.preventDefault();
   cam.zoom = Math.min(4, Math.max(0.5, cam.zoom * (e.deltaY < 0 ? 1.1 : 0.9)));
@@ -436,7 +481,7 @@ function todayList() {
   const add = (text, done, go, can = true) => items.push({ text, done, go, can });
   const r = me.resources, moves = me.movesLeft;
   add(me.idle > 0 ? `Put your ${me.idle} idle ${me.idle === 1 ? 'villager' : 'villagers'} to work` : 'Every villager is working', me.idle === 0, 'gather');
-  if (!me.crews.some((c) => c.res === 'stone')) add('Start a stone crew: nearly everything needs stone', false, 'gather');
+  if (!me.crews.some((c) => c.res === 'stone' && c.villagers > 0)) add('Start a stone crew: nearly everything needs stone', false, 'gather');
   if (me.myth) add(me.myth.done ? 'Today\'s myth read' : 'Read today\'s myth (✶ at the top)', me.myth.done, 'myth');
   const d = me.dragon && me.dragon.next;
   if (d) {
@@ -729,9 +774,10 @@ function renderWorkPanel(wk) {
 function crewSummary() {
   if (!me || !me.crews) return '';
   const inc = Object.entries(me.income || {}).map(([k, v]) => `+${v} ${RES_LABEL[k].toLowerCase()}`).join(' · ');
-  if (!me.crews.length) return `<div class="crews"><b>No crews working.</b> Tap <b>Gather supplies</b> below to put your villagers to work.</div>`;
+  const working = me.crews.filter((c) => c.villagers > 0);
+  if (!working.length) return `<div class="crews"><b>No crews working.</b> Tap <b>Gather supplies</b> below to put your villagers to work.</div>`;
   return `<div class="crews"><b>Your crews</b> <span class="hint">${inc} an hour · ${me.idle} free</span>` +
-    me.crews.map((c) => `<button class="crew-link" data-x="${c.x}" data-y="${c.y}">${c.villagers} on ${c.label.toLowerCase()} <small>+${c.villagers} ${RES_LABEL[c.res].toLowerCase()}/hr</small></button>`).join('') +
+    working.map((c) => `<button class="crew-link" data-x="${c.x}" data-y="${c.y}">${c.villagers} on ${c.label.toLowerCase()} <small>+${c.villagers} ${RES_LABEL[c.res].toLowerCase()}/hr</small></button>`).join('') +
     '</div>';
 }
 function wireCrewLinks() {
@@ -787,7 +833,9 @@ function renderPlot() {
   $('build-info').textContent = sel ? `${sel.label}: ${sel.job}` : 'Tap a building to remove it.';
   const granaries = me.blocks.filter((b) => b.kind === 'granary').length;
   $('town-stats').textContent = `Housing ${me.villagers} of ${me.housing} villagers · gathering +${Math.round(me.gatherBonus * 100)}%` +
-    ` · ${granaries * 50} food safe from raids`;
+    ` · stores hold ${me.storeCap || 150} each · ${granaries * 50} food safe from raids`;
+  const teach = me.tutorial && me.tutorial.step === 'build';
+  if (teach && plotTool === 'wall_stone') $('build-info').innerHTML = '<b class="keeper-inline">Ena:</b> Tap a glowing square on the bottom row to raise your stone wall.';
   const at = Object.fromEntries(me.blocks.map((b) => [`${b.bx},${b.by}`, b.kind]));
   const grid = $('plot-grid');
   grid.innerHTML = '';
@@ -795,7 +843,10 @@ function renderPlot() {
     for (let bx = 0; bx < world.plotW; bx++) {
       const d = document.createElement('div');
       const k = at[`${bx},${by}`];
-      d.className = k || (by === 0 ? 'ground' : '');
+      // A square you can build on: the ground row, or right on top of something already built.
+      const open = !k && (by === 0 || at[`${bx},${by - 1}`]);
+      d.className = k || (open ? 'ground' : '');
+      if (open && teach && by === 0) d.classList.add('beckon-cell');
       if (k) { d.dataset.k = k; d.style.backgroundImage = `url(/assets/${k}.png)`; }
       d.title = k ? world.buildings[k].label : 'Empty';
       d.onclick = () => {
@@ -1047,10 +1098,10 @@ function renderKeeper() {
   setTimeout(() => me && renderNext(), 0);
   const t = me && me.tutorial;
   $('keeper').classList.toggle('hidden', !t);
-  if (!t) return;
+  if (!t) { document.querySelectorAll('.beckon').forEach((el) => el.classList.remove('beckon')); return; }
   let k = KEEPER[t.step];
   // Players from before starter crews may have no stone crew yet: send them to the Gather sheet.
-  if (t.step === 'gather' && !me.crews.some((c) => c.res === 'stone')) {
+  if (t.step === 'gather' && !me.crews.some((c) => c.res === 'stone' && c.villagers > 0)) {
     k = { text: 'First, stone. Everything we raise begins with it. Tap Gather supplies at the bottom, then Start on Stone. Put two or three villagers on it.' };
   }
   $('keeper-text').textContent = k.text;
@@ -1060,6 +1111,10 @@ function renderKeeper() {
   next.classList.toggle('hidden', !k.button);
   next.textContent = k.button || '';
   $('keeper-skip').classList.toggle('hidden', t.index !== 0);
+  // Ring the button the Keeper is talking about.
+  const beckon = { build: 'btn-plot', recruit: 'btn-recruit' }[t.step] || (t.step === 'gather' && !k.button ? 'btn-gather' : null);
+  document.querySelectorAll('.beckon').forEach((el) => el.classList.remove('beckon'));
+  if (beckon) $(beckon).classList.add('beckon');
   if (t.target) {
     centreOn(t.target.x, t.target.y);
     startPulse();
@@ -1115,6 +1170,7 @@ function renderTablet() {
     };
   });
   $('tablet-reading').textContent = reading.map((w) => w || '…').join(' · ');
+  $('tablet-check').disabled = reading.includes(null);
 }
 
 $('tablet-check').onclick = async () => {
@@ -1225,11 +1281,24 @@ function renderSupplies() {
     } else {
       ctl = `<span class="n">0</span><button class="start" data-r="${s.res}" data-n="1" ${me.idle < 1 || me.movesLeft < 1 ? 'disabled' : ''}>Start <small>1 move</small></button>`;
     }
-    const rate = crew ? `+${me.income[s.res] ?? n} ${label.toLowerCase()} an hour` : '';
+    const rate = crew ? (n ? `+${me.income[s.res] ?? n} ${label.toLowerCase()} an hour` : 'Site kept, nobody working. Adding people is free.') : '';
     return `<div class="supply"><div><b>${label}</b> <small>· you have ${Math.floor(me.resources[s.res])}</small><br><span class="from">From: ${s.from} · For: ${s.use}</span></div>` +
       `<div class="ctl">${ctl}</div>${rate ? `<div class="rate">${rate}</div>` : ''}</div>`;
   }).join('');
-  $('supplies-rows').innerHTML = rows;
+  // One tap for the usual case: idle villagers onto the crew that needs them most, free.
+  let quick = '';
+  if (me.idle > 0) {
+    const d = me.dragon && me.dragon.next;
+    const walls = me.fortify + (me.wallsBonus || 0);
+    const want = (d && walls < d.wallsNeeded) ? 'stone'
+      : me.resources.food < me.nextRecruitCost && me.housing > me.villagers ? 'food'
+      : ['stone', 'timber', 'food'].sort((a, b) => (me.income[a] || 0) - (me.income[b] || 0))[0];
+    const has = me.crews.find((c) => c.res === want) || me.crews.find((c) => c.res === 'stone') || me.crews[0];
+    if (has) {
+      quick = `<button id="supply-quick" class="gather-btn" data-r="${has.res}" data-n="${has.villagers + me.idle}">Put ${me.idle} idle ${me.idle === 1 ? 'villager' : 'villagers'} on ${RES_LABEL[has.res].toLowerCase()} <small>free · no move</small></button>`;
+    }
+  }
+  $('supplies-rows').innerHTML = quick + rows;
   $('supplies-status').innerHTML = `<b>${me.idle}</b> of ${me.villagers} villagers free · <b>${me.movesLeft}</b> ${me.movesLeft === 1 ? 'move' : 'moves'} left today.` +
     (me.idle < 1 ? ' Need more hands? Recruit villagers with food.' : '');
   $('supplies-rows').querySelectorAll('button').forEach((b) => {
@@ -1237,7 +1306,7 @@ function renderSupplies() {
       try {
         me = await api('/api/gather/resource', { res: b.dataset.r, villagers: Number(b.dataset.n) });
         play('knock');
-        if (me.tutorial && me.tutorial.step === 'gather' && me.crews.some((c) => c.res === 'stone')) me = await api('/api/tutorial', {});
+        if (me.tutorial && me.tutorial.step === 'gather' && me.crews.some((c) => c.res === 'stone' && c.villagers > 0)) me = await api('/api/tutorial', {});
         say($('supplies-msg'), '');
         renderKeeper();
         renderSupplies(); renderHud(); refreshWorld();
@@ -1342,3 +1411,8 @@ $('myth-check').onclick = async () => {
 };
 $('btn-myth').onclick = openMyth;
 $('myth-close').onclick = () => $('myth').classList.add('hidden');
+
+// A peek into the client for local test scripts only.
+if (location.hostname === 'localhost') {
+  window.__m = { get cam() { return cam; }, get world() { return world; }, get selected() { return selected; }, iso, HEIGHT, TW, TH };
+}
