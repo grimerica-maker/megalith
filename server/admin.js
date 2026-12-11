@@ -17,7 +17,7 @@ const DAY = 86400000;
 export function stats(db, now = Date.now()) {
   const q = (sql, ...a) => db.prepare(sql).get(...a);
   const all = (sql, ...a) => db.prepare(sql).all(...a);
-  const real = 'npc = 0';
+  const real = 'npc = 0 AND bot = 0';
 
   // The last 14 game days: sign-ups and players who did something.
   const days = [];

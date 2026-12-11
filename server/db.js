@@ -40,6 +40,36 @@ export function openDb(file = process.env.DB_FILE || 'megalith.db') {
     );
     CREATE INDEX IF NOT EXISTS strikes_player ON strikes (player_id, id);
 
+    -- Boards: one game of Megalith, played out from the first dawn to the Great Flood by a handful of players.
+    -- Each runs on its own clock: a live board's day lasts day_secs real seconds; a slow board's a real day.
+    CREATE TABLE IF NOT EXISTS boards (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      kind TEXT NOT NULL,
+      name TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'open',
+      seats INTEGER NOT NULL,
+      days INTEGER NOT NULL,
+      every INTEGER NOT NULL,
+      day_secs INTEGER NOT NULL,
+      seed INTEGER NOT NULL,
+      created_by INTEGER,
+      created_at INTEGER NOT NULL,
+      starts_at INTEGER,
+      ended_at INTEGER,
+      results TEXT
+    );
+    -- Each finished game, per player: where they placed and what it did to their rating.
+    CREATE TABLE IF NOT EXISTS board_results (
+      board_id INTEGER NOT NULL REFERENCES boards(id) ON DELETE CASCADE,
+      player_id INTEGER NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+      place INTEGER NOT NULL,
+      score INTEGER NOT NULL,
+      tier TEXT NOT NULL,
+      rating_before INTEGER, rating_after INTEGER,
+      at INTEGER NOT NULL,
+      PRIMARY KEY (board_id, player_id)
+    );
+
     CREATE TABLE IF NOT EXISTS login_tokens (
       token TEXT PRIMARY KEY,
       email TEXT NOT NULL,
@@ -183,6 +213,13 @@ export function migrate(db) {
     'ALTER TABLE plot_blocks ADD COLUMN placed_at INTEGER NOT NULL DEFAULT 0',
     'ALTER TABLE players ADD COLUMN walls_moved INTEGER NOT NULL DEFAULT 0',
     'ALTER TABLE players ADD COLUMN moves_banked INTEGER NOT NULL DEFAULT 3',
+    'ALTER TABLE players ADD COLUMN board_id INTEGER',
+    'ALTER TABLE players ADD COLUMN rating INTEGER NOT NULL DEFAULT 1000',
+    'ALTER TABLE players ADD COLUMN games INTEGER NOT NULL DEFAULT 0',
+    'ALTER TABLE players ADD COLUMN wins INTEGER NOT NULL DEFAULT 0',
+    'ALTER TABLE players ADD COLUMN bot_day TEXT',
+    'ALTER TABLE players ADD COLUMN bot INTEGER NOT NULL DEFAULT 0',
+    'ALTER TABLE chat ADD COLUMN board_id INTEGER',
   ]) {
     try { db.exec(sql); } catch { /* already there */ }
   }

@@ -60,7 +60,7 @@ function done(db, p, step) {
 }
 
 // Move the prologue on one step, if the player has done what the step asks.
-export function advance(db, playerId, answer) {
+export function advance(db, playerId, answer, now = Date.now()) {
   const p = db.prepare('SELECT * FROM players WHERE id = ?').get(playerId);
   if (!p.house) throw new GameError('Join a House first.');
   if (p.tutorial_step >= DONE) return p.tutorial_step;
@@ -72,8 +72,8 @@ export function advance(db, playerId, answer) {
       throw new GameError('The Keeper frowns. "Look again at the marks, and at the list."');
     }
     db.prepare('UPDATE players SET stone = stone + 5, food = food + 10 WHERE id = ?').run(playerId);
-    db.prepare('INSERT INTO events (player_id, at, text) VALUES (?, ?, ?)').run(playerId, Date.now(), FIRST_FRAGMENT);
-    db.prepare(`INSERT OR IGNORE INTO lore (player_id, key, at) VALUES (?, 'first', ?)`).run(playerId, Date.now());
+    db.prepare('INSERT INTO events (player_id, at, text) VALUES (?, ?, ?)').run(playerId, now, FIRST_FRAGMENT);
+    db.prepare(`INSERT OR IGNORE INTO lore (player_id, key, at) VALUES (?, 'first', ?)`).run(playerId, now);
   }
   db.prepare('UPDATE players SET tutorial_step = tutorial_step + 1 WHERE id = ?').run(playerId);
   return p.tutorial_step + 1;
@@ -131,7 +131,7 @@ export function goalsView(db, p) {
   });
 }
 
-export function claimGoal(db, playerId, goalId) {
+export function claimGoal(db, playerId, goalId, now = Date.now()) {
   const g = GOALS.find((x) => x.id === goalId);
   if (!g) throw new GameError('Unknown goal.');
   const p = db.prepare('SELECT * FROM players WHERE id = ?').get(playerId);
@@ -142,5 +142,5 @@ export function claimGoal(db, playerId, goalId) {
   for (const [res, amt] of Object.entries(g.reward)) {
     db.prepare(`UPDATE players SET ${res} = ${res} + ? WHERE id = ?`).run(amt, playerId);
   }
-  db.prepare('INSERT INTO goal_claims (player_id, goal, at) VALUES (?, ?, ?)').run(playerId, goalId, Date.now());
+  db.prepare('INSERT INTO goal_claims (player_id, goal, at) VALUES (?, ?, ?)').run(playerId, goalId, now);
 }

@@ -1,6 +1,5 @@
 // Today's myth for a player, answering it, and the fragments (lore) a player has collected.
-import { gameDay, settle, GameError } from './game.js';
-import { seasonDay } from './season.js';
+import { gameDay, settle, GameError, calOf } from './game.js';
 import * as myths from './myths.js';
 import { FIRST_FRAGMENT } from './tutorial.js';
 import { SECRETS } from './priesthood.js';
@@ -12,7 +11,8 @@ function row(db, playerId, day) {
 
 export function todayView(db, playerId, now = Date.now()) {
   const day = gameDay(now);
-  const m = myths.mythFor(seasonDay(day));
+  const p = db.prepare('SELECT * FROM players WHERE id = ?').get(playerId);
+  const m = myths.mythFor(calOf(db, p).seasonDay(day) + (p && p.board_id ? p.board_id * 7 : 0));
   const r = row(db, playerId, day) || { tries: 0, done: 0, solved: 0 };
   return {
     myth: myths.publicMyth(m),
@@ -27,7 +27,7 @@ export function answer(db, playerId, given, now = Date.now()) {
   const p = settle(db, playerId, now);
   if (!p.house) throw new GameError('Join a House first.');
   const day = gameDay(now);
-  const m = myths.mythFor(seasonDay(day));
+  const m = myths.mythFor(calOf(db, p).seasonDay(day) + (p.board_id ? p.board_id * 7 : 0));
   const r = row(db, playerId, day) || { tries: 0, done: 0 };
   if (r.done) throw new GameError('You have finished today\'s myth. A new one comes at 6 AM Mountain time.');
   const right = myths.check(m, given);

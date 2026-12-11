@@ -1,0 +1,237 @@
+// Boards: games of Megalith that players join and play out, from the first dawn to the Great Flood.
+// A board is the same island and the same rules, with a handful of players, its own Priesthood, and its own clock:
+// a live board's day lasts 75 real seconds, so a game takes about 35 minutes; a slow board's day is a real day.
+// Empty seats are taken by computer-run players. When the Flood comes the board ends, players are ranked by how
+// their settlements came through, and ratings move.
+import { HOUSES, rng } from './world.js';
+import * as game from './game.js';
+import * as priesthood from './priesthood.js';
+import * as bots from './bots.js';
+import { BOARD_START, boardCalendar } from './season.js';
+
+const DAY = 86400000;
+// The first dawn of every board, on its own clock: the moment BOARD_START's game day begins (6 AM Mountain time,
+// whatever the clocks in Alberta say that year), plus a second to be safe.
+export const EPOCH = (() => {
+  let t = Date.parse(`${BOARD_START}T00:00:00Z`);
+  while (game.gameDay(t) !== BOARD_START) t += 60000;
+  return t + 1000;
+})();
+
+export const KINDS = {
+  live: { label: 'Live game', daySecs: Number(process.env.LIVE_DAY_SECS || 75), days: 28, every: 4, seats: 8, about: 'About 35 minutes. A day passes every 75 seconds.' },
+  slow: { label: 'Slow game', daySecs: 86400, days: 28, every: 4, seats: 8, about: 'Four weeks. A day passes every real day, at 6 AM Mountain time.' },
+};
+// How long a live board waits for players before computer-run players fill the empty seats.
+export const LIVE_WAIT_MS = 90 * 1000;
+export const SLOW_WAIT_MS = 24 * 3600 * 1000;
+
+const fail = (m) => { throw new game.GameError(m); };
+export const get = (db, id) => (id ? db.prepare('SELECT * FROM boards WHERE id = ?').get(Number(id)) : null);
+const seatsPerHouse = (b) => Math.max(1, Math.floor(b.seats / HOUSES.length));
+const people = (db, boardId) => db.prepare('SELECT * FROM players WHERE board_id = ? AND npc = 0').all(boardId);
+
+// ---------- the clock ----------
+// The moment a board's day ends with the Flood: dawn after its last day.
+export const floodAt = (b) => EPOCH + b.days * DAY;
+// A board's own time, for a real moment. Before it starts its clock stands at the first dawn; after the Flood it stops.
+export function virtualNow(b, real = Date.now()) {
+  if (!b) return real;
+  if (!b.starts_at) return EPOCH;
+  const v = EPOCH + (real - b.starts_at) * (86400 / b.day_secs);
+  return Math.min(v, floodAt(b) + 60000);
+}
+// The time to use for a player: their board's clock, or the real clock on the island everyone shared.
+export function nowFor(db, p, real = Date.now()) {
+  return p && p.board_id ? virtualNow(get(db, p.board_id), real) : real;
+}
+// How long, in real milliseconds, until the board's next dawn.
+export function nextDawnIn(b, real = Date.now()) {
+  if (!b || !b.starts_at) return null;
+  const v = virtualNow(b, real);
+  const sinceDawn = ((v - EPOCH) % DAY + DAY) % DAY;
+  return Math.ceil(((DAY - sinceDawn) * b.day_secs) / 86400);
+}
+
+// ---------- joining ----------
+// Clear a player's seat, ready for a new game. Their name, rating and record stay.
+export function resetSeat(db, playerId) {
+  for (const t of ['crews', 'plot_blocks', 'myth_days', 'lore', 'expedition_runs', 'goal_claims', 'events', 'season_results', 'strikes']) {
+    db.prepare(`DELETE FROM ${t} WHERE player_id = ?`).run(playerId);
+  }
+  db.prepare('DELETE FROM raids WHERE attacker_id = ? OR defender_id = ?').run(playerId, playerId);
+  db.prepare(`UPDATE players SET house = NULL, plot_x = NULL, plot_y = NULL, food = 20, stone = 5, timber = 5, ore = 0, villagers = 3,
+    fortify = 0, moves_day = NULL, moves_used = 0, moves_banked = 3, hauled = 0, secrets = 0, disasters_seen = 0, floods_seen = 0,
+    party_day = NULL, streak = 0, streak_day = NULL, walls_moved = 1, peaceful = 0, board_id = NULL, bot_day = NULL WHERE id = ?`).run(playerId);
+}
+
+// What the lobby shows: games waiting for players, by kind, with who is in each House.
+export function lobby(db, playerId, real = Date.now()) {
+  tickAll(db, real);
+  const me = game.getPlayer(db, playerId);
+  const open = db.prepare(`SELECT * FROM boards WHERE status = 'open' ORDER BY id`).all().map((b) => boardSummary(db, b, real));
+  const mine = me && me.board_id ? boardSummary(db, get(db, me.board_id), real) : null;
+  return { kinds: KINDS, open, mine, rating: me ? me.rating : 1000, games: me ? me.games : 0, wins: me ? me.wins : 0,
+    onIsland: !!(me && me.house && !me.board_id) };
+}
+
+export function boardSummary(db, b, real = Date.now()) {
+  if (!b) return null;
+  const seats = db.prepare('SELECT id, name, house, bot FROM players WHERE board_id = ? AND npc = 0').all(b.id);
+  const cal = boardCalendar(b);
+  const v = virtualNow(b, real);
+  const day = b.starts_at ? Math.min(b.days, cal.seasonDay(game.gameDay(v))) : 0;
+  return {
+    id: b.id, kind: b.kind, label: KINDS[b.kind]?.label || b.kind, name: b.name, status: b.status, seats: b.seats, perHouse: seatsPerHouse(b), createdBy: b.created_by,
+    days: b.days, day, daySecs: b.day_secs, nextDawnIn: b.status === 'live' ? nextDawnIn(b, real) : null,
+    startsIn: b.status === 'open' ? Math.max(0, b.created_at + (b.kind === 'live' ? LIVE_WAIT_MS : SLOW_WAIT_MS) - real) : null,
+    players: seats.map((s) => ({ id: s.id, name: s.name, house: s.house, bot: !!s.bot })),
+    results: b.results ? JSON.parse(b.results) : null,
+  };
+}
+
+const NAMES = ['The Western Shore', 'Bay of Pillars', 'The Red Coast', 'Isle of Ash', 'The Sunken Steps', 'Harbour of Kings',
+  'The Long Strand', 'Cape of Bulls', 'The Ninth Ring', 'Orichalcum Sound', 'The High Terraces', 'The Last Harbour'];
+
+export function create(db, playerId, kind, real = Date.now()) {
+  const k = KINDS[kind] || fail('Pick a live or a slow game.');
+  const me = game.getPlayer(db, playerId);
+  if (me.board_id) { const b = get(db, me.board_id); if (b && b.status !== 'done') fail('Finish or leave your current game first.'); }
+  const seed = Math.floor(rng(real % 2147483647)() * 1e9);
+  const name = NAMES[seed % NAMES.length];
+  const id = db.prepare(`INSERT INTO boards (kind, name, status, seats, days, every, day_secs, seed, created_by, created_at)
+    VALUES (?, ?, 'open', ?, ?, ?, ?, ?, ?, ?)`).run(kind, name, k.seats, k.days, k.every, k.daySecs, seed, playerId, real).lastInsertRowid;
+  return get(db, Number(id));
+}
+
+// Take a seat on a board that hasn't started, in a House with room.
+export function join(db, playerId, boardId, house, name, real = Date.now()) {
+  const b = get(db, boardId) || fail('No such game.');
+  if (b.status !== 'open') fail('That game has already started. Pick another, or start a new one.');
+  if (!HOUSES.some((h) => h.id === house)) fail('Pick a House.');
+  const me = game.getPlayer(db, playerId);
+  if (me.board_id === b.id) fail('You are already in this game.');
+  if (me.board_id) { const cur = get(db, me.board_id); if (cur && cur.status === 'live') fail('Finish or leave your current game first.'); }
+  const inHouse = db.prepare('SELECT COUNT(*) AS n FROM players WHERE board_id = ? AND house = ? AND npc = 0').get(b.id, house).n;
+  if (inHouse >= seatsPerHouse(b)) fail('That House is full in this game. Pick another.');
+  resetSeat(db, playerId);
+  db.prepare('UPDATE players SET board_id = ? WHERE id = ?').run(b.id, playerId);
+  game.joinHouse(db, playerId, name || me.name, house, EPOCH);
+  game.starterCrews(db, playerId, EPOCH);
+  const full = db.prepare('SELECT COUNT(*) AS n FROM players WHERE board_id = ? AND npc = 0').get(b.id).n >= b.seats;
+  if (full) start(db, b.id, real);
+  return get(db, b.id);
+}
+
+// Quick play: the open game of that kind with the most players and room in a House, or a new one.
+export function quickPlay(db, playerId, kind, house, name, real = Date.now()) {
+  const boards = db.prepare(`SELECT * FROM boards WHERE status = 'open' AND kind = ? ORDER BY id`).all(kind);
+  const withRoom = boards.map((b) => ({ b, n: people(db, b.id).length, room: HOUSES.filter((h) => db.prepare('SELECT COUNT(*) AS n FROM players WHERE board_id = ? AND house = ? AND npc = 0').get(b.id, h.id).n < seatsPerHouse(b)).map((h) => h.id) }))
+    .filter((x) => x.room.length).sort((a, c) => c.n - a.n);
+  const pick = withRoom[0];
+  if (pick) return join(db, playerId, pick.b.id, pick.room.includes(house) ? house : pick.room[0], name, real);
+  const b = create(db, playerId, kind, real);
+  return join(db, playerId, b.id, house, name, real);
+}
+
+// Leave a game. Before it starts, simply leave; during it, give up your seat (it counts as last place);
+// after it ends, go back to the lobby.
+export function leave(db, playerId, real = Date.now()) {
+  const me = game.getPlayer(db, playerId);
+  if (!me.board_id && !me.house) return null;
+  const b = get(db, me.board_id);
+  if (b && b.status === 'live') {
+    db.prepare('UPDATE players SET games = games + 1 WHERE id = ?').run(playerId);
+  }
+  resetSeat(db, playerId);
+  if (b && b.status === 'open' && !people(db, b.id).some((p) => !p.bot)) db.prepare('DELETE FROM boards WHERE id = ?').run(b.id);
+  return null;
+}
+
+// ---------- running a board ----------
+// Start: computer-run players fill the empty seats, the Priesthood builds its strongholds, and the clock begins.
+export function start(db, boardId, real = Date.now()) {
+  const b = get(db, boardId);
+  if (!b || b.status !== 'open') return b;
+  let n = 0;
+  for (const h of HOUSES) {
+    const have = db.prepare('SELECT COUNT(*) AS n FROM players WHERE board_id = ? AND house = ? AND npc = 0').get(b.id, h.id).n;
+    for (let i = have; i < seatsPerHouse(b); i++) bots.seat(db, b, h.id, n++, EPOCH);
+  }
+  priesthood.ensureStrongholds(db, EPOCH, b.id);
+  db.prepare(`UPDATE boards SET status = 'live', starts_at = ? WHERE id = ?`).run(real, b.id);
+  return get(db, b.id);
+}
+
+// Keep a board moving: start it when it has waited long enough, let the computer-run players take their day,
+// and end it when the Flood has come.
+export function tick(db, b, real = Date.now()) {
+  if (!b) return null;
+  if (b.status === 'open') {
+    const wait = b.kind === 'live' ? LIVE_WAIT_MS : SLOW_WAIT_MS;
+    if (real - b.created_at >= wait && people(db, b.id).length) b = start(db, b.id, real);
+    else return b;
+  }
+  if (b.status !== 'live') return b;
+  const v = virtualNow(b, real);
+  for (const p of db.prepare('SELECT * FROM players WHERE board_id = ? AND bot = 1').all(b.id)) bots.takeDay(db, p, v);
+  if (v >= floodAt(b)) finish(db, b.id, real);
+  return get(db, b.id);
+}
+
+export function tickAll(db, real = Date.now()) {
+  for (const b of db.prepare(`SELECT * FROM boards WHERE status IN ('open', 'live')`).all()) tick(db, b, real);
+}
+
+// The Flood has come: every settlement is struck, then ranked by how it came through. Ratings move.
+export function finish(db, boardId, real = Date.now()) {
+  const b = get(db, boardId);
+  if (!b || b.status !== 'live') return b;
+  const after = floodAt(b) + 30000;
+  const seats = people(db, b.id);
+  for (const p of seats) game.settle(db, p.id, after);
+  const rows = seats.map((p) => {
+    const r = db.prepare('SELECT score, tier FROM season_results WHERE player_id = ? ORDER BY season DESC LIMIT 1').get(p.id) || { score: 0, tier: 'lost' };
+    const fresh = game.getPlayer(db, p.id);
+    return { id: p.id, name: p.name, house: p.house, bot: !!p.bot, score: r.score, tier: r.tier, hauled: fresh.hauled, rating: p.rating };
+  }).sort((a, c) => c.score - a.score || c.hauled - a.hauled);
+  rows.forEach((r, i) => { r.place = i + 1; });
+  // Ratings: every pair of players is a match, the better score winning. Computer-run players stay at their rating.
+  const K = 32 / Math.max(1, rows.length - 1);
+  for (const r of rows) {
+    if (r.bot) { r.after = r.rating; continue; }
+    let d = 0;
+    for (const o of rows) {
+      if (o === r) continue;
+      const expect = 1 / (1 + 10 ** ((o.rating - r.rating) / 400));
+      const got = r.score > o.score ? 1 : r.score === o.score ? 0.5 : 0;
+      d += K * (got - expect);
+    }
+    r.after = Math.round(r.rating + d);
+  }
+  for (const r of rows) {
+    db.prepare(`INSERT OR REPLACE INTO board_results (board_id, player_id, place, score, tier, rating_before, rating_after, at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).run(b.id, r.id, r.place, r.score, r.tier, r.rating, r.after, real);
+    if (!r.bot) db.prepare('UPDATE players SET rating = ?, games = games + 1, wins = wins + ? WHERE id = ?').run(r.after, r.place === 1 ? 1 : 0, r.id);
+  }
+  const houses = HOUSES.map((h) => {
+    const mine = rows.filter((r) => r.house === h.id);
+    return { house: h.id, name: h.name, avg: mine.length ? Math.round(mine.reduce((a, r) => a + r.score, 0) / mine.length) : 0 };
+  }).sort((a, c) => c.avg - a.avg);
+  const results = { players: rows.map(({ id, name, house, bot, score, tier, place, rating, after }) => ({ id, name, house, bot, score, tier, place, rating, after })), houses };
+  db.prepare(`UPDATE boards SET status = 'done', ended_at = ?, results = ? WHERE id = ?`).run(real, JSON.stringify(results), b.id);
+  return get(db, b.id);
+}
+
+// The best players across every finished game.
+export function leaderboard(db, limit = 50) {
+  return db.prepare(`SELECT id, name, rating, games, wins FROM players WHERE npc = 0 AND bot = 0 AND games > 0
+    ORDER BY rating DESC, wins DESC, games DESC LIMIT ?`).all(limit);
+}
+
+// A player's past games.
+export function history(db, playerId, limit = 10) {
+  return db.prepare(`SELECT r.board_id AS id, b.name, b.kind, r.place, r.score, r.tier, r.rating_before, r.rating_after, r.at,
+    (SELECT COUNT(*) FROM board_results x WHERE x.board_id = r.board_id) AS players
+    FROM board_results r JOIN boards b ON b.id = r.board_id WHERE r.player_id = ? ORDER BY r.at DESC LIMIT ?`).all(playerId, limit);
+}

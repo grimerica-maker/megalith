@@ -71,6 +71,13 @@ export function getPlayer(db, id) {
   return db.prepare('SELECT * FROM players WHERE id = ?').get(id);
 }
 
+// Which board a player is on (0: the island everyone shared), that board, and its calendar.
+export const boardIdOf = (p) => (p && p.board_id) || 0;
+export function boardRow(db, p) { return p && p.board_id ? db.prepare('SELECT * FROM boards WHERE id = ?').get(p.board_id) : null; }
+export function calOf(db, p) { return season.boardCalendar(boardRow(db, p)); }
+// SQL for "on the same board as ?".
+const SAME_BOARD = 'COALESCE(board_id, 0) = ?';
+
 function log(db, playerId, text, now) {
   db.prepare('INSERT INTO events (player_id, at, text) VALUES (?, ?, ?)').run(playerId, now, text);
 }
@@ -92,7 +99,8 @@ export function crewsOf(db, playerId) {
 // What a player's crews bring in per hour, by resource, with the workshop bonus.
 export function incomeOf(db, playerId) {
   const house = db.prepare('SELECT house FROM players WHERE id = ?').get(playerId)?.house;
-  const bonus = 1 + town.gatherBonus(cellsOf(db, playerId)) + works.gatherBonus(works.houseStage(db, house));
+  const bid = db.prepare('SELECT board_id FROM players WHERE id = ?').get(playerId)?.board_id || 0;
+  const bonus = 1 + town.gatherBonus(cellsOf(db, playerId)) + works.gatherBonus(works.houseStage(db, house, bid));
   const out = {};
   for (const c of crewsOf(db, playerId)) {
     if (c.res && c.villagers) out[c.res] = (out[c.res] || 0) + c.villagers * YIELD_PER_VILLAGER_HOUR * bonus * (c.river ? 1 + RIVER_FOOD_BONUS : 1);
@@ -125,12 +133,14 @@ export function settle(db, playerId, now = Date.now()) {
 function catchUpDisasters(db, playerId, now) {
   const p = getPlayer(db, playerId);
   if (!p.house || p.npc) return;
-  const today = season.seasonDay(gameDay(now));
+  const cal = calOf(db, p);
+  const today = cal.seasonDay(gameDay(now));
   let k = p.disasters_seen, f = p.floods_seen;
-  const dueK = season.disastersBy(today), dueF = season.floodsBy(today);
+  // A board ends with its first Flood.
+  const dueK = cal.disastersBy(p.board_id ? Math.min(today, cal.floodDay(1)) : today), dueF = p.board_id ? Math.min(1, cal.floodsBy(today)) : cal.floodsBy(today);
   while (k < dueK || f < dueF) {
     // Whichever comes first in time: the next disaster or the next flood.
-    if (k < dueK && (f >= dueF || season.disasterDay(k + 1) < season.floodDay(f + 1))) {
+    if (k < dueK && (f >= dueF || cal.disasterDay(k + 1) < cal.floodDay(f + 1))) {
       k++;
       applyDisaster(db, playerId, k, now);
       db.prepare('UPDATE players SET disasters_seen = ? WHERE id = ?').run(k, playerId);
@@ -168,7 +178,7 @@ function removeFallen(db, playerId, cells, lostIds) {
 
 // The disaster (or Flood) as it would strike this player's settlement as it stands now.
 function eventFor(db, p, dis) {
-  return season.eventOf(dis, works.waveCut(works.houseStage(db, p.house)));
+  return calOf(db, p).eventOf(dis, works.waveCut(works.houseStage(db, p.house, boardIdOf(p))));
 }
 const strikeSeed = (playerId, k) => playerId * 31 + k * 7 + 1;
 
@@ -194,7 +204,7 @@ function strikeSettlement(db, playerId, dis, now) {
 }
 
 function applyDisaster(db, playerId, k, now) {
-  const dis = season.disaster(k);
+  const dis = calOf(db, getPlayer(db, playerId)).disaster(k);
   const where = dis.houses.map((h) => HOUSES.find((x) => x.id === h).name).join(' and ');
   const cur = getPlayer(db, playerId);
   if (!dis.houses.includes(cur.house)) {
@@ -214,7 +224,8 @@ function moveOldWalls(db, playerId, now) {
   const p = getPlayer(db, playerId);
   if (!p || p.walls_moved || !p.house) return;
   let n = p.fortify || 0, placed = 0;
-  const side = season.seaSide(season.seasonOf(season.seasonDay(gameDay(now))));
+  const cal = calOf(db, p);
+  const side = cal.seaSide(cal.seasonOf(cal.seasonDay(gameDay(now))));
   while (n > 0) {
     const spot = town.seaWallSpot(cellsOf(db, playerId), side, 0);
     if (!spot) break;
@@ -234,7 +245,7 @@ export function floodPreview(db, playerId) {
   const p = getPlayer(db, playerId);
   if (!p || !p.house) return null;
   const cells = cellsOf(db, playerId);
-  const stage = works.houseStage(db, p.house);
+  const stage = works.houseStage(db, p.house, boardIdOf(p));
   const lore = db.prepare('SELECT COUNT(*) AS c FROM lore WHERE player_id = ?').get(playerId).c;
   const r = season.floodScore({
     walls: cells.filter((c) => c.kind === 'seawall').length, stage,
@@ -249,13 +260,13 @@ export function floodPreview(db, playerId) {
 // some stores and people, the shelter and vault, and the rest of the buildings as ruins to clear for stone.
 export function applyFlood(db, playerId, n, now) {
   // First the wave itself, against the settlement as it stands.
-  const fl = season.floodEvent(n);
+  const fl = calOf(db, getPlayer(db, playerId)).floodEvent(n);
   const s = strikeSettlement(db, playerId, fl, now);
   log(db, playerId, `The Great Flood came: a wave ${s.ev.height} blocks high. ` +
     (s.lost.length ? `It took ${nameList(s.lost.map((c) => c.kind)).join(', ')}.` : 'Everything you built stood.') + ` [strike:${s.id}]`, now);
   const p = getPlayer(db, playerId);
   const cells = cellsOf(db, playerId);
-  const stage = works.houseStage(db, p.house);
+  const stage = works.houseStage(db, p.house, boardIdOf(p));
   const lore = db.prepare('SELECT COUNT(*) AS c FROM lore WHERE player_id = ?').get(playerId).c;
   const result = season.floodScore({
     walls: cells.filter((c) => c.kind === 'seawall').length, stage,
@@ -298,8 +309,10 @@ export function floodView(db, playerId) {
   const r = db.prepare('SELECT * FROM season_results WHERE player_id = ? AND seen = 0 ORDER BY season DESC LIMIT 1').get(playerId);
   if (!r) return null;
   const tier = season.FLOOD.tiers.find((t) => t.id === r.tier);
-  const houses = db.prepare(`SELECT house, COUNT(*) AS players, ROUND(AVG(score)) AS avg, MAX(stage) AS stage
-                             FROM season_results WHERE season = ? GROUP BY house ORDER BY avg DESC`).all(r.season)
+  const me = getPlayer(db, playerId);
+  const houses = db.prepare(`SELECT s.house, COUNT(*) AS players, ROUND(AVG(s.score)) AS avg, MAX(s.stage) AS stage
+                             FROM season_results s JOIN players p ON p.id = s.player_id
+                             WHERE s.season = ? AND COALESCE(p.board_id, 0) = ? GROUP BY s.house ORDER BY avg DESC`).all(r.season, boardIdOf(me))
     .map((h) => ({ ...h, name: HOUSES.find((x) => x.id === h.house)?.name || h.house }));
   return { season: r.season, score: r.score, tier: { id: tier.id, label: tier.label, text: tier.text, keep: tier.keep }, parts: JSON.parse(r.parts), stage: r.stage, houses };
 }
@@ -309,9 +322,9 @@ export function floodSeen(db, playerId) {
   return getPlayer(db, playerId);
 }
 
-function findPlot(db, house) {
+function findPlot(db, house, boardId = 0) {
   const taken = new Set(
-    db.prepare('SELECT plot_x, plot_y FROM players WHERE plot_x IS NOT NULL').all()
+    db.prepare(`SELECT plot_x, plot_y FROM players WHERE plot_x IS NOT NULL AND ${SAME_BOARD}`).all(boardId)
       .map((r) => `${r.plot_x},${r.plot_y}`),
   );
   // Prefer meadow and beach, closest to the House's own corner of the island.
@@ -329,11 +342,12 @@ export function joinHouse(db, playerId, name, house, now = Date.now()) {
   if (!HOUSES.some((h) => h.id === house)) fail('Unknown House.');
   const clean = String(name || '').trim().replace(/\s+/g, ' ').slice(0, 24);
   if (clean.length < 2) fail('Pick a name of at least 2 characters.');
-  const plot = findPlot(db, house);
+  const plot = findPlot(db, house, boardIdOf(p));
   if (!plot) fail('That House has no free land left. Try another.');
-  const today = season.seasonDay(gameDay(now));
-  db.prepare('UPDATE players SET name = ?, house = ?, plot_x = ?, plot_y = ?, settled_at = ?, disasters_seen = ?, floods_seen = ? WHERE id = ?')
-    .run(clean, house, plot.x, plot.y, now, season.disastersBy(today), season.floodsBy(today), playerId);
+  const cal = calOf(db, p);
+  const today = cal.seasonDay(gameDay(now));
+  db.prepare('UPDATE players SET name = ?, house = ?, plot_x = ?, plot_y = ?, settled_at = ?, disasters_seen = ?, floods_seen = ?, walls_moved = 1 WHERE id = ?')
+    .run(clean, house, plot.x, plot.y, now, cal.disastersBy(today), cal.floodsBy(today), playerId);
   db.prepare('INSERT OR IGNORE INTO plot_blocks (player_id, bx, by, kind) VALUES (?, ?, ?, ?)')
     .run(playerId, town.BANNER_SPOT.bx, town.BANNER_SPOT.by, 'banner');
   log(db, playerId, `You joined the ${HOUSES.find((h) => h.id === house).name}. Your plot is ready.`, now);
@@ -440,7 +454,7 @@ export function fortify(db, playerId, now = Date.now()) {
   const p = settle(db, playerId, now);
   if (!p.house) fail('Join a House first.');
   if (p.stone < SEAWALL_COST) fail(`A block of sea wall takes ${SEAWALL_COST} stone. You have ${Math.floor(p.stone)}.`);
-  const d = season.dragonView(gameDay(now));
+  const d = calOf(db, p).dragonView(gameDay(now));
   const want = Math.max(d.next && d.next.kind === 'surge' ? d.next.strength.height : 0, 0);
   const spot = town.seaWallSpot(cellsOf(db, playerId), d.side, want);
   if (!spot) fail('Your sea wall fills the sea side of your plot. Clear something there to build it differently.');
@@ -451,11 +465,12 @@ export function fortify(db, playerId, now = Date.now()) {
 export function rehearse(db, playerId, now = Date.now(), { flood = false } = {}) {
   const p = settle(db, playerId, now);
   if (!p.house) fail('Join a House first.');
-  const day = season.seasonDay(gameDay(now));
-  const n = season.seasonOf(day);
-  const k = season.disastersBy(day) + 1;
-  const next = season.disaster(k);
-  const dis = flood || next.day >= season.floodDay(n) ? season.floodEvent(n) : next;
+  const cal = calOf(db, p);
+  const day = cal.seasonDay(gameDay(now));
+  const n = cal.seasonOf(day);
+  const k = cal.disastersBy(day) + 1;
+  const next = cal.disaster(k);
+  const dis = flood || next.day >= cal.floodDay(n) ? cal.floodEvent(n) : next;
   const cells = cellsOf(db, playerId);
   const ev = eventFor(db, p, dis);
   const level = strike.levelOf(cells);
@@ -494,7 +509,7 @@ export function haul(db, playerId, now = Date.now(), { party = false } = {}) {
   for (const [res, n] of Object.entries(need)) {
     if (p[res] < n) fail(`${party ? 'A work party needs' : 'Hauling a great stone takes'} ${andList(Object.entries(need).map(([r, k]) => `${k} ${r}`))}. You have ${andList(Object.keys(need).map((r) => `${Math.floor(p[r])} ${r}`))}.`);
   }
-  const before = works.stonesOf(db, p.house);
+  const before = works.stonesOf(db, p.house, boardIdOf(p));
   if (party) db.prepare('UPDATE players SET party_day = ? WHERE id = ?').run(gameDay(now), playerId);
   else spendMove(db, p, now);
   db.prepare('UPDATE players SET stone = stone - ?, timber = timber - ?, food = food - ?, hauled = hauled + 1 WHERE id = ?')
@@ -505,7 +520,7 @@ export function haul(db, playerId, now = Date.now(), { party = false } = {}) {
   const was = works.stageOf(before), is = works.stageOf(after);
   if (is > was) {
     const st = works.STAGES[is - 1];
-    for (const m of db.prepare('SELECT id FROM players WHERE house = ? AND npc = 0').all(p.house)) {
+    for (const m of db.prepare(`SELECT id FROM players WHERE house = ? AND npc != 1 AND ${SAME_BOARD}`).all(p.house, boardIdOf(p))) {
       log(db, m.id, `The ${house.name} finished ${st.name.toLowerCase()} of its megalith. ${st.gives}`, now);
     }
   }
@@ -564,7 +579,8 @@ export function playerView(db, playerId, now = Date.now(), opts = {}) {
   const crews = crewsOf(db, playerId);
   const income = Object.fromEntries(Object.entries(incomeOf(db, playerId)).map(([k, v]) => [k, Math.round(v * 10) / 10]));
   const blocks = cellsOf(db, playerId);
-  const seaWall = town.seaWallOf(blocks, season.seaSide(season.seasonOf(season.seasonDay(gameDay(now)))));
+  const cal = calOf(db, p);
+  const seaWall = town.seaWallOf(blocks, cal.seaSide(cal.seasonOf(cal.seasonDay(gameDay(now)))));
   const since = opts.since ?? (p.last_seen || 0);
   const report = db.prepare('SELECT at, text FROM events WHERE player_id = ? AND at > ? ORDER BY at DESC LIMIT 20')
     .all(playerId, since);
@@ -576,9 +592,9 @@ export function playerView(db, playerId, now = Date.now(), opts = {}) {
     movesLeft: movesLeft(p, now), movesPerDay: MOVES_PER_DAY, movesMax: MOVES_MAX,
     nextRecruitCost: recruitCost(p.villagers),
     housing: town.housing(blocks), gatherBonus: town.gatherBonus(blocks), peaceful: !!p.peaceful,
-    dragon: season.dragonView(gameDay(now), blocks.some((b) => b.kind === 'observatory') || works.seesOmens(works.houseStage(db, p.house))),
-    work: p.house ? works.view(db, p.house) : null,
-    waveCut: works.waveCut(works.houseStage(db, p.house)), seawallCost: SEAWALL_COST,
+    dragon: cal.dragonView(gameDay(now), blocks.some((b) => b.kind === 'observatory') || works.seesOmens(works.houseStage(db, p.house, boardIdOf(p)))),
+    work: p.house ? works.view(db, p.house, boardIdOf(p)) : null,
+    waveCut: works.waveCut(works.houseStage(db, p.house, boardIdOf(p))), seawallCost: SEAWALL_COST, boardId: p.board_id || null,
     hauled: p.hauled, haulCost: works.HAUL_COST, storeCap: storeCapOf(db, playerId),
     partyCost: works.PARTY_COST, partyReady: p.party_day !== gameDay(now),
     streak: p.streak_day === gameDay(now) || p.streak_day === gameDay(now - 86400000) ? p.streak : 0,
@@ -588,10 +604,11 @@ export function playerView(db, playerId, now = Date.now(), opts = {}) {
 }
 
 // The shared map plus where everyone's plots and work crews are.
-export function worldView(db, now = Date.now()) {
-  const plots = db.prepare(`SELECT id, name, house, npc, plot_x AS x, plot_y AS y FROM players WHERE plot_x IS NOT NULL`).all();
+export function worldView(db, now = Date.now(), boardId = 0) {
+  const plots = db.prepare(`SELECT id, name, house, npc, bot, plot_x AS x, plot_y AS y FROM players WHERE plot_x IS NOT NULL AND ${SAME_BOARD}`).all(boardId);
   // A sketch of each settlement for the island map: how many of the kinds that show from afar.
-  const kinds = db.prepare(`SELECT player_id AS id, kind, COUNT(*) AS n FROM plot_blocks GROUP BY player_id, kind`).all();
+  const kinds = db.prepare(`SELECT b.player_id AS id, b.kind, COUNT(*) AS n FROM plot_blocks b JOIN players p ON p.id = b.player_id
+                            WHERE COALESCE(p.board_id, 0) = ? GROUP BY b.player_id, b.kind`).all(boardId);
   const look = new Map();
   for (const k of kinds) {
     const l = look.get(k.id) || { homes: 0, walls: 0, tower: 0, temple: 0, shelter: 0, ruins: 0, size: 0, granary: 0, workshop: 0 };
@@ -608,29 +625,31 @@ export function worldView(db, now = Date.now()) {
   }
   for (const p of plots) p.look = look.get(p.id) || null;
   // The most recent disaster, for a day after it strikes: the map shows its marks on the Houses it hit.
-  const today = season.seasonDay(gameDay(now));
-  const k = season.disastersBy(today);
-  const last = k ? season.disaster(k) : null;
+  const cal = season.boardCalendar(boardId ? db.prepare('SELECT * FROM boards WHERE id = ?').get(boardId) : null);
+  const today = cal.seasonDay(gameDay(now));
+  const k = cal.disastersBy(today);
+  const last = k ? cal.disaster(k) : null;
   const aftermath = last && today - last.day <= 1 ? { kind: last.kind, label: last.label, houses: last.houses, daysAgo: today - last.day } : null;
-  const crews = db.prepare(`SELECT o.x, o.y, SUM(o.villagers) AS villagers FROM crews o GROUP BY o.x, o.y HAVING SUM(o.villagers) > 0`).all();
+  const crews = db.prepare(`SELECT o.x, o.y, SUM(o.villagers) AS villagers FROM crews o JOIN players p ON p.id = o.player_id
+                            WHERE COALESCE(p.board_id, 0) = ? GROUP BY o.x, o.y HAVING SUM(o.villagers) > 0`).all(boardId);
   return {
     size: SIZE,
     houses: HOUSES,
     terrain: TERRAIN,
     tiles: island.map((t) => t.terrain), rivers, riverBonus: RIVER_FOOD_BONUS,
-    plots, crews, works: works.allViews(db), expeditions: expeditions.allSites(),
+    plots, crews, works: works.allViews(db, boardId), expeditions: expeditions.allSites(),
     buildings: town.BUILDINGS, plotW: town.PLOT_W, plotH: town.PLOT_H, aftermath,
   };
 }
 
 // The people of a House, for the roster: name, stones hauled, and roughly when they were last here (never exact times).
-export function houseRoster(db, house, now = Date.now()) {
+export function houseRoster(db, house, now = Date.now(), boardId = 0) {
   if (!house) return [];
-  const rows = db.prepare('SELECT id, name, hauled, last_seen FROM players WHERE house = ? AND npc = 0 ORDER BY hauled DESC, name').all(house);
+  const rows = db.prepare(`SELECT id, name, hauled, last_seen, bot FROM players WHERE house = ? AND npc = 0 AND ${SAME_BOARD} ORDER BY hauled DESC, name`).all(house, boardId);
   const ago = (t) => {
     if (!t) return 'not yet';
     const h = (now - t) / 3600000;
     return h < 1 ? 'within the hour' : h < 24 ? 'today' : h < 48 ? 'yesterday' : h < 24 * 7 ? 'this week' : 'a while ago';
   };
-  return rows.map((r) => ({ id: r.id, name: r.name, hauled: r.hauled || 0, seen: ago(r.last_seen) }));
+  return rows.map((r) => ({ id: r.id, name: r.name, hauled: r.hauled || 0, seen: r.bot ? 'computer-run' : ago(r.last_seen), bot: !!r.bot }));
 }

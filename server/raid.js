@@ -127,6 +127,7 @@ function getPlayer(db, id) { return db.prepare('SELECT * FROM players WHERE id =
 export function raidCheck(db, attacker, defender, now = Date.now(), { practice = false } = {}) {
   if (!attacker.house) return 'Join a House first.';
   if (!defender || !defender.house) return 'There is no settlement there to raid.';
+  if ((defender.board_id || 0) !== (attacker.board_id || 0)) return 'That settlement is in another game.';
   if (defender.id === attacker.id) return 'You can\'t raid yourself.';
   if (defender.npc && practice) return null; // admins testing: storm the Priesthood as often as they like, no move
   if (defender.npc) { // the Priesthood: anyone may storm them, even in peaceful mode
@@ -201,7 +202,7 @@ export function view(db, raidId, playerId, replay = false) {
   };
 }
 
-export function shoot(db, raidId, attackerId, angle, power) {
+export function shoot(db, raidId, attackerId, angle, power, now = Date.now()) {
   const raid = loadRaid(db, raidId);
   if (raid.attacker_id !== attackerId) fail('That raid isn\'t yours.');
   if (raid.status !== 'live') fail('This raid is over.');
@@ -211,7 +212,7 @@ export function shoot(db, raidId, attackerId, angle, power) {
   db.prepare('UPDATE raids SET shots = ? WHERE id = ?').run(JSON.stringify(raid.shots), raid.id);
   const sim = simulate(raid.level, raid.shots, raid.seed);
   const over = raid.shots.length >= SHOTS.length || sim.catapultHp <= 0;
-  if (over) finish(db, raid.id, attackerId);
+  if (over) finish(db, raid.id, attackerId, now);
   const v = view(db, raid.id, attackerId);
   v.shot = sim.records[0];
   return v;

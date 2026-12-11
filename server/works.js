@@ -26,8 +26,10 @@ export const SITES = {};
 }
 export const isSite = (x, y) => Object.values(SITES).some((s) => s.x === x && s.y === y);
 
-export function stonesOf(db, house) {
-  return db.prepare('SELECT COALESCE(SUM(hauled), 0) AS n FROM players WHERE house = ? AND npc = 0').get(house).n;
+// Stones hauled by a House's people on one board (0: the island everyone shared). Computer-run players count;
+// the Priesthood doesn't.
+export function stonesOf(db, house, boardId = 0) {
+  return db.prepare('SELECT COALESCE(SUM(hauled), 0) AS n FROM players WHERE house = ? AND npc != 1 AND COALESCE(board_id, 0) = ?').get(house, boardId).n;
 }
 
 export function stageOf(stones) {
@@ -41,19 +43,19 @@ export const gatherBonus = (stage) => (stage >= 1 ? 0.05 : 0) + (stage >= 4 ? 0.
 export const waveCut = (stage) => (stage >= 2 ? 1 : 0);
 export const seesOmens = (stage) => stage >= 3;
 
-export function houseStage(db, house) { return house ? stageOf(stonesOf(db, house)) : 0; }
+export function houseStage(db, house, boardId = 0) { return house ? stageOf(stonesOf(db, house, boardId)) : 0; }
 
 // Everything about one House's work, for the map and the panel.
-export function view(db, house) {
-  const stones = stonesOf(db, house);
+export function view(db, house, boardId = 0) {
+  const stones = stonesOf(db, house, boardId);
   const stage = stageOf(stones);
-  const top = db.prepare('SELECT name, hauled FROM players WHERE house = ? AND hauled > 0 AND npc = 0 ORDER BY hauled DESC LIMIT 5').all(house);
+  const top = db.prepare('SELECT name, hauled FROM players WHERE house = ? AND hauled > 0 AND npc != 1 AND COALESCE(board_id, 0) = ? ORDER BY hauled DESC LIMIT 5').all(house, boardId);
   return { house, ...SITES[house], stones, stage, stages: STAGES, next: STAGES[stage] || null, top };
 }
 
-export function allViews(db) {
+export function allViews(db, boardId = 0) {
   return HOUSES.map((h) => {
-    const stones = stonesOf(db, h.id);
+    const stones = stonesOf(db, h.id, boardId);
     return { house: h.id, ...SITES[h.id], stones, stage: stageOf(stones) };
   });
 }

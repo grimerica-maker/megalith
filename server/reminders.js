@@ -61,7 +61,7 @@ async function send(mail) {
 // Who is due: opted in, not reminded today, and not in the game since today's reset.
 export function due(db, now = Date.now()) {
   const today = gameDay(now);
-  return db.prepare(`SELECT id, last_seen, reminded_day FROM players WHERE reminders = 1 AND npc = 0 AND house IS NOT NULL`).all()
+  return db.prepare(`SELECT id, last_seen, reminded_day FROM players WHERE reminders = 1 AND npc = 0 AND bot = 0 AND board_id IS NULL AND house IS NOT NULL`).all()
     .filter((p) => p.reminded_day !== today && gameDay(p.last_seen || 0) !== today);
 }
 

@@ -17,6 +17,7 @@ import * as chat from './chat.js';
 import * as admin from './admin.js';
 import * as reminders from './reminders.js';
 import * as works from './works.js';
+import * as boards from './boards.js';
 import { backupNow } from './backup.js';
 
 const PORT = Number(process.env.PORT || 3000);
@@ -82,27 +83,49 @@ function allowLogin(ip) {
   return recent.length <= 5;
 }
 
-// Tell every open game page that the shared map changed.
+// Which board an open page's player is on (0: the island everyone shared).
+const boardOfPid = (pid) => (pid ? db.prepare('SELECT board_id FROM players WHERE id = ?').get(pid)?.board_id || 0 : 0);
+// Tell every open game page on that board that the shared map changed.
 let wss;
-function broadcastWorld() {
+function broadcastWorld(boardId = 0) {
   if (!wss) return;
   const msg = JSON.stringify({ type: 'world' });
-  for (const client of wss.clients) if (client.readyState === 1) client.send(msg);
+  for (const client of wss.clients) if (client.readyState === 1 && boardOfPid(client.pid) === boardId) client.send(msg);
 }
 
 // Who's on the island right now. Each open page reports the tile it is looking at; everyone gets the list.
 const presence = createPresence();
 let presenceDirty = false;
-function sendAll(obj) {
+function sendBoard(boardId, obj) {
   if (!wss) return;
   const msg = JSON.stringify(obj);
-  for (const client of wss.clients) if (client.readyState === 1) client.send(msg);
+  for (const client of wss.clients) if (client.readyState === 1 && boardOfPid(client.pid) === boardId) client.send(msg);
 }
+// Who is on, on one board only.
+const presenceFor = (boardId) => presence.list().filter((x) => boardOfPid(x.pid) === boardId);
 setInterval(() => {
   if (!presenceDirty || !wss) return;
   presenceDirty = false;
-  sendAll({ type: 'presence', list: presence.list() });
+  const byBoard = new Map();
+  for (const client of wss.clients) {
+    if (client.readyState !== 1 || !client.pid) continue;
+    const b = boardOfPid(client.pid);
+    if (!byBoard.has(b)) byBoard.set(b, JSON.stringify({ type: 'presence', list: presenceFor(b) }));
+    client.send(byBoard.get(b));
+  }
 }, 2000);
+// Keep every board moving: games start when they have waited long enough, computer-run players take their days,
+// and games end at the Flood. When a board's day turns, its pages are told to look again.
+const lastDay = new Map();
+setInterval(() => {
+  try {
+    boards.tickAll(db);
+    for (const b of db.prepare(`SELECT * FROM boards WHERE status IN ('live', 'done') AND (ended_at IS NULL OR ended_at > ?)`).all(Date.now() - 60000)) {
+      const day = b.status === 'done' ? 'done' : game.gameDay(boards.virtualNow(b));
+      if (lastDay.get(b.id) !== day) { lastDay.set(b.id, day); sendBoard(b.id, { type: 'dawn', board: b.id, day }); }
+    }
+  } catch (e) { console.error(e); }
+}, 3000);
 setInterval(() => { presenceDirty = true; }, 30_000); // stale players drop off even when nobody moves
 
 // Send a chat message to every open page of that House.
@@ -111,21 +134,20 @@ function broadcastChat(msg) {
   const data = JSON.stringify({ type: 'chat', message: { id: msg.id, pid: msg.pid, name: msg.name, text: msg.text, at: msg.at } });
   for (const client of wss.clients) {
     if (client.readyState !== 1 || !client.pid) continue;
-    const h = db.prepare('SELECT house FROM players WHERE id = ?').get(client.pid)?.house;
-    if (h === msg.house) client.send(data);
+    const p = db.prepare('SELECT house, board_id FROM players WHERE id = ?').get(client.pid);
+    if (p && p.house === msg.house && (p.board_id || 0) === (msg.board_id || 0)) client.send(data);
   }
 }
 
 // The player's view plus the prologue and first-week goals.
-function fullView(pid) {
+function fullView(pid, now = boards.nowFor(db, game.getPlayer(db, pid))) {
   // The report covers everything since the player last looked, so read that before marking this visit.
   const prev = db.prepare('SELECT last_seen FROM players WHERE id = ?').get(pid)?.last_seen || 0;
-  const now = Date.now();
   db.prepare('UPDATE players SET last_seen = ? WHERE id = ?').run(now, pid);
   game.touchStreak(db, pid, now);
   const view = game.playerView(db, pid, now, { since: prev });
   // Away for an hour or more: roughly what the crews brought in meanwhile.
-  const hours = prev ? (now - prev) / 3600000 : 0;
+  const hours = prev && !game.getPlayer(db, pid).board_id ? (now - prev) / 3600000 : 0; // on a board, the day's toast says it
   view.away = hours >= 1 ? {
     hours: Math.round(hours),
     gathered: Object.fromEntries(Object.entries(game.incomeOf(db, pid)).map(([k, v]) => [k, Math.floor(v * Math.min(hours, 72))]).filter(([, n]) => n > 0)),
@@ -141,14 +163,16 @@ function fullView(pid) {
       ? { glyphs: tut.FIRST_TABLET.glyphs, lexicon: tut.FIRST_TABLET.lexicon } : null,
   };
   view.goals = p.house ? tut.goalsView(db, p) : [];
-  view.myth = p.house ? daily.todayView(db, pid) : null;
+  view.myth = p.house ? daily.todayView(db, pid, now) : null;
   view.lore = daily.loreOf(db, pid);
   view.expeditions = expeditions.statusFor(db, pid);
   view.flood = game.floodView(db, pid);
   view.admin = admin.isAdmin(db, pid);
   view.reminders = !!db.prepare('SELECT reminders FROM players WHERE id = ?').get(pid).reminders;
   view.emailReady = !!process.env.RESEND_API_KEY;
-  const today = game.gameDay(Date.now());
+  view.board = p.board_id ? boards.boardSummary(db, boards.get(db, p.board_id)) : null;
+  view.rating = p.rating; view.games = p.games; view.wins = p.wins;
+  const today = game.gameDay(now);
   view.raidedToday = db.prepare('SELECT defender_id, created_at FROM raids WHERE attacker_id = ? ORDER BY id DESC LIMIT 20').all(pid)
     .filter((r) => game.gameDay(r.created_at) === today).map((r) => r.defender_id);
   view.liveRaid = db.prepare(`SELECT id FROM raids WHERE attacker_id = ? AND status = 'live'`).get(pid)?.id || null;
@@ -158,18 +182,24 @@ function fullView(pid) {
 const rehearsedAt = new Map();
 
 const actions = {
-  'POST /api/join': (pid, b) => { game.joinHouse(db, pid, b.name, b.house); return game.starterCrews(db, pid); },
-  'POST /api/gather': (pid, b) => game.gather(db, pid, b.x, b.y, b.villagers),
+  'POST /api/join': (pid, b, now) => { game.joinHouse(db, pid, b.name, b.house, now); return game.starterCrews(db, pid, now); },
+  'POST /api/gather': (pid, b, now) => game.gather(db, pid, b.x, b.y, b.villagers, now),
   'POST /api/flood/seen': (pid) => game.floodSeen(db, pid),
   'POST /api/reminders': (pid, b) => reminders.setReminders(db, pid, !!b.on),
-  'POST /api/gather/resource': (pid, b) => game.gatherResource(db, pid, b.res, b.villagers),
-  'POST /api/fortify': (pid) => game.fortify(db, pid),
-  'POST /api/recruit': (pid) => game.recruit(db, pid),
-  'POST /api/haul': (pid) => game.haul(db, pid),
-  'POST /api/haul/party': (pid) => game.haul(db, pid, Date.now(), { party: true }),
-  'POST /api/block': (pid, b) => game.placeBlock(db, pid, b.bx, b.by, b.kind),
-  'POST /api/tutorial': (pid, b) => (b.skip ? tut.skip(db, pid) : tut.advance(db, pid, b.answer)),
-  'POST /api/goal': (pid, b) => tut.claimGoal(db, pid, b.id),
+  'POST /api/gather/resource': (pid, b, now) => game.gatherResource(db, pid, b.res, b.villagers, now),
+  'POST /api/fortify': (pid, b, now) => game.fortify(db, pid, now),
+  'POST /api/recruit': (pid, b, now) => game.recruit(db, pid, now),
+  'POST /api/haul': (pid, b, now) => game.haul(db, pid, now),
+  'POST /api/haul/party': (pid, b, now) => game.haul(db, pid, now, { party: true }),
+  'POST /api/block': (pid, b, now) => game.placeBlock(db, pid, b.bx, b.by, b.kind, now),
+  'POST /api/tutorial': (pid, b, now) => (b.skip ? tut.skip(db, pid) : tut.advance(db, pid, b.answer, now)),
+  'POST /api/goal': (pid, b, now) => tut.claimGoal(db, pid, b.id, now),
+  // Boards: join a game, start one, leave one.
+  'POST /api/board/quick': (pid, b) => boards.quickPlay(db, pid, b.kind, b.house, b.name),
+  'POST /api/board/create': (pid, b) => { const bd = boards.create(db, pid, b.kind); return boards.join(db, pid, bd.id, b.house, b.name); },
+  'POST /api/board/join': (pid, b) => boards.join(db, pid, b.id, b.house, b.name),
+  'POST /api/board/start': (pid) => { const me = game.getPlayer(db, pid); const bd = boards.get(db, me.board_id); if (!bd || bd.created_by !== pid) throw new game.GameError('Only whoever set up the game can start it early.'); return boards.start(db, bd.id); },
+  'POST /api/board/leave': (pid) => boards.leave(db, pid),
 };
 const changesWorld = new Set(['POST /api/join', 'POST /api/gather', 'POST /api/gather/resource', 'POST /api/haul', 'POST /api/haul/party']);
 
@@ -186,17 +216,31 @@ async function handleApi(req, res, url) {
     return send(res, 200, DEV ? { ok: true, devLink: link } : { ok: true });
   }
 
-  if (key === 'GET /api/world') { priesthood.restoreAll(db); return send(res, 200, game.worldView(db)); }
-
   const pid = auth.playerFromSession(db, cookies(req).session);
+  // The map: the player's board, or the island everyone shared for someone not signed in.
+  if (key === 'GET /api/world') {
+    const p = pid ? game.getPlayer(db, pid) : null;
+    const bid = (p && p.board_id) || 0;
+    if (bid) boards.tick(db, boards.get(db, bid));
+    const t = boards.nowFor(db, p);
+    priesthood.restoreAll(db, t, bid);
+    return send(res, 200, game.worldView(db, t, bid));
+  }
   if (!pid) return send(res, 401, { error: 'Sign in first.' });
+  // Keep this player's board moving, and use its clock for everything below.
+  { const p0 = game.getPlayer(db, pid); if (p0 && p0.board_id) boards.tick(db, boards.get(db, p0.board_id)); }
+  const me0 = game.getPlayer(db, pid);
+  const now = boards.nowFor(db, me0);
+  const myBoard = me0.board_id || 0;
+  if (key === 'GET /api/lobby') return send(res, 200, { ...boards.lobby(db, pid), leaderboard: boards.leaderboard(db, 20), history: boards.history(db, pid) });
+  if (key === 'GET /api/leaderboard') return send(res, 200, { leaderboard: boards.leaderboard(db, 100) });
 
-  if (key === 'GET /api/me') return send(res, 200, fullView(pid));
+  if (key === 'GET /api/me') return send(res, 200, fullView(pid, now));
   if (key === 'GET /api/flood/preview') return send(res, 200, game.floodPreview(db, pid) || {});
   if (key === 'GET /api/house') {
-    const house = db.prepare('SELECT house FROM players WHERE id = ?').get(pid)?.house;
-    const online = new Set(presence.list().map((x) => x.pid));
-    return send(res, 200, { members: game.houseRoster(db, house).map((m) => ({ ...m, online: online.has(m.id) })) });
+    const house = me0.house;
+    const online = new Set(presenceFor(myBoard).map((x) => x.pid));
+    return send(res, 200, { members: game.houseRoster(db, house, now, myBoard).map((m) => ({ ...m, online: online.has(m.id) })) });
   }
   if (url.pathname.startsWith('/api/admin/')) {
     if (!admin.isAdmin(db, pid)) return send(res, 403, { error: 'Admins only.' });
@@ -207,7 +251,7 @@ async function handleApi(req, res, url) {
     return send(res, 404, { error: 'Not found.' });
   }
   if (key === 'POST /api/seen') {
-    db.prepare('UPDATE players SET last_seen = ? WHERE id = ?').run(Date.now(), pid);
+    db.prepare('UPDATE players SET last_seen = ? WHERE id = ?').run(now, pid);
     return send(res, 200, { ok: true });
   }
   if (key === 'POST /api/logout') {
@@ -218,20 +262,20 @@ async function handleApi(req, res, url) {
   // Raids answer with the raid, not the player.
   if (key === 'POST /api/raid/check') {
     const b = await body(req);
-    const me = game.settle(db, pid);
+    const me = game.settle(db, pid, now);
     const target = db.prepare('SELECT * FROM players WHERE id = ?').get(Number(b.target));
     const practice = admin.isAdmin(db, pid) && !!(target && target.npc);
-    const reason = raid.raidCheck(db, me, target, Date.now(), { practice });
+    const reason = raid.raidCheck(db, me, target, now, { practice });
     return send(res, 200, { ok: !reason, reason, practice });
   }
-  if (key === 'POST /api/raid/start') return send(res, 200, raid.start(db, pid, (await body(req)).target, Date.now(), { practice: admin.isAdmin(db, pid) }));
+  if (key === 'POST /api/raid/start') return send(res, 200, raid.start(db, pid, (await body(req)).target, now, { practice: admin.isAdmin(db, pid) }));
   if (key === 'POST /api/raid/shoot') {
     const b = await body(req);
-    return send(res, 200, raid.shoot(db, b.id, pid, b.angle, b.power));
+    return send(res, 200, raid.shoot(db, b.id, pid, b.angle, b.power, now));
   }
   if (key === 'POST /api/raid/finish') {
     const b = await body(req);
-    raid.finish(db, b.id, pid);
+    raid.finish(db, b.id, pid, now);
     return send(res, 200, raid.view(db, b.id, pid));
   }
   // Disasters: rehearse the next one against your settlement (changes nothing), or watch one that struck you.
@@ -240,7 +284,7 @@ async function handleApi(req, res, url) {
     const last = rehearsedAt.get(pid) || 0;
     if (Date.now() - last < 1500) return send(res, 429, { error: 'One moment: the last rehearsal is still settling.' });
     rehearsedAt.set(pid, Date.now());
-    return send(res, 200, game.rehearse(db, pid, Date.now(), { flood: !!b.flood }));
+    return send(res, 200, game.rehearse(db, pid, now, { flood: !!b.flood }));
   }
   if (req.method === 'GET' && url.pathname.startsWith('/api/strike/')) {
     return send(res, 200, game.strikeReplay(db, pid, Number(url.pathname.split('/').pop())));
@@ -250,8 +294,7 @@ async function handleApi(req, res, url) {
     return send(res, 200, raid.view(db, id, pid, url.searchParams.get('replay') === '1'));
   }
   if (key === 'GET /api/chat') {
-    const p = db.prepare('SELECT house FROM players WHERE id = ?').get(pid);
-    return send(res, 200, { messages: chat.list(db, p.house), me: pid });
+    return send(res, 200, { messages: chat.list(db, me0.house, 60, myBoard), me: pid });
   }
   if (key === 'POST /api/chat') {
     const m = chat.post(db, pid, (await body(req)).text);
@@ -260,32 +303,33 @@ async function handleApi(req, res, url) {
   }
   if (key === 'POST /api/chat/report') return send(res, 200, chat.report(db, pid, (await body(req)).id));
   // Expeditions answer with the room, not the player.
-  if (key === 'POST /api/expedition/open') return send(res, 200, expeditions.open(db, pid, (await body(req)).id));
+  if (key === 'POST /api/expedition/open') return send(res, 200, expeditions.open(db, pid, (await body(req)).id, now));
   if (key === 'POST /api/expedition/hint') return send(res, 200, expeditions.hint(db, pid, (await body(req)).id));
   if (key === 'POST /api/expedition/act') {
     const b = await body(req);
-    return send(res, 200, expeditions.act(db, pid, b.id, b.prop, b.item || null));
+    return send(res, 200, expeditions.act(db, pid, b.id, b.prop, b.item || null, now));
   }
   if (key === 'POST /api/myth') {
-    const r = daily.answer(db, pid, (await body(req)).answer);
-    return send(res, 200, { ...fullView(pid), mythResult: { right: r.right, paid: r.paid } });
+    const r = daily.answer(db, pid, (await body(req)).answer, now);
+    return send(res, 200, { ...fullView(pid, now), mythResult: { right: r.right, paid: r.paid } });
   }
   if (key === 'POST /api/peaceful') {
     raid.setPeaceful(db, pid, !!(await body(req)).on);
-    return send(res, 200, fullView(pid));
+    return send(res, 200, fullView(pid, now));
   }
 
   const action = actions[key];
   if (!action) return send(res, 404, { error: 'Not found.' });
   const b = await body(req);
-  action(pid, b);
-  if (changesWorld.has(key)) broadcastWorld();
+  action(pid, b, now);
+  if (changesWorld.has(key)) broadcastWorld(myBoard);
   try { // show the deed on everyone's map
     const p = game.getPlayer(db, pid);
-    const ev = actEvent(key, p, b, p && p.house && key.includes('/haul') ? works.view(db, p.house) : null);
-    if (ev) sendAll(ev);
+    const ev = actEvent(key, p, b, p && p.house && key.includes('/haul') ? works.view(db, p.house, p.board_id || 0) : null);
+    if (ev) sendBoard(p.board_id || 0, ev);
   } catch (e) { console.error(e); }
-  return send(res, 200, fullView(pid));
+  // Joining or leaving a game moves the player to another board's clock.
+  return send(res, 200, fullView(pid, key.startsWith('POST /api/board/') ? undefined : now));
 }
 
 async function serveStatic(res, pathname, range) {
@@ -352,7 +396,7 @@ const server = http.createServer(async (req, res) => {
 wss = new WebSocketServer({ server, path: '/ws' });
 wss.on('connection', (ws, req) => {
   ws.pid = auth.playerFromSession(db, cookies(req).session) || null;
-  if (ws.pid) ws.send(JSON.stringify({ type: 'presence', list: presence.list() }));
+  if (ws.pid) ws.send(JSON.stringify({ type: 'presence', list: presenceFor(boardOfPid(ws.pid)) }));
   ws.on('message', (raw) => {
     if (!ws.pid || raw.length > 200) return;
     let m; try { m = JSON.parse(raw); } catch { return; }

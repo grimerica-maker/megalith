@@ -7,7 +7,6 @@ import { HOUSES } from './world.js';
 
 export const SEASON_DAYS = 84; // 12 weeks
 export const DISASTER_EVERY = 7;
-export const DISASTERS_PER_SEASON = Math.floor((SEASON_DAYS - 1) / DISASTER_EVERY); // 11
 const SEED = 13000;
 
 export const KINDS = {
@@ -31,55 +30,86 @@ export function describe(kind, st) {
   return st.stones < 7 ? `a few burning stones (${st.stones})` : st.stones < 11 ? `a shower of burning stones (${st.stones})` : `a storm of burning stones (${st.stones})`;
 }
 // Which edge of the settlements the sea comes from this season.
-export function seaSide(seasonNo) { return 'left'; } // eslint-disable-line no-unused-vars
+export function seaSide(seasonNo, seed = 0) { return 'left'; } // eslint-disable-line no-unused-vars
 
-function seasonStart() { return process.env.SEASON_START || '2026-12-07'; }
-
-// The absolute day for a game-day string (a new day starts at 6 AM Mountain). Day 1 is the first season's first day.
-export function seasonDay(gameDayString) {
-  const a = Date.parse(`${seasonStart()}T00:00:00Z`), b = Date.parse(`${gameDayString}T00:00:00Z`);
-  return Math.floor((b - a) / 86400000) + 1;
+// ---------- calendars ----------
+// A calendar is one run of seasons: when it starts, how long a season is, how often disasters strike, and a seed
+// so that every board gets its own run of disasters. The island everyone shared runs on the default calendar
+// (84-day seasons, a disaster every 7th dawn). A board carries its own.
+// "Day" means the absolute day count since the calendar began (day 1). Season n runs from day L(n-1)+1 to day Ln
+// (L the season length); its Flood strikes at dawn on day Ln+1, which is also day 1 of season n+1.
+export function makeCalendar({ start, days = SEASON_DAYS, every = DISASTER_EVERY, seed = 0, id = null } = {}) {
+  const startOf = typeof start === 'function' ? start : () => start;
+  const perSeason = Math.floor((days - 1) / every);
+  const cal = { id, days, every, seed, perSeason };
+  // The absolute day for a game-day string (a new day starts at 6 AM Mountain).
+  cal.seasonDay = (gameDayString) => {
+    const a = Date.parse(`${startOf()}T00:00:00Z`), b = Date.parse(`${gameDayString}T00:00:00Z`);
+    return Math.floor((b - a) / 86400000) + 1;
+  };
+  cal.seasonOf = (day) => Math.max(1, Math.floor((day - 1) / days) + 1);
+  cal.dayInSeason = (day) => ((Math.max(1, day) - 1) % days) + 1;
+  // Disasters are numbered across all seasons: k = 1, 2, 3 ... Disaster k is the j-th of season n.
+  const partsOf = (k) => ({ n: Math.ceil(k / perSeason), j: ((k - 1) % perSeason) + 1 });
+  cal.disasterDay = (k) => { const { n, j } = partsOf(k); return days * (n - 1) + every * j + 1; };
+  cal.disastersBy = (day) => { let k = 0; while (cal.disasterDay(k + 1) <= day) k++; return k; };
+  // What disaster k is: its kind, the two Houses it falls on, and how strong it is. A short season climbs the
+  // same ladder of strengths in fewer steps.
+  cal.disaster = (k) => {
+    const r = rng(SEED + (seed ? seed * 104729 : 0) + k * 7919);
+    const kinds = Object.keys(KINDS);
+    const kind = kinds[Math.floor(r() * kinds.length)];
+    const order = HOUSES.map((h) => h.id).sort(() => r() - 0.5);
+    const { n, j } = partsOf(k);
+    const rung = Math.max(1, Math.round((j * 11) / perSeason));
+    const strength = strengthOf(kind, rung);
+    return { k, n, j, kind, label: KINDS[kind].label, houses: order.slice(0, 2), strength, words: describe(kind, strength), day: cal.disasterDay(k) };
+  };
+  cal.floodDay = (n) => days * n + 1;
+  cal.floodsBy = (day) => Math.max(0, Math.floor((day - 1) / days));
+  cal.seaSide = (seasonNo) => seaSide(seasonNo, seed);
+  // The physics event a disaster (or the Great Flood of season n) brings to one House's lands.
+  // A House whose megalith has its stone ring breaks every wave on its lands one block lower.
+  cal.eventOf = (dis, waveCut = 0) => {
+    const side = cal.seaSide(dis.n);
+    if (dis.kind === 'surge') return { kind: 'surge', side, height: Math.max(1, dis.strength.height - waveCut), flood: !!dis.flood };
+    if (dis.kind === 'quake') return { kind: 'quake', side, amp: dis.strength.amp };
+    return { kind: 'fire', side, stones: dis.strength.stones };
+  };
+  cal.floodEvent = (n) => ({ k: 0, n, j: perSeason + 1, kind: 'surge', flood: true, label: 'The Great Flood', strength: { height: FLOOD_HEIGHT }, words: describe('surge', { height: FLOOD_HEIGHT }) });
+  // The Dragon as everyone sees it. Where the next disaster lands is only shown to those with an observatory.
+  cal.dragonView = (gameDayString, hasObservatory = false) => {
+    const day = cal.seasonDay(gameDayString);
+    const n = cal.seasonOf(day);
+    const done = cal.disastersBy(day);
+    const next = cal.disaster(done + 1);
+    const floodIn = cal.floodDay(n) - day;
+    return {
+      season: n, day: cal.dayInSeason(day), days, floodIn,
+      side: cal.seaSide(n), floodHeight: FLOOD_HEIGHT,
+      next: next.day < cal.floodDay(n) ? {
+        k: next.k, kind: next.kind, label: next.label, inDays: next.day - day, strength: next.strength, words: next.words,
+        defence: KINDS[next.kind].defence, houses: hasObservatory ? next.houses : null,
+      } : null,
+      last: done ? (({ kind, label, houses }) => ({ kind, label, houses }))(cal.disaster(done)) : null,
+    };
+  };
+  return cal;
 }
 
-export const seasonOf = (day) => Math.max(1, Math.floor((day - 1) / SEASON_DAYS) + 1);
-export const dayInSeason = (day) => ((Math.max(1, day) - 1) % SEASON_DAYS) + 1;
-
-// Disasters are numbered across all seasons: k = 1, 2, 3 ... Disaster k is the j-th of season n.
-const partsOf = (k) => ({ n: Math.ceil(k / DISASTERS_PER_SEASON), j: ((k - 1) % DISASTERS_PER_SEASON) + 1 });
-export function disasterDay(k) { const { n, j } = partsOf(k); return SEASON_DAYS * (n - 1) + DISASTER_EVERY * j + 1; }
-export function disastersBy(day) {
-  let k = 0;
-  while (disasterDay(k + 1) <= day) k++;
-  return k;
-}
-
-// What disaster k is: its kind, the two Houses it falls on, and how many walls keep you fully safe.
-// Walls are counted per season, so the j-th disaster of any season needs 3j.
-export function disaster(k) {
-  const r = rng(SEED + k * 7919);
-  const kinds = Object.keys(KINDS);
-  const kind = kinds[Math.floor(r() * kinds.length)];
-  const order = HOUSES.map((h) => h.id).sort(() => r() - 0.5);
-  const { n, j } = partsOf(k);
-  const strength = strengthOf(kind, j);
-  return { k, n, j, kind, label: KINDS[kind].label, houses: order.slice(0, 2), strength, words: describe(kind, strength), day: disasterDay(k) };
-}
-
-// The physics event a disaster (or the Great Flood of season n) brings to one House's lands.
-// A House whose megalith has its stone ring breaks every wave on its lands one block lower.
-export function eventOf(dis, waveCut = 0) {
-  const side = seaSide(dis.n);
-  if (dis.kind === 'surge') return { kind: 'surge', side, height: Math.max(1, dis.strength.height - waveCut), flood: !!dis.flood };
-  if (dis.kind === 'quake') return { kind: 'quake', side, amp: dis.strength.amp };
-  return { kind: 'fire', side, stones: dis.strength.stones };
-}
-export function floodEvent(n) {
-  return { k: 0, n, j: 12, kind: 'surge', flood: true, label: 'The Great Flood', strength: { height: FLOOD_HEIGHT }, words: describe('surge', { height: FLOOD_HEIGHT }) };
-}
-
-// Floods: flood n strikes at dawn on day 84n + 1.
-export const floodDay = (n) => SEASON_DAYS * n + 1;
-export const floodsBy = (day) => Math.max(0, Math.floor((day - 1) / SEASON_DAYS));
+// The island everyone shared: 84-day seasons from SEASON_START (read each time, so tests can move it).
+export const ISLAND = makeCalendar({ start: () => process.env.SEASON_START || '2026-12-07', id: 'island' });
+export const seasonDay = (d) => ISLAND.seasonDay(d);
+export const seasonOf = (d) => ISLAND.seasonOf(d);
+export const dayInSeason = (d) => ISLAND.dayInSeason(d);
+export const disasterDay = (k) => ISLAND.disasterDay(k);
+export const disastersBy = (d) => ISLAND.disastersBy(d);
+export const disaster = (k) => ISLAND.disaster(k);
+export const floodDay = (n) => ISLAND.floodDay(n);
+export const floodsBy = (d) => ISLAND.floodsBy(d);
+export const eventOf = (dis, cut) => ISLAND.eventOf(dis, cut);
+export const floodEvent = (n) => ISLAND.floodEvent(n);
+export const dragonView = (d, obs) => ISLAND.dragonView(d, obs);
 
 // ---------- The Great Flood ----------
 // How a settlement fares is a score. Walls and the House megalith keep the sea out; a shelter keeps your
@@ -104,20 +134,15 @@ export function floodScore({ walls, stage, shelter, vault, hauled, lore, secrets
   return { score, parts, tier };
 }
 
-// The Dragon as everyone sees it. Where the next disaster lands is only shown to those with an observatory.
-export function dragonView(gameDayString, hasObservatory = false) {
-  const day = seasonDay(gameDayString);
-  const n = seasonOf(day);
-  const done = disastersBy(day);
-  const next = disaster(done + 1);
-  const floodIn = floodDay(n) - day;
-  return {
-    season: n, day: dayInSeason(day), days: SEASON_DAYS, floodIn,
-    side: seaSide(n), floodHeight: FLOOD_HEIGHT,
-    next: next.day < floodDay(n) ? {
-      k: next.k, kind: next.kind, label: next.label, inDays: next.day - day, strength: next.strength, words: next.words,
-      defence: KINDS[next.kind].defence, houses: hasObservatory ? next.houses : null,
-    } : null,
-    last: done ? (({ kind, label, houses }) => ({ kind, label, houses }))(disaster(done)) : null,
-  };
+
+// ---------- boards ----------
+// Every board's calendar starts on the same virtual date (its first dawn), and differs by its length,
+// how often disasters strike, and its seed.
+export const BOARD_START = '2026-12-07';
+const boardCals = new Map();
+export function boardCalendar(board) {
+  if (!board) return ISLAND;
+  let c = boardCals.get(board.id);
+  if (!c) { c = makeCalendar({ start: BOARD_START, days: board.days, every: board.every, seed: board.seed, id: board.id }); boardCals.set(board.id, c); }
+  return c;
 }

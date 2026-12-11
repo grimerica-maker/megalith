@@ -1,9 +1,9 @@
 // The Priesthood: four computer-run strongholds, one in each House's lands, that anyone can raid.
 // They are rebuilt and restocked every dawn, and grow stronger as the season goes on.
 // Toppling a stronghold's banner uncovers one of the secrets they keep.
-import { island, gameDay, getPlayer } from './game.js';
+import { island, gameDay, getPlayer, calOf } from './game.js';
 import { HOUSES } from './world.js';
-import { seasonDay, dayInSeason } from './season.js';
+import { ISLAND } from './season.js';
 import { isSite } from './works.js';
 import { isSite as isExpeditionSite } from './expeditions.js';
 
@@ -47,12 +47,15 @@ export const LAYOUTS_FOR_TEST = [
   ],
 ];
 
-function week(now) { return Math.max(1, Math.ceil(dayInSeason(seasonDay(gameDay(now))) / 7)); }
-export function layoutFor(now) { return LAYOUTS_FOR_TEST[Math.min(LAYOUTS_FOR_TEST.length - 1, Math.floor((week(now) - 1) / 4))]; }
+// How far into its season a stronghold's board is, from 0 to 1, and the week (for restocking).
+function progress(now, cal) { return (cal.dayInSeason(cal.seasonDay(gameDay(now))) - 1) / cal.days; }
+function week(now, cal) { return Math.max(1, Math.ceil(cal.dayInSeason(cal.seasonDay(gameDay(now))) / 7)); }
+// The three layouts in turn, a third of the season each.
+export function layoutFor(now, cal = ISLAND) { return LAYOUTS_FOR_TEST[Math.min(LAYOUTS_FOR_TEST.length - 1, Math.floor(progress(now, cal) * 3))]; }
 
 // High ground near the middle of a House's quarter.
-function siteFor(db, house) {
-  const taken = new Set(db.prepare('SELECT plot_x, plot_y FROM players WHERE plot_x IS NOT NULL').all().map((r) => `${r.plot_x},${r.plot_y}`));
+function siteFor(db, house, boardId = 0) {
+  const taken = new Set(db.prepare('SELECT plot_x, plot_y FROM players WHERE plot_x IS NOT NULL AND COALESCE(board_id, 0) = ?').all(boardId).map((r) => `${r.plot_x},${r.plot_y}`));
   const n = Math.sqrt(island.length);
   const cx = { atlas: n / 4, gadeirus: 3 * n / 4, mneseus: 3 * n / 4, azaes: n / 4 }[house];
   const cy = { atlas: n / 4, gadeirus: n / 4, mneseus: 3 * n / 4, azaes: 3 * n / 4 }[house];
@@ -61,15 +64,15 @@ function siteFor(db, house) {
   return spots[0];
 }
 
-// Make sure the four strongholds exist. Safe to call often.
-export function ensureStrongholds(db, now = Date.now()) {
+// Make sure the four strongholds exist, on the island everyone shared or on one board. Safe to call often.
+export function ensureStrongholds(db, now = Date.now(), boardId = 0) {
   for (const h of HOUSES) {
-    const email = `priesthood-${h.id}@npc.megalith`;
+    const email = boardId ? `priesthood-${h.id}-b${boardId}@npc.megalith` : `priesthood-${h.id}@npc.megalith`;
     if (db.prepare('SELECT id FROM players WHERE email = ?').get(email)) continue;
-    const site = siteFor(db, h.id);
+    const site = siteFor(db, h.id, boardId);
     if (!site) continue;
-    db.prepare(`INSERT INTO players (email, name, house, plot_x, plot_y, npc, tutorial_step, settled_at, created_at)
-                VALUES (?, ?, 'priesthood', ?, ?, 1, 99, ?, 0)`).run(email, STRONGHOLD_NAMES[h.id], site.x, site.y, now);
+    db.prepare(`INSERT INTO players (email, name, house, plot_x, plot_y, npc, tutorial_step, settled_at, created_at, board_id)
+                VALUES (?, ?, 'priesthood', ?, ?, 1, 99, ?, 0, ?)`).run(email, STRONGHOLD_NAMES[h.id], site.x, site.y, now, boardId || null);
   }
 }
 
@@ -79,16 +82,17 @@ export function restore(db, npcId, now = Date.now()) {
   if (!p || !p.npc) return p;
   const today = gameDay(now);
   if (p.npc_day === today) return p;
-  const w = week(now);
+  const cal = calOf(db, p);
+  const w = week(now, cal);
   db.prepare('DELETE FROM plot_blocks WHERE player_id = ?').run(npcId);
   const ins = db.prepare('INSERT INTO plot_blocks (player_id, bx, by, kind) VALUES (?, ?, ?, ?)');
-  for (const [bx, by, kind] of layoutFor(now)) ins.run(npcId, bx, by, kind);
+  for (const [bx, by, kind] of layoutFor(now, cal)) ins.run(npcId, bx, by, kind);
   ins.run(npcId, 10, 0, 'banner');
   db.prepare(`UPDATE players SET stone = ?, timber = ?, food = ?, ore = ?, npc_day = ?, settled_at = ? WHERE id = ?`)
     .run(150 + 20 * w, 120 + 15 * w, 100 + 10 * w, 6 + w, today, now, npcId);
   return getPlayer(db, npcId);
 }
 
-export function restoreAll(db, now = Date.now()) {
-  for (const r of db.prepare('SELECT id FROM players WHERE npc = 1').all()) restore(db, r.id, now);
+export function restoreAll(db, now = Date.now(), boardId = 0) {
+  for (const r of db.prepare('SELECT id FROM players WHERE npc = 1 AND COALESCE(board_id, 0) = ?').all(boardId)) restore(db, r.id, now);
 }

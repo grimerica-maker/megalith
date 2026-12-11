@@ -25,8 +25,8 @@ export function redeemLoginToken(db, token, now = Date.now()) {
   const row = db.prepare('SELECT * FROM login_tokens WHERE token = ?').get(String(token || ''));
   if (!row || row.expires_at < now) return null;
   db.prepare('DELETE FROM login_tokens WHERE token = ?').run(row.token);
-  let player = db.prepare('SELECT id, npc FROM players WHERE email = ?').get(row.email);
-  if (player && player.npc) return null; // the Priesthood's strongholds can't be signed into
+  let player = db.prepare('SELECT id, npc, bot FROM players WHERE email = ?').get(row.email);
+  if (player && (player.npc || player.bot)) return null; // the Priesthood's strongholds and computer-run players can't be signed into
   if (!player) {
     const r = db.prepare('INSERT INTO players (email, settled_at, created_at) VALUES (?, ?, ?)').run(row.email, now, now);
     player = { id: Number(r.lastInsertRowid) };
