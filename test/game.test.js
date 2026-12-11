@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { openDb } from '../server/db.js';
+import { openDb, migrate } from '../server/db.js';
 import * as game from '../server/game.js';
 import * as auth from '../server/auth.js';
 import { generateIsland, SIZE, TERRAIN } from '../server/world.js';
@@ -82,7 +82,48 @@ test('cannot gather on another House\'s land, or with more villagers than you ha
   const theirs = game.island.find((t) => t.region === 'mneseus' && t.terrain === 'forest');
   assert.throws(() => game.gather(db, pid, theirs.x, theirs.y, 1), /own House lands/);
   const mine = game.island.find((t) => t.region === 'atlas' && t.terrain === 'forest');
-  assert.throws(() => game.gather(db, pid, mine.x, mine.y, 9), /between 1 and 3/);
+  assert.throws(() => game.gather(db, pid, mine.x, mine.y, 9), /only have 3 free villagers/);
+});
+
+test('several crews at once: starting one costs a move, resizing and recalling are free', () => {
+  const db = openDb(':memory:');
+  const now = Date.parse('2026-12-11T18:00:00Z');
+  const pid = newPlayer(db, 'crews@example.com', now);
+  game.joinHouse(db, pid, 'Vey', 'azaes', now);
+  const field = game.island.find((t) => t.region === 'azaes' && t.terrain === 'farm');
+  const quarry = game.island.find((t) => t.region === 'azaes' && t.terrain === 'quarry');
+  const forest = game.island.find((t) => t.region === 'azaes' && t.terrain === 'forest');
+  game.gather(db, pid, field.x, field.y, 2, now);
+  game.gather(db, pid, quarry.x, quarry.y, 1, now);
+  let v = game.playerView(db, pid, now);
+  assert.equal(v.movesLeft, 1);
+  assert.equal(v.idle, 0);
+  assert.deepEqual(v.income, { food: 2, stone: 1 });
+  assert.throws(() => game.gather(db, pid, forest.x, forest.y, 1, now), /already working/);
+  game.gather(db, pid, field.x, field.y, 1, now); // shrink the field crew: free
+  v = game.playerView(db, pid, now);
+  assert.equal(v.movesLeft, 1);
+  assert.equal(v.idle, 1);
+  const later = game.playerView(db, pid, now + 10 * HOUR);
+  assert.equal(later.resources.food, 20 + 10);
+  assert.equal(later.resources.stone, 5 + 10);
+  game.gather(db, pid, quarry.x, quarry.y, 0, now + 10 * HOUR); // call it home: free
+  v = game.playerView(db, pid, now + 10 * HOUR);
+  assert.equal(v.crews.length, 1);
+  assert.equal(v.idle, 2);
+  assert.equal(v.movesLeft, 1);
+  assert.throws(() => game.gather(db, pid, quarry.x, quarry.y, 0, now), /Nobody is working/);
+});
+
+test('old single gather orders move into crews', () => {
+  const db = openDb(':memory:');
+  const pid = newPlayer(db, 'old@example.com');
+  game.joinHouse(db, pid, 'Ash', 'atlas');
+  const q = game.island.find((t) => t.region === 'atlas' && t.terrain === 'quarry');
+  db.exec('CREATE TABLE orders (player_id INTEGER PRIMARY KEY, x INTEGER, y INTEGER, villagers INTEGER)');
+  db.prepare('INSERT INTO orders VALUES (?, ?, ?, 3)').run(pid, q.x, q.y);
+  migrate(db);
+  assert.equal(game.playerView(db, pid).crews[0].villagers, 3);
 });
 
 test('each recruit costs more food than the last', () => {
