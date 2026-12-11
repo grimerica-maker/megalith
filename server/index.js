@@ -12,6 +12,8 @@ import * as raid from './raid.js';
 import * as daily from './daily.js';
 import * as priesthood from './priesthood.js';
 import * as expeditions from './expeditions.js';
+import * as chat from './chat.js';
+import * as admin from './admin.js';
 
 const PORT = Number(process.env.PORT || 3000);
 const DEV = process.env.DEV === '1';
@@ -67,6 +69,17 @@ function broadcastWorld() {
   for (const client of wss.clients) if (client.readyState === 1) client.send(msg);
 }
 
+// Send a chat message to every open page of that House.
+function broadcastChat(msg) {
+  if (!wss) return;
+  const data = JSON.stringify({ type: 'chat', message: { id: msg.id, pid: msg.pid, name: msg.name, text: msg.text, at: msg.at } });
+  for (const client of wss.clients) {
+    if (client.readyState !== 1 || !client.pid) continue;
+    const h = db.prepare('SELECT house FROM players WHERE id = ?').get(client.pid)?.house;
+    if (h === msg.house) client.send(data);
+  }
+}
+
 // The player's view plus the prologue and first-week goals.
 function fullView(pid) {
   const view = game.playerView(db, pid);
@@ -84,6 +97,8 @@ function fullView(pid) {
   view.myth = p.house ? daily.todayView(db, pid) : null;
   view.lore = daily.loreOf(db, pid);
   view.expeditions = expeditions.statusFor(db, pid);
+  view.flood = game.floodView(db, pid);
+  view.admin = admin.isAdmin(db, pid);
   const today = game.gameDay(Date.now());
   view.raidedToday = db.prepare('SELECT defender_id, created_at FROM raids WHERE attacker_id = ? ORDER BY id DESC LIMIT 20').all(pid)
     .filter((r) => game.gameDay(r.created_at) === today).map((r) => r.defender_id);
@@ -94,6 +109,7 @@ function fullView(pid) {
 const actions = {
   'POST /api/join': (pid, b) => { game.joinHouse(db, pid, b.name, b.house); return game.starterCrews(db, pid); },
   'POST /api/gather': (pid, b) => game.gather(db, pid, b.x, b.y, b.villagers),
+  'POST /api/flood/seen': (pid) => game.floodSeen(db, pid),
   'POST /api/gather/resource': (pid, b) => game.gatherResource(db, pid, b.res, b.villagers),
   'POST /api/fortify': (pid) => game.fortify(db, pid),
   'POST /api/recruit': (pid) => game.recruit(db, pid),
@@ -123,6 +139,14 @@ async function handleApi(req, res, url) {
   if (!pid) return send(res, 401, { error: 'Sign in first.' });
 
   if (key === 'GET /api/me') return send(res, 200, fullView(pid));
+  if (url.pathname.startsWith('/api/admin/')) {
+    if (!admin.isAdmin(db, pid)) return send(res, 403, { error: 'Admins only.' });
+    if (key === 'GET /api/admin/stats') return send(res, 200, admin.stats(db));
+    const b = await body(req);
+    if (key === 'POST /api/admin/chat-hide') return send(res, 200, admin.hideMessage(db, b.id, b.hidden !== false));
+    if (key === 'POST /api/admin/chat-ban') return send(res, 200, admin.banChat(db, b.pid, b.banned !== false));
+    return send(res, 404, { error: 'Not found.' });
+  }
   if (key === 'POST /api/seen') {
     db.prepare('UPDATE players SET last_seen = ? WHERE id = ?').run(Date.now(), pid);
     return send(res, 200, { ok: true });
@@ -154,6 +178,16 @@ async function handleApi(req, res, url) {
     const id = Number(url.pathname.split('/').pop());
     return send(res, 200, raid.view(db, id, pid, url.searchParams.get('replay') === '1'));
   }
+  if (key === 'GET /api/chat') {
+    const p = db.prepare('SELECT house FROM players WHERE id = ?').get(pid);
+    return send(res, 200, { messages: chat.list(db, p.house), me: pid });
+  }
+  if (key === 'POST /api/chat') {
+    const m = chat.post(db, pid, (await body(req)).text);
+    broadcastChat(m);
+    return send(res, 200, { message: m });
+  }
+  if (key === 'POST /api/chat/report') return send(res, 200, chat.report(db, pid, (await body(req)).id));
   // Expeditions answer with the room, not the player.
   if (key === 'POST /api/expedition/open') return send(res, 200, expeditions.open(db, pid, (await body(req)).id));
   if (key === 'POST /api/expedition/act') {
@@ -177,7 +211,7 @@ async function handleApi(req, res, url) {
 }
 
 async function serveStatic(res, pathname) {
-  const file = normalize(join(PUBLIC, pathname === '/' ? 'index.html' : pathname));
+  const file = normalize(join(PUBLIC, pathname === '/' ? 'index.html' : pathname === '/admin' ? 'admin.html' : pathname));
   if (!file.startsWith(PUBLIC)) return send(res, 403, { error: 'Forbidden' });
   try {
     const data = await readFile(file);
@@ -215,6 +249,7 @@ const server = http.createServer(async (req, res) => {
 });
 
 wss = new WebSocketServer({ server, path: '/ws' });
+wss.on('connection', (ws, req) => { ws.pid = auth.playerFromSession(db, cookies(req).session) || null; });
 
 server.listen(PORT, () => {
   console.log(`Megalith listening on ${BASE_URL}${DEV ? ' (dev mode: sign-in links are shown on screen)' : ''}`);

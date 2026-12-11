@@ -28,6 +28,8 @@ export const BUILDINGS = {
     job: 'Protects your people at the flood. Cannot be raided.' },
   vault: { label: 'Seed vault', icon: '◈', cost: { stone: 6, ore: 1 }, protected: true, limit: 1, ground: true,
     job: 'Keeps seeds for next season. Cannot be raided.' },
+  ruin: { label: 'Ruin', icon: '▤', cost: {}, hp: 15, density: 1.5, ruin: true, salvage: { stone: 3 },
+    job: 'What the flood left standing. Clear it for 3 stone.' },
   banner: { label: 'House banner', icon: '⚑', cost: {}, hp: 10, density: 0.5, limit: 1, fixed: true,
     job: 'Topple a rival\'s banner in a raid to drive off their villagers.' },
 };
@@ -43,7 +45,7 @@ export function grid(cells) {
 // Can this building go here? Returns an error message, or null if it can.
 export function placementError(cells, bx, by, kind) {
   const b = BUILDINGS[kind];
-  if (!b || b.fixed) return 'You can\'t build that.';
+  if (!b || b.fixed || b.ruin) return 'You can\'t build that.';
   if (!(bx >= 0 && by >= 0 && bx < PLOT_W && by < PLOT_H)) return 'That spot is outside your plot.';
   const g = grid(cells);
   if (g.has(key(bx, by))) return 'Something is already there. Clear it first.';

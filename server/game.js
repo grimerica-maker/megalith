@@ -93,38 +93,110 @@ export function settle(db, playerId, now = Date.now()) {
   return getPlayer(db, playerId);
 }
 
-// Apply any weekly disasters that struck since this player last looked.
+// Apply, in order, every weekly disaster and Great Flood that struck since this player last looked.
 function catchUpDisasters(db, playerId, now) {
   const p = getPlayer(db, playerId);
   if (!p.house || p.npc) return;
-  const due = season.disastersBy(season.seasonDay(gameDay(now)));
-  if (p.disasters_seen >= due) return;
-  for (let k = p.disasters_seen + 1; k <= due; k++) {
-    const dis = season.disaster(k);
-    const where = dis.houses.map((h) => HOUSES.find((x) => x.id === h).name).join(' and ');
-    if (!dis.houses.includes(p.house)) {
-      log(db, playerId, `${dis.label} struck the lands of the ${where}. Your House was spared this time.`, now);
-      continue;
+  const today = season.seasonDay(gameDay(now));
+  let k = p.disasters_seen, f = p.floods_seen;
+  const dueK = season.disastersBy(today), dueF = season.floodsBy(today);
+  while (k < dueK || f < dueF) {
+    // Whichever comes first in time: the next disaster or the next flood.
+    if (k < dueK && (f >= dueF || season.disasterDay(k + 1) < season.floodDay(f + 1))) {
+      k++;
+      applyDisaster(db, playerId, k, now);
+      db.prepare('UPDATE players SET disasters_seen = ? WHERE id = ?').run(k, playerId);
+    } else {
+      f++;
+      applyFlood(db, playerId, f, now);
+      db.prepare('UPDATE players SET floods_seen = ? WHERE id = ?').run(f, playerId);
     }
-    const cur = getPlayer(db, playerId);
-    const walls = cur.fortify + works.extraWalls(works.houseStage(db, cur.house));
-    const hit = season.damage(dis, walls, cellsOf(db, playerId), cur, rng(playerId * 31 + k));
-    if (hit.spared) {
-      log(db, playerId, `${dis.label} struck the lands of the ${where}. Your ${walls} walls held. Nothing was lost.`, now);
-      continue;
-    }
-    for (const c of hit.buildings) {
-      db.prepare('DELETE FROM plot_blocks WHERE player_id = ? AND bx = ? AND by = ?').run(playerId, c.bx, c.by);
-    }
-    for (const [res, n] of Object.entries(hit.lost)) {
-      db.prepare(`UPDATE players SET ${res} = MAX(0, ${res} - ?) WHERE id = ?`).run(n, playerId);
-    }
-    const names = hit.buildings.map((c) => town.BUILDINGS[c.kind].label.toLowerCase());
-    const res = Object.entries(hit.lost).filter(([, n]) => n > 0).map(([k2, n]) => `${n} ${k2 === 'ore' ? 'orichalcum' : k2}`);
-    const lostText = [names.length ? `${names.length === 1 ? 'a' : names.length} ${names.length === 1 ? names[0] : 'buildings (' + names.join(', ') + ')'}` : '', ...res].filter(Boolean).join(' and ');
-    log(db, playerId, `${dis.label} ${season.KINDS[dis.kind].verb} the lands of the ${where}. You had ${walls} of the ${dis.wallsNeeded} walls needed, and lost ${lostText || 'little'}.`, now);
   }
-  db.prepare('UPDATE players SET disasters_seen = ? WHERE id = ?').run(due, playerId);
+}
+
+function applyDisaster(db, playerId, k, now) {
+  const dis = season.disaster(k);
+  const where = dis.houses.map((h) => HOUSES.find((x) => x.id === h).name).join(' and ');
+  const cur = getPlayer(db, playerId);
+  if (!dis.houses.includes(cur.house)) {
+    log(db, playerId, `${dis.label} struck the lands of the ${where}. Your House was spared this time.`, now);
+    return;
+  }
+  const walls = cur.fortify + works.extraWalls(works.houseStage(db, cur.house));
+  const hit = season.damage(dis, walls, cellsOf(db, playerId), cur, rng(playerId * 31 + k));
+  if (hit.spared) {
+    log(db, playerId, `${dis.label} struck the lands of the ${where}. Your ${walls} walls held. Nothing was lost.`, now);
+    return;
+  }
+  for (const c of hit.buildings) {
+    db.prepare('DELETE FROM plot_blocks WHERE player_id = ? AND bx = ? AND by = ?').run(playerId, c.bx, c.by);
+  }
+  for (const [res, n] of Object.entries(hit.lost)) {
+    db.prepare(`UPDATE players SET ${res} = MAX(0, ${res} - ?) WHERE id = ?`).run(n, playerId);
+  }
+  const names = hit.buildings.map((c) => town.BUILDINGS[c.kind].label.toLowerCase());
+  const res = Object.entries(hit.lost).filter(([, n]) => n > 0).map(([k2, n]) => `${n} ${k2 === 'ore' ? 'orichalcum' : k2}`);
+  const lostText = [names.length ? `${names.length === 1 ? 'a' : names.length} ${names.length === 1 ? names[0] : 'buildings (' + names.join(', ') + ')'}` : '', ...res].filter(Boolean).join(' and ');
+  log(db, playerId, `${dis.label} ${season.KINDS[dis.kind].verb} the lands of the ${where}. You had ${walls} of the ${dis.wallsNeeded} walls needed, and lost ${lostText || 'little'}.`, now);
+}
+
+// The Great Flood at the end of season n. Scores the settlement, then carries what survives into the next season:
+// some stores and people, the shelter and vault, and the rest of the buildings as ruins to clear for stone.
+export function applyFlood(db, playerId, n, now) {
+  const p = getPlayer(db, playerId);
+  const cells = cellsOf(db, playerId);
+  const stage = works.houseStage(db, p.house);
+  const lore = db.prepare('SELECT COUNT(*) AS c FROM lore WHERE player_id = ?').get(playerId).c;
+  const result = season.floodScore({
+    walls: p.fortify + works.extraWalls(stage), stage,
+    shelter: cells.some((c) => c.kind === 'shelter'), vault: cells.some((c) => c.kind === 'vault'),
+    hauled: p.hauled, lore, secrets: p.secrets,
+  });
+  const t = result.tier;
+  // Stores: a share kept; a seed vault always saves at least half the food.
+  const hasVault = cells.some((c) => c.kind === 'vault');
+  const kept = {};
+  for (const res of ['food', 'stone', 'timber', 'ore']) {
+    kept[res] = Math.floor(p[res] * (res === 'food' && hasVault ? Math.max(0.5, t.keep) : t.keep));
+  }
+  const villagers = Math.max(3, Math.round(p.villagers * t.villagers));
+  db.prepare(`UPDATE players SET food = ?, stone = ?, timber = ?, ore = ?, villagers = ?, fortify = 0, hauled = 0 WHERE id = ?`)
+    .run(kept.food, kept.stone, kept.timber, kept.ore, villagers, playerId);
+  // Buildings: Unbroken keeps them; Survived loses half to ruin; otherwise all but shelter, vault and banner are ruins.
+  const r = rng(playerId * 977 + n);
+  for (const c of cells) {
+    const b = town.BUILDINGS[c.kind];
+    if (!b || b.protected || b.fixed || b.ruin) continue;
+    const ruined = t.id === 'unbroken' ? false : t.id === 'survived' ? r() < 0.5 : true;
+    if (ruined) db.prepare('UPDATE plot_blocks SET kind = ? WHERE player_id = ? AND bx = ? AND by = ?').run('ruin', playerId, c.bx, c.by);
+  }
+  // Crews shrink to fit the people left.
+  let room = villagers;
+  for (const c of db.prepare('SELECT x, y, villagers FROM crews WHERE player_id = ? ORDER BY villagers DESC').all(playerId)) {
+    const keep = Math.min(c.villagers, room);
+    room -= keep;
+    if (keep) db.prepare('UPDATE crews SET villagers = ? WHERE player_id = ? AND x = ? AND y = ?').run(keep, playerId, c.x, c.y);
+    else db.prepare('DELETE FROM crews WHERE player_id = ? AND x = ? AND y = ?').run(playerId, c.x, c.y);
+  }
+  db.prepare(`INSERT OR REPLACE INTO season_results (season, player_id, house, score, tier, parts, stage, at, seen)
+              VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0)`).run(n, playerId, p.house, result.score, t.id, JSON.stringify(result.parts), stage, now);
+  log(db, playerId, `The Great Flood ended season ${n}. You scored ${result.score}: ${t.label}. ${t.text}`, now);
+}
+
+// The latest flood result this player hasn't looked at yet, with how every House fared.
+export function floodView(db, playerId) {
+  const r = db.prepare('SELECT * FROM season_results WHERE player_id = ? AND seen = 0 ORDER BY season DESC LIMIT 1').get(playerId);
+  if (!r) return null;
+  const tier = season.FLOOD.tiers.find((t) => t.id === r.tier);
+  const houses = db.prepare(`SELECT house, COUNT(*) AS players, ROUND(AVG(score)) AS avg, MAX(stage) AS stage
+                             FROM season_results WHERE season = ? GROUP BY house ORDER BY avg DESC`).all(r.season)
+    .map((h) => ({ ...h, name: HOUSES.find((x) => x.id === h.house)?.name || h.house }));
+  return { season: r.season, score: r.score, tier: { id: tier.id, label: tier.label, text: tier.text, keep: tier.keep }, parts: JSON.parse(r.parts), stage: r.stage, houses };
+}
+
+export function floodSeen(db, playerId) {
+  db.prepare('UPDATE season_results SET seen = 1 WHERE player_id = ?').run(playerId);
+  return getPlayer(db, playerId);
 }
 
 function findPlot(db, house) {
@@ -149,8 +221,9 @@ export function joinHouse(db, playerId, name, house, now = Date.now()) {
   if (clean.length < 2) fail('Pick a name of at least 2 characters.');
   const plot = findPlot(db, house);
   if (!plot) fail('That House has no free land left. Try another.');
-  db.prepare('UPDATE players SET name = ?, house = ?, plot_x = ?, plot_y = ?, settled_at = ?, disasters_seen = ? WHERE id = ?')
-    .run(clean, house, plot.x, plot.y, now, season.disastersBy(season.seasonDay(gameDay(now))), playerId);
+  const today = season.seasonDay(gameDay(now));
+  db.prepare('UPDATE players SET name = ?, house = ?, plot_x = ?, plot_y = ?, settled_at = ?, disasters_seen = ?, floods_seen = ? WHERE id = ?')
+    .run(clean, house, plot.x, plot.y, now, season.disastersBy(today), season.floodsBy(today), playerId);
   db.prepare('INSERT OR IGNORE INTO plot_blocks (player_id, bx, by, kind) VALUES (?, ?, ?, ?)')
     .run(playerId, town.BANNER_SPOT.bx, town.BANNER_SPOT.by, 'banner');
   log(db, playerId, `You joined the ${HOUSES.find((h) => h.id === house).name}. Your plot is ready.`, now);
@@ -281,7 +354,10 @@ export function placeBlock(db, playerId, bx, by, kind, now = Date.now()) {
   if (kind === 'clear') {
     const err = town.clearError(cells, bx, by);
     if (err) fail(err);
+    const was = cells.find((c) => c.bx === bx && c.by === by);
     db.prepare('DELETE FROM plot_blocks WHERE player_id = ? AND bx = ? AND by = ?').run(playerId, bx, by);
+    const salvage = town.BUILDINGS[was.kind]?.salvage;
+    if (salvage) for (const [res, n] of Object.entries(salvage)) db.prepare(`UPDATE players SET ${res} = ${res} + ? WHERE id = ?`).run(n, playerId);
     return getPlayer(db, playerId);
   }
   const err = town.placementError(cells, bx, by, kind);

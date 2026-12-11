@@ -3,7 +3,7 @@
 // Toppling a stronghold's banner uncovers one of the secrets they keep.
 import { island, gameDay, getPlayer } from './game.js';
 import { HOUSES } from './world.js';
-import { seasonDay } from './season.js';
+import { seasonDay, dayInSeason } from './season.js';
 import { isSite } from './works.js';
 import { isSite as isExpeditionSite } from './expeditions.js';
 
@@ -47,7 +47,7 @@ const LAYOUTS = [
   ],
 ];
 
-function week(now) { return Math.max(1, Math.ceil(seasonDay(gameDay(now)) / 7)); }
+function week(now) { return Math.max(1, Math.ceil(dayInSeason(seasonDay(gameDay(now))) / 7)); }
 export function layoutFor(now) { return LAYOUTS[Math.min(LAYOUTS.length - 1, Math.floor((week(now) - 1) / 4))]; }
 
 // High ground near the middle of a House's quarter.

@@ -66,6 +66,37 @@ export function openDb(file = process.env.DB_FILE || 'megalith.db') {
       PRIMARY KEY (player_id, exp_id)
     );
 
+    -- House chat, and reports on it.
+    CREATE TABLE IF NOT EXISTS chat (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      house TEXT NOT NULL,
+      player_id INTEGER NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+      text TEXT NOT NULL,
+      at INTEGER NOT NULL,
+      hidden INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE INDEX IF NOT EXISTS chat_house ON chat (house, id);
+    CREATE TABLE IF NOT EXISTS chat_reports (
+      message_id INTEGER NOT NULL REFERENCES chat(id) ON DELETE CASCADE,
+      player_id INTEGER NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+      at INTEGER NOT NULL,
+      PRIMARY KEY (message_id, player_id)
+    );
+
+    -- How each player came through each season's Great Flood.
+    CREATE TABLE IF NOT EXISTS season_results (
+      season INTEGER NOT NULL,
+      player_id INTEGER NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+      house TEXT,
+      score INTEGER NOT NULL,
+      tier TEXT NOT NULL,
+      parts TEXT NOT NULL,
+      stage INTEGER NOT NULL DEFAULT 0,
+      at INTEGER NOT NULL,
+      seen INTEGER NOT NULL DEFAULT 0,
+      PRIMARY KEY (season, player_id)
+    );
+
     -- Work crews: villagers set to gather on one tile. A player can run several.
     CREATE TABLE IF NOT EXISTS crews (
       player_id INTEGER NOT NULL REFERENCES players(id) ON DELETE CASCADE,
@@ -126,6 +157,8 @@ export function migrate(db) {
     'ALTER TABLE players ADD COLUMN npc_day TEXT',
     'ALTER TABLE players ADD COLUMN secrets INTEGER NOT NULL DEFAULT 0',
     'ALTER TABLE players ADD COLUMN hauled INTEGER NOT NULL DEFAULT 0',
+    'ALTER TABLE players ADD COLUMN floods_seen INTEGER NOT NULL DEFAULT 0',
+    'ALTER TABLE players ADD COLUMN chat_banned INTEGER NOT NULL DEFAULT 0',
   ]) {
     try { db.exec(sql); } catch { /* already there */ }
   }
