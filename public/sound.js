@@ -22,6 +22,7 @@ const FX = {
   door: [0.6, 0.1, 90, 0.02, 0.15, 0.3, 2, 2, -1, , , , , 0.5, , , , 0.6],
   recruit: [0.4, , 523, , 0.05, 0.2, 1, , , , 262, 0.06],
   haul: [0.9, 0.1, 55, 0.05, 0.4, 0.6, 2, 3, -0.5, , , , , 0.6, , 0.1, , 0.7],
+  step: [0.12, 0.2, 110, , 0.01, 0.04, 4, 1, , , , , , 1.5],
 };
 // Recorded sounds and music from 0 A.D. (Wildfire Games, CC BY-SA 3.0; see assets/AUDIO-LICENSE.txt).
 // Short sounds are decoded once into buffers; music streams from an <audio> element and loops quietly.

@@ -762,8 +762,12 @@ function draw() {
 
 // A gentle animation tick: about 15 frames a second, only while the map is what you're looking at.
 const COVERS = ['exp', 'chat', 'raid', 'myth', 'supplies', 'today', 'codex', 'flood', 'plot', 'goals', 'tablet', 'report'];
+// After a minute with no touch, the island idles at half the frame rate to spare the battery.
+let lastInput = performance.now(), idleTick = 0;
+for (const ev of ['pointerdown', 'keydown', 'wheel']) window.addEventListener(ev, () => { lastInput = performance.now(); }, { passive: true });
 setInterval(() => {
   if (document.hidden || !world || !islandImage) return;
+  if (performance.now() - lastInput > 60000 && (idleTick++ % 2)) return;
   if (COVERS.some((id) => { const el = document.getElementById(id); return el && !el.classList.contains('hidden'); })) return;
   requestAnimationFrame(draw);
 }, 66);
@@ -807,6 +811,7 @@ canvas.addEventListener('pointermove', (e) => {
   }
   requestAnimationFrame(draw);
 });
+let lastTap = null;
 function endPointer(e) {
   const wasTap = pointers.size === 1 && !moved;
   pointers.delete(e.pointerId);
@@ -814,6 +819,14 @@ function endPointer(e) {
   if (pointers.size === 0) dragStart = null;
   if (wasTap && world && me && me.house) {
     const r = canvas.getBoundingClientRect();
+    // A quick second tap in the same spot zooms in there (zooms out again once fully in).
+    const now = performance.now();
+    if (lastTap && now - lastTap.at < 320 && Math.hypot(e.clientX - lastTap.x, e.clientY - lastTap.y) < 30) {
+      zoomAt(e.clientX - r.left, e.clientY - r.top, cam.zoom >= 3.9 ? 0.35 : 1.7);
+      lastTap = null;
+      return;
+    }
+    lastTap = { at: now, x: e.clientX, y: e.clientY };
     const t = screenToTile(e.clientX - r.left, e.clientY - r.top);
     if (t) { selected = t; $('panel').classList.remove('min'); renderPanel(); firstTimeHint(t); requestAnimationFrame(draw); }
   }
@@ -821,14 +834,30 @@ function endPointer(e) {
 canvas.addEventListener('pointerup', endPointer);
 canvas.addEventListener('pointercancel', endPointer);
 canvas.addEventListener('pointerleave', () => { if (hover) { hover = null; requestAnimationFrame(draw); } });
+// Zoom keeping the point under the finger or pointer where it is.
+function zoomAt(sx, sy, f) {
+  const w = canvas.clientWidth, h = canvas.clientHeight;
+  const wx = cam.x + (sx - w / 2) / cam.zoom, wy = cam.y + (sy - h / 2) / cam.zoom;
+  cam.zoom = Math.min(4, Math.max(0.5, cam.zoom * f));
+  cam.x = wx - (sx - w / 2) / cam.zoom; cam.y = wy - (sy - h / 2) / cam.zoom;
+  requestAnimationFrame(draw);
+}
 canvas.addEventListener('wheel', (e) => {
   e.preventDefault();
-  cam.zoom = Math.min(4, Math.max(0.5, cam.zoom * (e.deltaY < 0 ? 1.1 : 0.9)));
-  requestAnimationFrame(draw);
+  const r = canvas.getBoundingClientRect();
+  zoomAt(e.clientX - r.left, e.clientY - r.top, e.deltaY < 0 ? 1.1 : 0.9);
 }, { passive: false });
 window.addEventListener('resize', () => requestAnimationFrame(draw));
 
 // ---------- interface ----------
+// Text size for the panels and sheets (not the map), for anyone who finds the default small. Remembered.
+function uiScale() { try { return Number(localStorage.getItem('megalithUi')) || 1; } catch { return 1; } }
+function setUiScale(v) {
+  v = Math.round(Math.min(1.3, Math.max(0.9, v)) * 10) / 10;
+  try { localStorage.setItem('megalithUi', String(v)); } catch {}
+  document.documentElement.style.setProperty('--ui', v);
+}
+setUiScale(uiScale());
 const RES_LABEL = { food: 'Food', stone: 'Stone', timber: 'Timber', ore: 'Orichalcum' };
 
 // Remember what the top bar last showed, so changes can float up as +3 / -20.
@@ -1805,7 +1834,7 @@ const KEEPER = {
     button: 'I see it',
   },
   gather: {
-    text: 'Your three villagers are already at work: two in the quarry for stone, one in the fields for food. Each brings in one an hour, even while you sleep. Tap Gather supplies at the bottom whenever you want to change who does what.',
+    text: 'Your three villagers are already at work: two in the quarry for stone, one in the fields for food, by a river if there is one nearby. Each brings in one an hour (fields by a river, half as much again), even while you sleep. Tap Gather supplies at the bottom whenever you want to change who does what.',
     button: 'Good',
   },
   moves: {
@@ -1981,8 +2010,10 @@ function renderCodex() {
       '<p class="hint credits">Art: <a href="https://www.kenney.nl" target="_blank" rel="noopener">Kenney</a> (CC0). ' +
       'Music and recorded sounds: <a href="https://www.wildfiregames.com/" target="_blank" rel="noopener">Wildfire Games</a>, from 0 A.D. ' +
       '(<a href="https://creativecommons.org/licenses/by-sa/3.0/" target="_blank" rel="noopener">CC BY-SA 3.0</a>). ' +
-      'Sound effects made with ZzFX by Frank Force (MIT).</p>';
+      'Sound effects made with ZzFX by Frank Force (MIT).</p>' +
+      `<p class="hint">Text size: <button class="link" data-ui="-1">A−</button> · <b>${Math.round(uiScale() * 100)}%</b> · <button class="link" data-ui="1">A+</button></p>`;
     $('sign-out').onclick = async () => { await api('/api/logout', {}).catch(() => {}); location.reload(); };
+    $('codex-page').querySelectorAll('[data-ui]').forEach((b) => { b.onclick = () => { setUiScale(uiScale() + 0.1 * Number(b.dataset.ui)); renderCodex(); }; });
   }
   if (title === 'Fragments') {
     const lore = (me && me.lore) || [];

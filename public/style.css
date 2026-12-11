@@ -455,3 +455,6 @@ button.dim { opacity: .6; }
 .plot-grid.night { background: radial-gradient(1px 1px at 12% 18%, #fff8 50%, transparent), radial-gradient(1px 1px at 37% 9%, #fff6 50%, transparent),
   radial-gradient(1px 1px at 64% 22%, #fff8 50%, transparent), radial-gradient(1px 1px at 83% 12%, #fff6 50%, transparent),
   radial-gradient(1.5px 1.5px at 52% 30%, #fffa 50%, transparent), linear-gradient(#05081a, #18213c 70%); }
+#raid-controls .last, .ctl .last { display: block; font-style: normal; font-size: 10px; color: #b9a98a; line-height: 1; min-height: 10px; }
+/* Text size (Codex → Text size): scales the panels and sheets, never the map. */
+#panel, #keeper, #toasts, section.screen > .card, #exp-msg, #exp-bag, #chat { zoom: var(--ui, 1); }

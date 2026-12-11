@@ -108,6 +108,18 @@ function turn(dAngle, dPower) {
 function showSetting() {
   $('ang-val').textContent = `${setting.deg}°`;
   $('pow-val').textContent = `${setting.power}%`;
+  // What you threw last time, to adjust from.
+  $('ang-last').textContent = lastShot ? `last ${Math.round(lastShot.angle * 180 / Math.PI)}°` : '';
+  $('pow-last').textContent = lastShot ? `last ${Math.round(lastShot.power * 100)}%` : '';
+}
+// Where the last stone came down compared with their walls: short, long, or among them.
+function landingNote() {
+  if (!lastLand || !raid) return '';
+  const xs = raid.level.cells.map((c) => c.bx + 0.5), lo = Math.min(...xs) - 0.6, hi = Math.max(...xs) + 0.6;
+  const x = lastLand[0];
+  if (x < lo) return `Short by about ${Math.max(1, Math.round(lo - x))} m. `;
+  if (x > hi) return `Over by about ${Math.max(1, Math.round(x - hi))} m. `;
+  return 'Right among their buildings. ';
 }
 function aimShot() {
   if (!canAim()) return null;
@@ -316,6 +328,12 @@ function draw() {
         const fl = 0.7 + 0.3 * Math.sin(now * 17 + cell.id);
         g.fillStyle = 'rgba(255,160,70,.35)'; g.beginPath(); g.arc(0, -s * 0.62, s * 0.28 * fl, 0, Math.PI * 2); g.fill();
         g.fillStyle = `rgb(255,${180 + Math.round(50 * fl)},90)`; g.beginPath(); g.moveTo(-s * 0.08, -s * 0.5); g.lineTo(0, -s * (0.62 + 0.12 * fl)); g.lineTo(s * 0.08, -s * 0.5); g.fill();
+        // An archer on the battlements, facing your catapult; the bow comes up when the towers shoot.
+        const u = s / 16, ax = -s * 0.3, ay = -s * 0.5, drawn = arrows.length > 0;
+        g.fillStyle = '#6a1f24'; g.fillRect(ax - u, ay - 5 * u, 2.5 * u, 5 * u);        // robe
+        g.fillStyle = '#e0bf98'; g.fillRect(ax - 0.75 * u, ay - 7 * u, 2 * u, 2 * u);    // head
+        g.strokeStyle = '#3a2614'; g.lineWidth = Math.max(1, u * 0.6);
+        g.beginPath(); g.arc(ax - 1.5 * u, ay - (drawn ? 5 : 3.5) * u, 2.2 * u, Math.PI * 0.6, Math.PI * 1.4); g.stroke(); // bow
       }
     } else if (cell.kind === 'banner') {
       g.fillStyle = '#4a3220'; g.fillRect(-s * 0.05, -s / 2 - s * 0.3, s * 0.1, s * 1.3);
@@ -658,6 +676,8 @@ async function fire() {
     const before = gone.size;
     await playRecord(r.shot);
     if (r.destroyed.length > before) play('hit'); else play('knock');
+    $('raid-msg').textContent = landingNote() + $('raid-msg').textContent;
+    showSetting();
     const icons = raid.icons;
     raid = { ...r, icons };
     gone = new Set(r.destroyed); setPoses(r.poses);

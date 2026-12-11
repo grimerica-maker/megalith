@@ -451,6 +451,7 @@ function stepExplorer(now) {
   const d = ex.tx - ex.x;
   if (Math.abs(d) <= 0.5) { ex.x = ex.tx; return; }
   ex.face = Math.sign(d); ex.x += Math.sign(d) * Math.min(Math.abs(d), 50 * dt); ex.step++;
+  if (ex.step % 4 === 0) play('step'); // footsteps on the stone
 }
 function walkTo(px) {
   ex.tx = Math.max(6, Math.min(W - 6, px));
