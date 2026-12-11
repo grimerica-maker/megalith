@@ -429,3 +429,59 @@ test('the four megalith sites sit symmetrically, one in each House\'s lands', ()
     assert.notEqual(t.terrain, 'water');
   }
 });
+
+import * as expeditions from '../server/expeditions.js';
+
+test('the Drowned Temple can be solved, costs one move to start, and pays once', () => {
+  const db = openDb(':memory:');
+  const now = Date.parse('2026-12-11T18:00:00Z');
+  const pid = newPlayer(db, 'explorer@example.com', now);
+  game.joinHouse(db, pid, 'Explorer', 'mneseus', now);
+  const id = 'drowned-temple';
+  const A = (prop, item) => expeditions.act(db, pid, id, prop, item, now);
+  assert.throws(() => A('torch'), /Set out/);
+  let v = expeditions.open(db, pid, id, now);
+  assert.equal(v.scene, 'gate');
+  assert.equal(v.dark, true);
+  assert.equal(game.playerView(db, pid, now).movesLeft, 2);
+  expeditions.open(db, pid, id, now);
+  assert.equal(game.playerView(db, pid, now).movesLeft, 2, 'coming back in is free');
+  assert.match(A('alcove').message, /Too dark/);
+  assert.match(A('door').message, /star/);
+  A('torch'); A('statue');
+  assert.match(A('alcove', 'torch').message, /not lit/);
+  A('brazier', 'torch');
+  v = A('alcove');
+  assert.ok(v.items.some((i) => i.id === 'key'));
+  A('door', 'key');
+  v = A('door');
+  assert.equal(v.scene, 'hall');
+  assert.match(A('chest').message, /deep water/);
+  assert.match(A('stairs').message, /under the water/);
+  A('wheel', 'oil');
+  A('chest');
+  v = A('stairs');
+  assert.equal(v.scene, 'chamber');
+  assert.match(A('lever').message, /Nothing happens/);
+  A('dial', 'disc');
+  assert.match(A('lever').message, /Bull/);
+  A('dial'); A('dial'); // Bull -> Scorpion -> Lion
+  assert.match(A('lever').message, /niche opens/);
+  const stoneBefore = game.playerView(db, pid, now).resources.stone;
+  v = A('tablet');
+  assert.equal(v.done, true);
+  assert.equal(game.playerView(db, pid, now).resources.stone, stoneBefore + 15);
+  assert.ok(daily.loreOf(db, pid).some((l) => l.title === 'The Star Chamber'));
+  assert.equal(expeditions.statusFor(db, pid)[0].status, 'done');
+  assert.match(A('tablet').message, /already been/);
+  assert.equal(game.playerView(db, pid, now).resources.stone, stoneBefore + 15, 'paid once');
+});
+
+test('expedition entrances do not collide with plots, strongholds or megaliths', () => {
+  const sites = expeditions.allSites();
+  assert.equal(sites.length, 4);
+  for (const s of sites) {
+    assert.equal(game.island[s.y * 64 + s.x].region, s.house);
+    assert.ok(!works.isSite(s.x, s.y));
+  }
+});
