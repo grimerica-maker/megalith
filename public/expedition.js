@@ -439,6 +439,10 @@ function drawExplorer(g, feet) {
   rect(g, x - 2, y, 5, 5, '#5a3a24');                                            // hood
   rect(g, x + (f > 0 ? 0 : -1), y + 2, 2, 2, '#e8c9a0');                          // face
   rect(g, x + (f > 0 ? 3 : -3), y + 6, 1, 3, '#e8c9a0');                          // a hand
+  if (picked && !exp.lit) { // holding out whatever you chose from the bag, ready to use
+    rect(g, x + (f > 0 ? 3 : -5), y + 4, 3, 3, '#d9b24c');
+    if (Math.sin(performance.now() / 200) > 0.6) rect(g, x + (f > 0 ? 4 : -4), y + 3, 1, 1, '#fff8d0');
+  }
   if (exp.lit) {
     rect(g, x + (f > 0 ? 3 : -3), y + 2, 1, 5, '#6b4a2a');                        // torch
     const fl = Math.sin(performance.now() / 70) > 0;

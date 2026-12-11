@@ -360,6 +360,16 @@ function draw() {
     }
     g.restore();
   }
+  // What fell stays fallen: a little heap of rubble where each building came down.
+  for (const id of gone) {
+    const pp = poses.get(id); if (!pp) continue;
+    const cell = raid.level.cells.find((c) => c.id === id); if (!cell) continue;
+    const rx = sx(pp[0]), ry = sy(0), u = scale / 10, col = COLORS[cell.kind] || '#8c857a';
+    for (let k = 0; k < 4; k++) {
+      const ox = ((id * 37 + k * 23) % 9 - 4) * u, sz = (2 + ((id + k) % 3)) * u;
+      g.fillStyle = k % 2 ? col : '#6e665e'; g.fillRect(Math.round(rx + ox - sz / 2), Math.round(ry - sz), Math.ceil(sz), Math.ceil(sz));
+    }
+  }
   // Burning buildings throw up embers and smoke; the particles live in screen space.
   for (const cell of raid.level.cells) {
     if (!burning.has(cell.id) || gone.has(cell.id)) continue;

@@ -1303,7 +1303,10 @@ function renderPanel() {
   if (expHere) { renderExpeditionPanel(expHere); return; }
   const crew = world.crews.find((c) => c.x === selected.x && c.y === selected.y);
   const wet = terrain.yields === 'food' && riversideAt(selected.x, selected.y);
-  const yields = terrain.yields ? `Gives <b>${RES_LABEL[terrain.yields].toLowerCase()}</b>.${wet ? ` <span class="river-note">Riverside: +${Math.round((world.riverBonus || 0.5) * 100)}% food.</span>` : ''}` : 'Nothing to gather.';
+  const NOTHING = { grass: 'Nothing to gather: meadows are where homes stand.', sand: 'Nothing to gather: the sea takes beaches first.',
+    peak: 'Nothing to gather, but the Priesthood builds on high ground.', water: 'The sea. Nothing to gather.' };
+  const yields = terrain.yields ? `Gives <b>${RES_LABEL[terrain.yields].toLowerCase()}</b>.${wet ? ` <span class="river-note">Riverside: +${Math.round((world.riverBonus || 0.5) * 100)}% food.</span>` : ''}`
+    : `${NOTHING[world.tiles[selected.y * world.size + selected.x]] || 'Nothing to gather.'}${plotHere ? '' : ' <span class="hint">Crews work fields, forests, quarries and orichalcum seams.</span>'}`;
   info.innerHTML = `<span class="label">${terrain.label}</span> · ${region.name} lands · ${selected.x},${selected.y}<br>${yields}` +
     (plotHere && plotHere.npc ? `<br><b>${escapeHtml(plotHere.name)}</b>. Rebuilt and restocked every dawn. Topple its banner to find what the priests are hiding.` : '') +
     (plotHere && !plotHere.npc ? `<br>Home of <b>${escapeHtml(plotHere.name)}</b>.` : '') +
@@ -1658,7 +1661,7 @@ function renderPlot() {
   }).join('');
   $('palette').querySelectorAll('button').forEach((b) => { b.onclick = () => { plotTool = b.dataset.k; renderPlot(); }; });
   const sel = plotTool === 'clear' ? null : world.buildings[plotTool];
-  $('build-info').textContent = sel ? `${sel.label}: ${sel.job}` : 'Tap a building to remove it.';
+  $('build-info').textContent = sel ? `${sel.label}: ${sel.job}${sel.hp ? ` Strength ${sel.hp}${sel.flammable ? ', burns' : ''}.` : sel.protected ? ' Can\'t be damaged.' : ''}` : 'Tap a building to remove it.';
   const granaries = me.blocks.filter((b) => b.kind === 'granary').length;
   $('town-stats').textContent = `Housing ${me.villagers} of ${me.housing} villagers · gathering +${Math.round(me.gatherBonus * 100)}%` +
     ` · stores hold ${me.storeCap || 150} each · ${granaries * 50} food safe from raids`;
@@ -1762,7 +1765,8 @@ function showReport() {
     const m = r.text.match(/\[replay:(\d+)\]/);
     const text = escapeHtml(r.text.replace(/\s*\[replay:\d+\]/, ''));
     const kind = /raided your/.test(r.text) ? 'bad' : /lost|flooded|burned|shook|ruins/.test(r.text) ? 'warn' : /gift|held|spared|found/.test(r.text) ? 'good' : '';
-    return `<li class="${kind}">${text}${m ? `<br><button data-replay="${m[1]}">Watch the replay</button>` : ''}</li>`;
+    const icon = /raided your/.test(r.text) ? '⚔' : kind === 'warn' ? '☄' : kind === 'good' ? '✦' : /hauled|great stone/.test(r.text) ? '◆' : /villager/.test(r.text) ? '☺' : '·';
+    return `<li class="${kind}"><i class="ri">${icon}</i>${text}${m ? `<br><button data-replay="${m[1]}">Watch the replay</button>` : ''}</li>`;
   }).join('');
   $('report-list').querySelectorAll('button[data-replay]').forEach((b) => {
     b.onclick = () => raidUI.replay(Number(b.dataset.replay), icons());
