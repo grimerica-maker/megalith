@@ -160,3 +160,17 @@ button.icon { position: relative; }
 .stages li.done::before { content: '✓'; color: var(--gold); }
 .stages li.now { color: var(--ink, #f3e6cf); }
 .stages li.now::before { content: '▸'; color: var(--gold); }
+
+/* Expeditions */
+#exp { position: fixed; inset: 0; z-index: 30; background: #120c08; display: flex; flex-direction: column;
+  padding: calc(env(safe-area-inset-top) + 8px) 12px 12px; overflow-y: auto; }
+.exp-head { display: flex; justify-content: space-between; align-items: center; font-size: 14px; margin-bottom: 8px; }
+.exp-head b { color: var(--gold); }
+#exp-canvas { width: 100%; max-width: 900px; margin: 0 auto; aspect-ratio: 192 / 112; image-rendering: pixelated;
+  border: 1px solid var(--line); border-radius: 6px; cursor: pointer; touch-action: manipulation; }
+.exp-msg { min-height: 3.2em; margin: 10px 0 4px; line-height: 1.45; font-size: 15px; }
+.exp-bag { display: flex; gap: 8px; flex-wrap: wrap; }
+.exp-bag button { width: 78px; margin: 0; padding: 6px 4px; display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.exp-bag button img { width: 40px; height: 40px; image-rendering: pixelated; }
+.exp-bag button small { font-size: 10px; line-height: 1.1; }
+.exp-bag button.sel { border-color: var(--gold); border-width: 2px; background: #7a6326; }

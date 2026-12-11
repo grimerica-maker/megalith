@@ -1,5 +1,6 @@
 // Megalith client: draws the island and talks to the server.
 import * as raidUI from './raid.js';
+import { openExpedition, initExpedition } from './expedition.js';
 const $ = (id) => document.getElementById(id);
 
 const COLORS = {
@@ -141,6 +142,16 @@ function buildIslandImage() {
   islandImage = { canvas: off, ox, oy };
 }
 
+// The sea-gate of a drowned temple: two broken columns and a lintel, with surf at the foot.
+function drawRuin([tx, ty]) {
+  const g = ctx, b = ty + TH / 2;
+  const block = (x, y, w, h, c) => { g.fillStyle = '#3e3a35'; g.fillRect(tx + x - 0.5, b + y - 0.5, w + 1, h + 1); g.fillStyle = c; g.fillRect(tx + x, b + y, w, h); };
+  block(-7, -12, 3, 12, '#a49a8a'); block(4, -9, 3, 9, '#a49a8a'); block(-8, -14, 12, 2, '#c2b8a6');
+  g.fillStyle = '#120c08'; g.fillRect(tx - 4, b - 10, 8, 10);
+  g.fillStyle = 'rgba(200,230,240,.8)'; for (let k = -9; k <= 9; k += 3) g.fillRect(tx + k, b + 1 + (k % 2 ? 1 : 0), 2, 1);
+  g.fillStyle = '#ffb070'; g.fillRect(tx - 1, b - 5, 2, 2); // a faint glow inside
+}
+
 // A House megalith, drawn in a few chunky pixels, growing with each finished stage.
 function drawMegalith(wk, [tx, ty], color) {
   const g = ctx, st = wk.stage;
@@ -221,6 +232,7 @@ function draw() {
     }
   }
   for (const wk of world.works || []) drawMegalith(wk, tileTop(wk.x, wk.y), houseColor[wk.house]);
+  for (const ex of world.expeditions || []) drawRuin(tileTop(ex.x, ex.y));
   for (const p of world.plots) { // player plots: a hut with a House banner. Priesthood strongholds: a dark tower.
     const [cx, cy] = tileTop(p.x, p.y);
     if (p.npc) {
@@ -360,6 +372,8 @@ function renderPanel() {
   const plotHere = world.plots.find((p) => p.x === selected.x && p.y === selected.y);
   const workHere = (world.works || []).find((w) => w.x === selected.x && w.y === selected.y);
   if (workHere) { renderWorkPanel(workHere); return; }
+  const expHere = (world.expeditions || []).find((e) => e.x === selected.x && e.y === selected.y);
+  if (expHere) { renderExpeditionPanel(expHere); return; }
   const crew = world.crews.find((c) => c.x === selected.x && c.y === selected.y);
   const yields = terrain.yields ? `Gives <b>${RES_LABEL[terrain.yields].toLowerCase()}</b>.` : 'Nothing to gather.';
   info.innerHTML = `<span class="label">${terrain.label}</span> · ${region.name} lands · ${selected.x},${selected.y}<br>${yields}` +
@@ -384,7 +398,10 @@ function renderPanel() {
   }
   if (plotHere && plotHere.id === me.id) {
     const wk = me.work;
-    acts.innerHTML = crewSummary() + (wk ? `<button class="crew-link" data-x="${wk.x}" data-y="${wk.y}">Your House's megalith: ${wk.stones} stones <small>${wk.next ? wk.next.name : 'finished'} →</small></button>` : '');
+    const ex = (world.expeditions || []).find((e) => e.house === me.house);
+    const exSt = ex && (me.expeditions || []).find((e) => e.id === ex.id);
+    acts.innerHTML = crewSummary() + (wk ? `<button class="crew-link" data-x="${wk.x}" data-y="${wk.y}">Your House's megalith: ${wk.stones} stones <small>${wk.next ? wk.next.name : 'finished'} →</small></button>` : '') +
+      (ex ? `<button class="crew-link" data-x="${ex.x}" data-y="${ex.y}">Expedition: ${ex.title} <small>${exSt && exSt.status === 'done' ? 'explored' : exSt && exSt.status === 'active' ? 'under way' : 'unexplored'} →</small></button>` : '');
     wireCrewLinks();
     return;
   }
@@ -424,6 +441,27 @@ function renderPanel() {
           : `Crew changed. Now ${crewSize} on this ${terrain.label.toLowerCase()}.`);
     update();
   }
+}
+
+// An expedition entrance: what it is, and the way in.
+function renderExpeditionPanel(site) {
+  const info = $('tile-info'), acts = $('tile-actions');
+  const st = (me.expeditions || []).find((e) => e.id === site.id) || { status: 'new' };
+  const house = world.houses.find((h) => h.id === site.house);
+  info.innerHTML = `<span class="label">${site.title}</span> · ${house.name} shore<br>${escapeHtml(st.blurb || '')}`;
+  if (site.house !== me.house) {
+    acts.innerHTML = '<p class="hint">The same temple can be reached from your own House\'s shore. Look for the broken columns on your coast.</p>';
+    return;
+  }
+  const label = st.status === 'new' ? 'Set out <small>1 move · can be finished any day</small>'
+    : st.status === 'active' ? 'Go back in <small>free</small>' : 'Walk the halls again <small>explored</small>';
+  acts.innerHTML = `<button id="exp-go">${label}</button>`;
+  $('exp-go').disabled = st.status === 'new' && me.movesLeft < 1;
+  $('exp-go').onclick = async () => {
+    try {
+      await openExpedition(site.id, async () => { me = await api('/api/me'); renderHud(); renderPanel(); });
+    } catch (e) { say($('panel-msg'), e.message, true); }
+  };
 }
 
 // A House's megalith: progress, what each stage gives, and the haul button for your own House.
@@ -644,6 +682,7 @@ async function start() {
   }, 60_000);
 }
 
+initExpedition();
 start();
 
 
@@ -772,6 +811,9 @@ const CODEX = [
     '<b>Haul a great stone</b>: 1 move, 20 stone and 5 timber. Everyone in your House adds to the same monument, and you can raise it alone if you have to.<br><br>' +
     '<b>Each finished stage helps the whole House, for the rest of the season:</b><br>' +
     '8 stones, the foundation: gathering +5%.<br>20, the stone ring: 2 extra walls against every disaster.<br>36, the pillars: everyone sees where the next disaster lands.<br>56, the lintels: gathering +10% more.<br>80, the sky stone: counts the most when the Flood comes.'],
+  ['Expeditions', 'Ruins lie along the coast: look for broken columns at the water\'s edge on your House\'s shore (or tap your hut and follow the link).<br><br>' +
+    'Setting out costs 1 move. After that, come and go as you like until you finish. Tap things in a room to look at them, take them or go through them. Tap something in your bag, then tap something in the room to use it there. Everything you need is in the rooms.<br><br>' +
+    'Each expedition pays out once, and brings back a fragment of the hidden story.'],
   ['Fortifying', 'Fortifying costs a move and 3 stone and adds one wall. Walls are kept for the whole season. Each weekly disaster needs more of them to hold: 3 for the first, then 6, 9 and so on. The red bar at the top shows what the next one needs and what you have.'],
   ['Houses', 'There are four Houses, named for the kings of Atlantis: Atlas, Gadeirus, Mneseus and Azaes. Each holds a quarter of the island, and every quarter has the same land. Work with your House; compete with the others.'],
   ['Raids', 'Tap a rival House\'s hut on the island to raid it. A raid costs one of your 3 moves and gives you 5 catapult shots at their real settlement: boulders smash timber, fire pots burn wooden buildings, and the orichalcum bolt pierces stone. Drag back and let go to fire. Their towers shoot back at your catapult. Every building you knock down adds to your loot, and toppling their banner sends their villagers running. Shelters and seed vaults can never be damaged, new players are shielded for two weeks, and peaceful mode means no raiding and no being raided.<br><br>' +
