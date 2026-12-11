@@ -43,6 +43,12 @@ test('the away report covers everything since you last looked, including raids o
     assert.ok(!again.report.some((r) => /raided your settlement/.test(r.text)));
     const world = await fetch(`http://localhost:${port}/api/world`);
     assert.equal(world.status, 200);
+    assert.equal((await world.json()).rivers.length, 12);
+    // Music streams in pieces (Safari asks for byte ranges before it will play).
+    const part = await fetch(`http://localhost:${port}/assets/snd-waves.mp3`, { headers: { range: 'bytes=0-1' } });
+    assert.equal(part.status, 206);
+    assert.equal(part.headers.get('content-type'), 'audio/mpeg');
+    assert.equal((await part.arrayBuffer()).byteLength, 2);
   } finally {
     srv.kill();
     rmSync(dir, { recursive: true, force: true });
