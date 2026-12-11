@@ -24,6 +24,9 @@ export const ITEMS = {
   hook: { label: 'Bronze hook', icon: 'hook' },
   grapnel: { label: 'Rope and hook', icon: 'grapnel' },
   mirror: { label: 'Bronze mirror', icon: 'mirror' },
+  stick: { label: 'Digging stick', icon: 'stick' },
+  jar3: { label: 'Small jar (3)', icon: 'jar3' },
+  jar5: { label: 'Big jar (5)', icon: 'jar5' },
 };
 
 const SIGNS = ['Lion', 'Water-bearer', 'Bull', 'Scorpion'];
@@ -325,6 +328,162 @@ export const EXPEDITIONS = {
       },
     },
   },
+  'watchers-hill': {
+    id: 'watchers-hill',
+    title: 'The Watchers\' Hill',
+    blurb: 'A ring of standing stones on a bare hilltop. Shepherds will not sleep there. They say the stones watch the sky, and that something is buried under one of them.',
+    sites: sitesFrom([22, 15]),
+    start: 'circle',
+    prize: 'the star stone',
+    reward: { stone: 20, timber: 10, food: 10, ore: 6 },
+    fragment: {
+      title: 'The Star Stone',
+      text: 'The watchers kept a stone map of the sky under their hill. On it, the red star is cut over the third stone of the ring, with a mark beside it for every turn of the heavens since it last came: many, many marks, and room for only one more.',
+    },
+    // Pouring between the jars, with one jar picked and the other tapped in the bag.
+    bagUse: (s, from, to) => {
+      const cap = { jar3: 3, jar5: 5 };
+      if (!cap[from] || !cap[to]) return null;
+      const f = s.flags[from] || 0, t = s.flags[to] || 0;
+      if (!f) return `The ${ITEMS[from].label.toLowerCase().replace(/ \(.*/, '')} is empty.`;
+      const moved = Math.min(f, cap[to] - t);
+      if (!moved) return `The ${ITEMS[to].label.toLowerCase().replace(/ \(.*/, '')} is already full.`;
+      s.flags[from] = f - moved; s.flags[to] = t + moved;
+      return `You pour ${moved} ${moved === 1 ? 'measure' : 'measures'} across. Small jar: ${s.flags.jar3 || 0} of 3. Big jar: ${s.flags.jar5 || 0} of 5.`;
+    },
+    scenes: {
+      circle: {
+        name: 'The ring of stones',
+        intro: 'A ring of tall stones on a windswept hilltop. One stone in front has a round hole bored right through it. A cold campfire, and a heap of stones that someone piled up on purpose.',
+        bg: 'hill',
+        env: (s) => ({ night: !!s.flags.night }),
+        props: {
+          fire: {
+            sprite: (s) => (s.flags.night ? 'px:campfire_lit' : 'px:campfire'), x: 1.4, y: 5, w: 1.1, h: 1, light: true,
+            tap: (s) => {
+              s.flags.night = !s.flags.night;
+              return s.flags.night
+                ? 'You light the fire and wait. The sun goes down, and the stars come out over the ring.'
+                : 'You sleep by the fire. When you wake the sun is up and the stars are gone.';
+            },
+          },
+          sight: {
+            sprite: 'px:holed_stone', x: 3.4, y: 3.4, w: 1.1, h: 2.6,
+            tap: (s) => (s.flags.night
+              ? 'You put your eye to the hole. Framed in it, low in the sky, is the red star, standing right over the third stone of the ring.'
+              : 'You put your eye to the hole. Only empty daytime sky. Whatever it was made to show, it shows at night.'),
+          },
+          ...Object.fromEntries([1, 2, 3, 4].map((n) => [`stone${n}`, {
+            sprite: 'px:standing', x: 4.6 + n * 1.35, y: 1.8, w: 0.8, h: 3.6,
+            tap: (s) => {
+              if (n === 3 && s.flags.dug) { s.scene = 'well'; return null; }
+              return `The ${['first', 'second', 'third', 'fourth'][n - 1]} stone of the ring, taller than three people, worn smooth by the wind.`;
+            },
+            use: {
+              stick: (s) => {
+                if (n !== 3) return 'You dig at the foot of the stone. Only earth and roots.';
+                s.flags.dug = true;
+                return 'You dig at the foot of the third stone. Under a hand of earth: a slab, and under the slab, steps going down.';
+              },
+            },
+          }])),
+          steps: {
+            sprite: 'px:hole', x: 7.25, y: 5.4, w: 1.1, h: 0.6,
+            show: (s) => !!s.flags.dug,
+            tap: (s) => { s.scene = 'well'; return null; },
+          },
+          cairn: {
+            sprite: 'px:cairn', x: 10.6, y: 4.7, w: 1.2, h: 1.3,
+            tap: (s) => {
+              if (s.flags.stickTaken) return 'A heap of stones. Nothing else in it.';
+              s.flags.stickTaken = true; give(s, 'stick');
+              return 'Wedged between the stones of the heap: a hardwood digging stick, its point blackened in a fire.';
+            },
+          },
+        },
+      },
+      well: {
+        name: 'The well room',
+        intro: 'A low room under the hill. A spring trickles out of the wall. In the middle, a stone basin, and beyond it a door with no handle. Two clay jars stand by the spring.',
+        props: {
+          up: {
+            sprite: 'px:arch', x: 0.2, y: 3, w: 1.3, h: 3,
+            tap: (s) => { s.scene = 'circle'; return null; },
+          },
+          jars: {
+            sprite: 'px:jars', x: 2, y: 4.9, w: 1.3, h: 1.1,
+            show: (s) => !s.flags.jarsTaken,
+            tap: (s) => { s.flags.jarsTaken = true; give(s, 'jar3'); give(s, 'jar5'); s.flags.jar3 = 0; s.flags.jar5 = 0; return 'Two clay jars. The small one is marked with three lines, the big one with five. You take both.'; },
+          },
+          spring: {
+            sprite: 'px:spring', x: 3.4, y: 1.6, w: 1, h: 3.4, light: true,
+            tap: () => 'Clear water runs out of a crack in the wall and away through a grate in the floor.',
+            use: {
+              jar3: (s) => { s.flags.jar3 = 3; return 'You fill the small jar. 3 of 3.'; },
+              jar5: (s) => { s.flags.jar5 = 5; return 'You fill the big jar. 5 of 5.'; },
+            },
+          },
+          drain: {
+            sprite: 'px:grate', x: 4.6, y: 5.6, w: 1.2, h: 0.4,
+            tap: () => 'A grate in the floor. The spring drains away through it.',
+            use: {
+              jar3: (s) => { s.flags.jar3 = 0; return 'You empty the small jar down the drain.'; },
+              jar5: (s) => { s.flags.jar5 = 0; return 'You empty the big jar down the drain.'; },
+            },
+          },
+          carving: {
+            sprite: 'px:tablet_wall', x: 6.2, y: 1, w: 1.6, h: 1.4,
+            tap: () => 'Carved over the basin: four short lines, then a door. Under it, smaller: "Not three. Not five. Four, and the door will know."',
+          },
+          basin: {
+            sprite: (s) => (s.flags.wellOpen ? 'px:basin_full' : s.flags.basin ? 'px:basin_some' : 'px:basin'), x: 6.2, y: 4.3, w: 1.7, h: 1.7,
+            tap: (s) => (s.flags.wellOpen ? 'The basin holds exactly four measures.' : `A stone basin with a line cut inside it. It holds ${s.flags.basin || 0} ${s.flags.basin === 1 ? 'measure' : 'measures'} of water.`),
+            use: Object.fromEntries(['jar3', 'jar5'].map((j) => [j, (s) => {
+              if (s.flags.wellOpen) return 'The basin is full to the line already.';
+              const n = s.flags[j] || 0;
+              if (!n) return 'The jar is empty.';
+              s.flags[j] = 0;
+              const b = (s.flags.basin || 0) + n;
+              if (b > 4) { s.flags.basin = 0; return `You pour in ${n}. The water rises past the line and the whole basin drains away with a gurgle. Too much.`; }
+              s.flags.basin = b;
+              if (b === 4) { s.flags.wellOpen = true; return 'You pour, and the water settles exactly on the line. Somewhere a weight shifts, and the door beyond the basin grinds open.'; }
+              return `You pour in ${n}. The basin holds ${b} ${b === 1 ? 'measure' : 'measures'} now, still below the line.`;
+            }])),
+          },
+          door: {
+            sprite: (s) => (s.flags.wellOpen ? 'px:arch' : 'px:stone_door'), x: 9.2, y: 2.2, w: 2.2, h: 3.8, back: true,
+            tap: (s) => {
+              if (s.flags.wellOpen) { s.scene = 'vault'; return null; }
+              return 'A stone door with no handle and no keyhole. A channel runs to it from the basin.';
+            },
+          },
+        },
+      },
+      vault: {
+        name: 'The star vault',
+        intro: 'A small round room. On a low plinth in the middle lies a flat stone, carved all over.',
+        props: {
+          back: {
+            sprite: 'px:arch', x: 0.2, y: 3, w: 1.3, h: 3,
+            tap: (s) => { s.scene = 'well'; return null; },
+          },
+          bones: {
+            sprite: 'px:shards', x: 3, y: 5.5, w: 1.6, h: 0.5,
+            tap: () => 'Old bones and a broken staff. A watcher who stayed with the stone to the end.',
+          },
+          star: {
+            sprite: 'px:star_stone', x: 5.4, y: 3.8, w: 1.8, h: 1.4, light: true,
+            show: (s) => !s.done,
+            tap: (s) => { s.done = true; return 'A map of the sky cut in stone. The ring of the hill is carved around its edge, and over the third stone, the red star. Beside it, row after row of small marks. You lift it, carefully, and carry it out into the light.'; },
+          },
+          plinth: {
+            sprite: 'px:plinth', x: 5.2, y: 5.1, w: 2.2, h: 0.9, back: true,
+            tap: () => 'A low stone plinth.',
+          },
+        },
+      },
+    },
+  },
 };
 
 export function allSites() {
@@ -353,7 +512,8 @@ export function view(exp, s, message = null) {
     id: exp.id, title: exp.title, scene: s.scene, sceneName: sc.name, intro: sc.intro, bg: sc.bg || 'wall',
     stars: s.scene === 'mouth' && s.flags.mirrorSet ? STAR_LAYOUT : null,
     dark: sc.dark ? sc.dark(s) : false, lit: s.items.includes('lit'),
-    props, items: s.items.map((i) => ({ id: i, ...ITEMS[i] })),
+    env: sc.env ? sc.env(s) : {},
+    props, items: s.items.map((i) => ({ id: i, ...ITEMS[i], ...(i === 'jar3' || i === 'jar5' ? { label: `${ITEMS[i].label.replace(/ \(.*/, '')}: ${s.flags[i] || 0} of ${i === 'jar3' ? 3 : 5}`, level: (s.flags[i] || 0) / (i === 'jar3' ? 3 : 5) } : {}) })),
     message, done: s.done, signs: SIGNS,
     fragment: s.done ? exp.fragment : null, reward: exp.reward,
   };
@@ -397,7 +557,8 @@ export function act(db, playerId, id, propId, itemId, now = Date.now()) {
     if (!itemId || !s.items.includes(itemId) || !s.items.includes(other)) fail('You are not carrying that.');
     const key = [itemId, other].sort().join('+');
     const fn = Object.values(exp.scenes).map((x) => x.combine && x.combine[key]).find(Boolean);
-    msg = fn ? fn(s) : `The ${ITEMS[itemId].label.toLowerCase()} and the ${ITEMS[other].label.toLowerCase()} don't go together.`;
+    const custom = !fn && exp.bagUse ? exp.bagUse(s, itemId, other) : null;
+    msg = fn ? fn(s) : custom || `The ${ITEMS[itemId].label.toLowerCase()} and the ${ITEMS[other].label.toLowerCase()} don't go together.`;
     save(db, playerId, id, s);
     return view(exp, s, msg);
   }

@@ -90,6 +90,102 @@ export const MYTHS = [
 
   tablet('last-tablet', 'The warning tablet', ['◠', '✕', '≈', '↺', '⋔', '▲'], ['☾', '⊕', '◉'],
     'The warning tablet: "The sky burns, the waters return, the people go to the mountain."'),
+  // ---------- more myths: days 15 to 34 ----------
+  riddle('two-pillars', 'The two pillars', 'From an old historian, about the children of the first men',
+    'They were the first to study the order of the heavens. They had been told the world would be destroyed twice: once by the force of fire, and once by a great deal of water. So they made two pillars, one of brick and one of stone, and carved all they had learned on both.',
+    'Why make one pillar of brick and one of stone?',
+    ['To show how rich they were', 'So that one would survive, whichever came: fire or water', 'Because they ran out of stone', 'One for each of their two kings'],
+    1, 'The two pillars: brick lasts through fire, stone lasts through water. Write it down twice, in both.'),
+
+  tablet('sun-turns', 'The turning sun tablet', ['☼', '⇅', '⊕', '≈'], ['☾', '✶', '▲'],
+    'The turning sun tablet: "The sun; it turns over; the earth; the waters."'),
+
+  riddle('buried-writings', 'The buried writings', 'From a Babylonian priest\'s account of the ten kings before the flood',
+    'Before the flood, a god came to the king in a dream and told him to take every writing, the beginnings and the middles and the ends, and bury them in the City of the Sun. Then he was to build a ship. When the waters went down, the few who lived went back to that city and dug the writings up again.',
+    'What did the survivors go back for, once the waters had gone?',
+    ['Their cattle', 'The writings buried in the City of the Sun', 'The king\'s gold', 'The ship\'s timbers'],
+    1, 'The buried writings: before the flood, bury what you know in the City of the Sun. Afterwards, dig it up.'),
+
+  riddle('broken-pillar', 'The broken pillar', 'An old story from far in the east',
+    'A giant in a rage threw himself against the mountain that held up the sky. The mountain broke. The sky tilted toward the northwest, and the sun, moon and stars slid that way and have moved that way ever since. The earth sank at the southeast, and all the great rivers have run to the southeast ever since.',
+    'According to the story, what moved when the pillar broke?',
+    ['Only the rivers', 'The sky and the earth both tipped', 'Only the giant', 'Nothing at all'],
+    1, 'The broken pillar: the sky tipped one way and the land tipped the other. The stars slid; the rivers changed course.'),
+
+  tablet('seed-years', 'The seed-store tablet', ['◉', '⌂', '∴', '↺'], ['≈', '✕', '⊓'],
+    'The seed-store tablet: "The seed in the house for many years; it returns."'),
+
+  riddle('mending-sky', 'Mending the sky', 'From the same eastern tradition',
+    'After the pillar broke, fire burned without stopping and water flooded without end. A goddess melted stones of five colours and patched the hole in the sky. Then she cut the four legs from a great sea turtle and set them at the four corners of the earth, to hold the sky up again.',
+    'What did she use to hold up the four corners?',
+    ['The stones of five colours', 'The legs of a great sea turtle', 'Four mountains', 'Her own arms'],
+    1, 'Mending the sky: a hole had to be patched and the corners propped. Something had knocked the heavens loose.'),
+
+  riddle('five-suns', 'The five suns', 'From a people of the southern highlands',
+    'They counted the ages of the world as suns. The first sun ended when jaguars devoured the people. The second ended in a great wind. The third ended in a rain of fire. The fourth ended in a flood, and the people became fish. We live under the fifth sun, and it too will end.',
+    'How many times has the world ended before the age we live in?',
+    ['Once', 'Twice', 'Four times', 'Never'],
+    2, 'The five suns: four worlds already ended, by beasts, wind, fire rain and flood. The fifth will end too.'),
+
+  tablet('gate-fire', 'The sky-gate tablet', ['⊓', '◠', '✶', '✕'], ['⋔', '◉', '▲'],
+    'The sky-gate tablet: "The gate of the sky; the star; fire."'),
+
+  riddle('wooden-people', 'The wooden people', 'From a book of the makers, written far to the south',
+    'The makers first carved people out of wood. They talked and multiplied, but they had no hearts and no memory, and they forgot who had made them. So a flood was sent: a black rain fell by day and by night, and even their own pots and grinding stones rose up against them.',
+    'Why were the wooden people destroyed?',
+    ['They were too strong', 'They forgot who made them', 'Their wood rotted', 'They went to war'],
+    1, 'The wooden people: a people with no memory was washed away. Forgetting is how a world ends unready.'),
+
+  riddle('changed-star', 'The star that changed', 'From a Roman writer quoting older records',
+    'In the time of King Ogyges, the bright star that shines at evening changed its colour, its size, its shape and its course. Nothing like it had been seen before, and nothing like it since. And in that same king\'s time, the great flood came.',
+    'What did people see in the sky in Ogyges\' time?',
+    ['A star changed its colour, size, shape and path', 'The moon disappeared', 'The sun stood still for a day', 'Nothing unusual'],
+    0, 'The star that changed: a light in the sky changed its course, and in the same reign the flood came.'),
+
+  tablet('people-forget', 'The forgetting tablet', ['⋔', '∴', '↺', '≈'], ['⌂', '☼', '⊓'],
+    'The forgetting tablet: "The people; many years; it returns; the waters."'),
+
+  riddle('long-winter', 'The long winter', 'From the songs of the far north',
+    'Before the end come three winters with no summer between them. Snow drives from every side and the sun gives no warmth. Then the wolf swallows the sun, the stars fall out of the sky, the mountains shake, and the sea rushes up over the land.',
+    'How many winters come with no summer between?',
+    ['One', 'Two', 'Three', 'Seven'],
+    2, 'The long winter: three winters with no summer, then the stars fall and the sea comes over the land.'),
+
+  riddle('races-of-men', 'The races of men', 'From an old Greek poet',
+    'The gods made a race of gold, who lived like gods and passed away as if falling asleep. Then a race of silver, lesser, who would not honour the gods and were put away. Then a race of bronze, fierce and strong, who destroyed each other. Then a race of heroes. Last came the race of iron, who work and suffer by day and night. That is the race the poet lived among.',
+    'Which race did the poet say he lived among?',
+    ['Gold', 'Silver', 'Bronze', 'Iron'],
+    3, 'The races of men: one people after another, each ended and replaced. We are not the first.'),
+
+  tablet('moon-count', 'The moon-count tablet', ['☾', '∴', '✶', '↺'], ['◠', '⊕', '⌂'],
+    'The moon-count tablet: "The moon; many years; the star; it returns."'),
+
+  riddle('one-survivor', 'The one who lived', 'From an old island chronicle in the far west',
+    'Before the flood, a woman sailed west with her people to find a land the waters would not reach. They found the island, and the flood found them. Of all of them, one man lived: he hid in a cave high on a mountain, and he lived on for thousands of years, so that someone would remember.',
+    'Where did the one survivor hide?',
+    ['On a ship', 'In a cave high on a mountain', 'At the bottom of a lake', 'In a stone tower'],
+    1, 'The one who lived: they sailed to escape and were caught anyway. The one who climbed survived to remember.'),
+
+  riddle('three-birds', 'The three birds', 'From the clay tablets of the man who survived the flood',
+    'When the boat came to rest on the mountain, he waited seven days. Then he sent out a dove. It flew off, found no place to land, and came back. He sent out a swallow; it came back too. Then he sent out a raven. The raven saw the waters going down. It ate, it circled, and it did not come back.',
+    'Which bird showed him the waters had gone down?',
+    ['The dove', 'The swallow', 'The raven', 'None of them'],
+    2, 'The three birds: the bird that did not come back was the one that found dry land.'),
+
+  tablet('fire-mountain', 'The fire-mountain tablet', ['✕', '▲', '⋔', '⌂'], ['◉', '≈', '☾'],
+    'The fire-mountain tablet: "Fire on the mountain; the people; the house."'),
+
+  riddle('muddy-sea', 'The sea of mud', 'From the Greek story of the island kingdom',
+    'In a single day and night of misfortune, the island kingdom sank beneath the sea and was gone. And so the sea in those parts could not be crossed or explored, because of the shallow mud the island left behind as it settled.',
+    'Why could ships not cross that sea afterwards?',
+    ['Sea monsters guarded it', 'Shallow mud, left where the island sank', 'It froze over', 'The gods forbade it'],
+    1, 'The sea of mud: an island kingdom gone in a day and a night, leaving shoals no ship could cross.'),
+
+  tablet('earth-flip', 'The earth-flip tablet', ['⊕', '⇅', '≈', '▲', '⋔'], ['✶', '☼', '⊓'],
+    'The earth-flip tablet: "The earth turns over; the waters to the mountain; the people."'),
+
+  tablet('great-warning', 'The great warning', ['✶', '↺', '⊕', '⇅', '≈', '▲'], ['☾', '◉', '⌂'],
+    'The great warning: "The star returns; the earth turns over; the waters reach the mountain."'),
 ];
 
 // Today's myth for a given season day (1-based). The list loops if the season is longer.
