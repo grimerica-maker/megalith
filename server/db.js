@@ -162,6 +162,7 @@ export function migrate(db) {
     'ALTER TABLE players ADD COLUMN reminders INTEGER NOT NULL DEFAULT 0',
     'ALTER TABLE players ADD COLUMN remind_token TEXT',
     'ALTER TABLE players ADD COLUMN reminded_day TEXT',
+    'ALTER TABLE players ADD COLUMN party_day TEXT',
     'ALTER TABLE players ADD COLUMN last_seen INTEGER',
   ]) {
     try { db.exec(sql); } catch { /* already there */ }

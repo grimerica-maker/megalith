@@ -14,8 +14,8 @@ export const BUILDINGS = {
     job: 'Solid cover against raids.' },
   home: { label: 'Home', icon: '⌂', cost: { timber: 4, stone: 2 }, hp: 30, density: 1, flammable: true,
     job: 'Houses 2 more villagers.' },
-  granary: { label: 'Granary', icon: '❖', cost: { timber: 4, stone: 2 }, hp: 35, density: 1.2, flammable: true,
-    job: 'Keeps 50 food safe from raiders.' },
+  granary: { label: 'Granary', icon: '❖', cost: { timber: 4, stone: 2 }, hp: 35, density: 1.2, flammable: true, limit: 6,
+    job: 'Holds 100 more of every resource, and keeps 50 food safe from raiders.' },
   workshop: { label: 'Workshop', icon: '⚒', cost: { timber: 3, stone: 3 }, hp: 35, density: 1.2, flammable: true,
     job: 'Villagers gather 10% faster; 15% if next to a granary.' },
   tower: { label: 'Tower', icon: '♜', cost: { stone: 6, timber: 2 }, hp: 60, density: 2.5,
@@ -78,6 +78,13 @@ export function gatherBonus(cells) {
     bonus += besideGranary ? 0.15 : 0.1;
   }
   return Math.min(bonus, 0.6);
+}
+
+// How much of each resource the stores can hold. Gathering stops filling a store once it is full.
+export const STORE_BASE = 150;
+export const STORE_PER_GRANARY = 100;
+export function storeCap(cells) {
+  return STORE_BASE + STORE_PER_GRANARY * cells.filter((c) => c.kind === 'granary').length;
 }
 
 export function protectedFood(cells) {

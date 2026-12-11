@@ -86,9 +86,9 @@ export function damage(dis, fortify, cells, stock, r) {
 export const FLOOD = {
   walls: 2, stage: 25, shelter: 40, vault: 25, hauled: 3, lore: 4, secrets: 8,
   tiers: [
-    { at: 200, id: 'unbroken', label: 'Unbroken', keep: 0.5, villagers: 1, text: 'The sea broke on your walls and fell back. Your people walked out of the shelter into a changed world, with their stores and their tools.' },
-    { at: 110, id: 'survived', label: 'Survived', keep: 0.3, villagers: 0.75, text: 'The water came over the walls, but your people lived. Some stores were saved.' },
-    { at: 50, id: 'scattered', label: 'Scattered', keep: 0.15, villagers: 0.5, text: 'The flood took most of what you had. The survivors found each other on the high ground.' },
+    { at: 800, id: 'unbroken', label: 'Unbroken', keep: 0.5, villagers: 1, text: 'The sea broke on your walls and fell back. Your people walked out of the shelter into a changed world, with their stores and their tools.' },
+    { at: 400, id: 'survived', label: 'Survived', keep: 0.3, villagers: 0.75, text: 'The water came over the walls, but your people lived. Some stores were saved.' },
+    { at: 120, id: 'scattered', label: 'Scattered', keep: 0.15, villagers: 0.5, text: 'The flood took most of what you had. The survivors found each other on the high ground.' },
     { at: 0, id: 'lost', label: 'Washed away', keep: 0.05, villagers: 0, text: 'The sea took everything. A handful of people were found clinging to the hills, and they start again.' },
   ],
 };

@@ -79,13 +79,19 @@ export function incomeOf(db, playerId) {
   return out;
 }
 
+export function storeCapOf(db, playerId) {
+  return town.storeCap(cellsOf(db, playerId));
+}
+
 export function settle(db, playerId, now = Date.now()) {
   const p = getPlayer(db, playerId);
   if (!p) return null;
   const hours = Math.max(0, (now - p.settled_at) / HOUR);
   if (hours > 0) {
+    const cap = storeCapOf(db, playerId);
     for (const [res, perHour] of Object.entries(incomeOf(db, playerId))) {
-      db.prepare(`UPDATE players SET ${res} = ${res} + ? WHERE id = ?`).run(perHour * hours, playerId);
+      // Fill up to the store's limit; never take away what loot or salvage put above it.
+      db.prepare(`UPDATE players SET ${res} = MAX(${res}, MIN(?, ${res} + ?)) WHERE id = ?`).run(cap, perHour * hours, playerId);
     }
   }
   db.prepare('UPDATE players SET settled_at = ? WHERE id = ?').run(now, playerId);
@@ -309,20 +315,25 @@ export function fortify(db, playerId, now = Date.now()) {
   return getPlayer(db, playerId);
 }
 
+const andList = (a) => (a.length > 1 ? `${a.slice(0, -1).join(', ')} and ${a[a.length - 1]}` : a[0]);
+
 // Move: haul a great stone to your House's megalith. Costs stone and timber (for the sledge and rollers).
-export function haul(db, playerId, now = Date.now()) {
+export function haul(db, playerId, now = Date.now(), { party = false } = {}) {
   const p = settle(db, playerId, now);
   if (!p.house) fail('Join a House first.');
-  const need = works.HAUL_COST;
+  const need = party ? works.PARTY_COST : works.HAUL_COST;
+  if (party && p.party_day === gameDay(now)) fail('Your work party already went out today. Send another after dawn.');
   for (const [res, n] of Object.entries(need)) {
-    if (p[res] < n) fail(`Hauling a great stone takes ${need.stone} stone and ${need.timber} timber. You have ${Math.floor(p.stone)} stone and ${Math.floor(p.timber)} timber.`);
+    if (p[res] < n) fail(`${party ? 'A work party needs' : 'Hauling a great stone takes'} ${andList(Object.entries(need).map(([r, k]) => `${k} ${r}`))}. You have ${andList(Object.keys(need).map((r) => `${Math.floor(p[r])} ${r}`))}.`);
   }
   const before = works.stonesOf(db, p.house);
-  spendMove(db, p, now);
-  db.prepare('UPDATE players SET stone = stone - ?, timber = timber - ?, hauled = hauled + 1 WHERE id = ?').run(need.stone, need.timber, playerId);
+  if (party) db.prepare('UPDATE players SET party_day = ? WHERE id = ?').run(gameDay(now), playerId);
+  else spendMove(db, p, now);
+  db.prepare('UPDATE players SET stone = stone - ?, timber = timber - ?, food = food - ?, hauled = hauled + 1 WHERE id = ?')
+    .run(need.stone || 0, need.timber || 0, need.food || 0, playerId);
   const after = before + 1;
   const house = HOUSES.find((h) => h.id === p.house);
-  log(db, playerId, `You hauled a great stone to the ${house.name}'s megalith. It now has ${after}.`, now);
+  log(db, playerId, `${party ? 'Your work party' : 'You'} hauled a great stone to the ${house.name}'s megalith. It now has ${after}.`, now);
   const was = works.stageOf(before), is = works.stageOf(after);
   if (is > was) {
     const st = works.STAGES[is - 1];
@@ -393,7 +404,8 @@ export function playerView(db, playerId, now = Date.now()) {
     dragon: season.dragonView(gameDay(now), blocks.some((b) => b.kind === 'observatory') || works.seesOmens(works.houseStage(db, p.house))),
     work: p.house ? works.view(db, p.house) : null,
     wallsBonus: works.extraWalls(works.houseStage(db, p.house)),
-    hauled: p.hauled, haulCost: works.HAUL_COST,
+    hauled: p.hauled, haulCost: works.HAUL_COST, storeCap: storeCapOf(db, playerId),
+    partyCost: works.PARTY_COST, partyReady: p.party_day !== gameDay(now),
     crews, idle: p.villagers - crews.reduce((a, c) => a + c.villagers, 0), income, blocks, report,
   };
 }

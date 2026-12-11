@@ -4,6 +4,8 @@
 import { HOUSES } from './world.js';
 
 export const HAUL_COST = { stone: 20, timber: 5 };
+// Once a day, a work party can haul a stone without a move, if the stores can feed and equip it.
+export const PARTY_COST = { stone: 60, timber: 20, food: 30 };
 
 // Stones needed to finish each stage (running totals), and what it gives every member of the House.
 export const STAGES = [
