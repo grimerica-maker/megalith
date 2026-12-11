@@ -228,23 +228,53 @@ function drawMegalith(wk, [tx, ty], color) {
   try { drawMegalithAt(g, st, cx, base, color); } finally { g.restore(); }
 }
 function drawMegalithAt(g, st, cx, base, color) {
-  const stone = '#b9b0a3', dark = '#6e665e', light = '#ddd5c8';
-  const block = (x, y, w, h, c = stone) => { g.fillStyle = dark; g.fillRect(cx + x - 0.5, base + y - 0.5, w + 1, h + 1); g.fillStyle = c; g.fillRect(cx + x, base + y, w, h); };
-  if (st === 0) { // a marked site: stakes and a few stones waiting
-    g.fillStyle = color; g.fillRect(cx - 1, base - 10, 1, 8);
-    g.beginPath(); g.moveTo(cx, base - 10); g.lineTo(cx + 5, base - 8); g.lineTo(cx, base - 6); g.fill();
-    block(-7, -3, 3, 2); block(4, -2, 3, 2); block(-2, 1, 3, 2);
+  // A Stonehenge-like monument that grows stage by stage, drawn in iso so the ring sits on the ground.
+  const stone = '#b9b0a3', dark = '#5e574f', light = '#ddd5c8', shade = '#9a9184';
+  const block = (x, y, w, h, c = stone) => {
+    g.fillStyle = dark; g.fillRect(cx + x - 0.5, base + y - 0.5, w + 1, h + 1);
+    g.fillStyle = c; g.fillRect(cx + x, base + y, w, h);
+    g.fillStyle = 'rgba(0,0,0,.18)'; g.fillRect(cx + x + w - 1, base + y, 1, h); // the shaded side
+  };
+  // A stake with the House pennant marks the site at every stage.
+  const pennant = (x, y) => {
+    g.fillStyle = '#4a3220'; g.fillRect(cx + x, base + y, 1, 9);
+    g.fillStyle = color; g.beginPath(); g.moveTo(cx + x + 1, base + y); g.lineTo(cx + x + 6, base + y + 2); g.lineTo(cx + x + 1, base + y + 4); g.fill();
+  };
+  if (st === 0) { // a marked site: a rope outline and stones waiting
+    g.strokeStyle = 'rgba(200,170,120,.7)'; g.lineWidth = 0.6; g.beginPath(); g.ellipse(cx, base, 11, 5.5, 0, 0, Math.PI * 2); g.stroke();
+    block(-7, -3, 3, 2); block(4, -2, 4, 2); block(-2, 1, 3, 2);
+    pennant(9, -10);
     return;
   }
-  block(-11, -2, 22, 3, '#a39a8d'); // the foundation
-  if (st >= 2) for (const [x, h] of [[-10, 6], [-6, 7], [4, 7], [8, 6]]) block(x, -2 - h, 2, h, light); // the ring
-  if (st >= 3) { block(-3, -14, 2, 12); block(2, -14, 2, 12); } // the pillars
-  if (st >= 4) block(-4, -16, 9, 2, light); // the lintel
-  if (st >= 5) { // the sky stone, glowing
-    g.fillStyle = 'rgba(255,190,120,.45)'; g.beginPath(); g.arc(cx + 0.5, base - 20, 6, 0, Math.PI * 2); g.fill();
-    block(-1, -22, 3, 4, '#f3e6cf');
+  // 1: the foundation, a two-step platform
+  g.fillStyle = '#8e857a'; g.beginPath(); g.ellipse(cx, base + 1, 14, 6.5, 0, 0, Math.PI * 2); g.fill();
+  g.fillStyle = '#a39a8d'; g.beginPath(); g.ellipse(cx, base, 13, 6, 0, 0, Math.PI * 2); g.fill();
+  g.fillStyle = shade; g.beginPath(); g.ellipse(cx, base - 1, 9, 4, 0, 0, Math.PI * 2); g.fill();
+  g.fillStyle = color; g.fillRect(cx - 13, base + 2, 26, 1); // a band of the House colour
+  // 2: the ring of standing stones, back half first, the centre between, the front half last
+  const ring = [];
+  for (let k = 0; k < 10; k++) { const a = (k / 10) * Math.PI * 2; ring.push([Math.cos(a) * 11, Math.sin(a) * 5]); }
+  const ringStone = ([x, y], tall) => block(Math.round(x) - 1, Math.round(y) - tall, 2, tall, light);
+  const back = ring.filter(([, y]) => y < 0), front = ring.filter(([, y]) => y >= 0);
+  const h = st >= 4 ? 8 : 6;
+  if (st >= 2) back.forEach((p) => ringStone(p, h));
+  if (st >= 4) { // lintels resting on the ring, back half
+    for (let k = 0; k < back.length - 1; k++) { const [x1, y1] = back[k], [x2, y2] = back[k + 1]; block(Math.round(Math.min(x1, x2)) - 1, Math.round(Math.min(y1, y2)) - h - 1, Math.round(Math.abs(x2 - x1)) + 2, 1.5, light); }
   }
-  g.fillStyle = color; g.fillRect(cx - 11, base + 1, 22, 1); // a band of the House colour
+  // 3: the great trilithon in the middle
+  if (st >= 3) { block(-4, -16, 3, 15, stone); block(2, -16, 3, 15, stone); }
+  if (st >= 4) block(-5, -18, 11, 3, light); // its lintel
+  if (st >= 5) { // the sky stone on top, glowing, with a thin beam to the sky
+    const pulse = 0.35 + 0.15 * Math.sin(performance.now() / 600);
+    g.fillStyle = `rgba(255,190,120,${pulse})`; g.beginPath(); g.arc(cx + 0.5, base - 22, 7, 0, Math.PI * 2); g.fill();
+    g.fillStyle = 'rgba(255,220,170,.18)'; g.fillRect(cx - 0.5, base - 60, 2, 38);
+    block(-1, -23, 3, 5, '#f3e6cf');
+  }
+  if (st >= 2) front.forEach((p) => ringStone(p, h));
+  if (st >= 4) {
+    for (let k = 0; k < front.length - 1; k++) { const [x1, y1] = front[k], [x2, y2] = front[k + 1]; block(Math.round(Math.min(x1, x2)) - 1, Math.round(Math.min(y1, y2)) - h - 1, Math.round(Math.abs(x2 - x1)) + 2, 1.5, light); }
+  }
+  pennant(13, -12);
 }
 
 // The light over the island follows the clock in Mountain time, the game's clock: dawn, day, dusk and night.
@@ -610,7 +640,39 @@ function hudDeltas() {
   return out;
 }
 
+// Moments worth a banner: a megalith stage finished, a goal completed. Compared with what was last shown.
+let lastMoments = null;
+function moments() {
+  const now = {
+    stage: me.work ? me.work.stage : 0,
+    goals: new Set((me.goals || []).filter((g) => g.done).map((g) => g.id)),
+  };
+  if (lastMoments) {
+    if (now.stage > lastMoments.stage && me.work && me.work.stages) {
+      const st = me.work.stages[now.stage - 1];
+      toast(`Your House finished ${st.name.toLowerCase()} of its megalith!`, st.gives);
+    }
+    for (const g of me.goals || []) {
+      if (g.done && !g.claimed && !lastMoments.goals.has(g.id)) toast(`Goal done: ${g.label}`, 'Claim your reward in Goals.');
+    }
+  }
+  lastMoments = now;
+}
+
+// A banner that drops in at the top for a few seconds.
+function toast(title, text = '') {
+  const el = document.createElement('div');
+  el.className = 'toast';
+  el.innerHTML = `<b>${escapeHtml(title)}</b>${text ? `<br><span>${escapeHtml(text)}</span>` : ''}`;
+  el.onclick = () => el.remove();
+  $('toasts').appendChild(el);
+  play('chime');
+  setTimeout(() => el.classList.add('out'), 4200);
+  setTimeout(() => el.remove(), 4800);
+}
+
 function renderHud() {
+  moments();
   const deltas = hudDeltas();
   const pop = (k) => (deltas[k] ? `<i class="delta ${deltas[k] > 0 ? 'up' : 'down'}">${deltas[k] > 0 ? '+' : ''}${deltas[k]}</i>` : '');
   $('res').innerHTML = Object.entries(me.resources)
@@ -1270,7 +1332,8 @@ async function start() {
 }
 
 initExpedition();
-start();
+start().catch((e) => { $('loading').querySelector('.loading-sub').textContent = 'Could not reach the island. Check your connection and reload.'; throw e; })
+  .finally(() => { const l = $('loading'); if (l && !l.querySelector('.loading-sub').textContent.startsWith('Could')) { l.classList.add('gone'); setTimeout(() => l.remove(), 600); } });
 
 
 // ---------- the Keeper's prologue ----------
@@ -1572,12 +1635,15 @@ function firstTimeHint(t) {
 
 // ---------- the daily myth ----------
 let mythPick = null;     // riddle: the option index chosen
+let mythWrong = { id: null, set: new Set() }; // riddle options already tried and wrong today
+let mythRight = null;    // the option that turned out right
 let mythReading = [];    // glyphs: the word chosen for each mark
 let mythActive = 0;      // glyphs: which mark is being read
 
 function openMyth() {
   if (!me.myth) return;
   mythPick = null;
+  if (mythWrong.id !== me.myth.myth.id) { mythWrong = { id: me.myth.myth.id, set: new Set() }; mythRight = null; }
   mythReading = me.myth.myth.kind === 'glyphs' ? me.myth.myth.glyphs.map(() => null) : [];
   mythActive = 0;
   say($('myth-msg'), '');
@@ -1593,7 +1659,10 @@ function renderMyth() {
   if (m.kind === 'riddle') {
     html += `<p class="source">${escapeHtml(m.source)}</p><div class="passage">${escapeHtml(m.passage)}</div>` +
       `<p class="question">${escapeHtml(m.question)}</p><div class="options">` +
-      m.options.map((o, i) => `<button data-i="${i}" class="${mythPick === i ? 'sel' : ''}" ${t.done ? 'disabled' : ''}>${escapeHtml(o)}</button>`).join('') + '</div>';
+      m.options.map((o, i) => {
+        const cls = mythWrong.set.has(i) ? 'wrong' : (t.done && (i === mythRight || o === t.answer)) ? 'right' : mythPick === i ? 'sel' : '';
+        return `<button data-i="${i}" class="${cls}" ${t.done || mythWrong.set.has(i) ? 'disabled' : ''}>${escapeHtml(o)}${cls === 'wrong' ? ' <small>✗</small>' : cls === 'right' ? ' <small>✓</small>' : ''}</button>`;
+      }).join('') + '</div>';
   } else {
     html += '<p class="hint">Tap each mark, then pick its meaning from the Keeper\'s list.</p>' +
       '<div class="tablet-glyphs">' + m.glyphs.map((g, i) =>
@@ -1637,7 +1706,9 @@ $('myth-check').onclick = async () => {
     const r = await api('/api/myth', { answer: kind === 'riddle' ? mythPick : mythReading });
     me = r;
     const res = r.mythResult;
+    if (kind === 'riddle') { if (res.right) mythRight = mythPick; else mythWrong.set.add(mythPick); mythPick = null; }
     play(res.right ? 'success' : 'fail');
+    if (!res.right) { const card = $('myth').querySelector('.card'); card.classList.remove('shake'); void card.offsetWidth; card.classList.add('shake'); }
     if (res.right) say($('myth-msg'), `Right. The Keeper pays you ${rewardText(res.paid)}.`);
     else if (me.myth.done) say($('myth-msg'), `Not this time. The Keeper gives you ${rewardText(res.paid)} for trying.`, true);
     else say($('myth-msg'), `Not quite. ${me.myth.triesLeft} ${me.myth.triesLeft === 1 ? 'try' : 'tries'} left. Read it again.`, true);
