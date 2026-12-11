@@ -12,6 +12,8 @@ export const BUILDINGS = {
     job: 'Cheap cover. Burns.' },
   wall_stone: { label: 'Stone wall', icon: '▦', cost: { stone: 3 }, hp: 60, density: 2.5,
     job: 'Solid cover against raids.' },
+  seawall: { label: 'Sea wall', icon: '▩', cost: { stone: 4 }, hp: 80, density: 3.2,
+    job: 'Heavy stone facing the sea. Stops a wave no higher than it stands.' },
   home: { label: 'Home', icon: '⌂', cost: { timber: 4, stone: 2 }, hp: 30, density: 1, flammable: true,
     job: 'Houses 2 more villagers.' },
   granary: { label: 'Granary', icon: '❖', cost: { timber: 4, stone: 2 }, hp: 35, density: 1.2, flammable: true, limit: 6,
@@ -98,4 +100,34 @@ export function hpOf(cells, c) {
   const g = grid(cells);
   const byTemple = c.kind !== 'temple' && [[-1, 0], [1, 0], [0, -1], [0, 1]].some(([dx, dy]) => g.get(key(c.bx + dx, c.by + dy)) === 'temple');
   return b.hp * (byTemple ? 1.25 : 1);
+}
+
+// ---------- the sea wall ----------
+// The column a settlement's sea wall stands in: the edge the sea comes from, then the next one in, and so on.
+export const seaColumn = (side, i = 0) => (side === 'right' ? PLOT_W - 1 - i : i);
+const stackHeight = (g, bx) => { let h = 0; while (h < PLOT_H && g.has(key(bx, h))) h++; return h; };
+const WALLISH = new Set(['seawall', 'wall_stone']);
+
+// How high and how thick the sea wall is: the height of the edge column, and how many columns in from the edge
+// stand at least that high. Only walls count toward its height (a home on the edge is not a sea wall).
+export function seaWallOf(cells, side = 'left') {
+  const g = grid(cells);
+  const wallHeight = (bx) => { let h = 0; while (h < PLOT_H && WALLISH.has(g.get(key(bx, h)))) h++; return h; };
+  const height = wallHeight(seaColumn(side, 0));
+  let thick = 0;
+  while (height && thick < 3 && wallHeight(seaColumn(side, thick)) >= height) thick++;
+  return { height, thick, side };
+}
+
+// Where the Sea wall button puts its next block: up the edge column until it stands as high as the wave to come,
+// then (for waves of 4 or more) a second column behind it, then higher again.
+export function seaWallSpot(cells, side = 'left', want = 0) {
+  const g = grid(cells);
+  const edge = seaColumn(side, 0), back = seaColumn(side, 1);
+  const h0 = stackHeight(g, edge), h1 = stackHeight(g, back);
+  if (h0 < Math.max(1, want) && h0 < PLOT_H) return { bx: edge, by: h0 };
+  if (want >= 4 && h1 < want && h1 < PLOT_H) return { bx: back, by: h1 };
+  if (h0 < PLOT_H) return { bx: edge, by: h0 };
+  if (h1 < PLOT_H) return { bx: back, by: h1 };
+  return null;
 }

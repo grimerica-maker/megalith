@@ -2,7 +2,7 @@
 // something to use it there. The rules run here on the server, so rewards can't be faked.
 // Starting an expedition costs a move. Once begun it can be finished any day, and each one can be done once.
 import { HOUSES } from './world.js';
-import { GameError, settle, gameDay, MOVES_PER_DAY } from './game.js';
+import { GameError, settle, gameDay, useMove } from './game.js';
 
 // What the pointer names when it rests on a thing (desktop), for ids that don't read well on their own.
 const PROP_LABELS = { back: 'the way back', up: 'the way up', down: 'the way down', view: 'the view', sight: 'the sighting stone',
@@ -538,10 +538,7 @@ export function open(db, playerId, id, now = Date.now()) {
   let s = load(db, playerId, id);
   if (!s) {
     // Setting out costs a move.
-    const today = gameDay(now);
-    const used = p.moves_day === today ? p.moves_used : 0;
-    if (used >= MOVES_PER_DAY) fail('Setting out takes a move, and you have none left today. They come back at 6 AM Mountain time.');
-    db.prepare('UPDATE players SET moves_day = ?, moves_used = ? WHERE id = ?').run(today, used + 1, playerId);
+    useMove(db, p, now, 'Setting out takes a move, and you have none left today. New ones come at 6 AM Mountain time.');
     s = { scene: exp.start, items: [], flags: {}, done: false };
     save(db, playerId, id, s);
     db.prepare('INSERT INTO events (player_id, at, text) VALUES (?, ?, ?)').run(playerId, now, `You set out for ${exp.title}.`);

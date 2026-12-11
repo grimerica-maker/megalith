@@ -4,7 +4,6 @@
 // day 84(n-1)+1 to day 84n; the Flood strikes at dawn on day 84n+1, which is also day 1 of season n+1.
 import { rng } from './world.js';
 import { HOUSES } from './world.js';
-import * as town from './settlement.js';
 
 export const SEASON_DAYS = 84; // 12 weeks
 export const DISASTER_EVERY = 7;
@@ -12,10 +11,27 @@ export const DISASTERS_PER_SEASON = Math.floor((SEASON_DAYS - 1) / DISASTER_EVER
 const SEED = 13000;
 
 export const KINDS = {
-  quake: { label: 'Earthquake', verb: 'shook', hits: 'any', res: 'stone' },
-  fire: { label: 'Fire rain', verb: 'burned', hits: 'flammable', res: 'timber' },
-  surge: { label: 'Storm surge', verb: 'flooded', hits: 'any', res: 'food' },
+  quake: { label: 'Earthquake', verb: 'shook', res: 'stone', defence: 'Build low and wide: tall thin stacks topple first.' },
+  fire: { label: 'Fire rain', verb: 'burned', res: 'timber', defence: 'Roof wooden buildings with stone, and keep gaps of stone between them.' },
+  surge: { label: 'Storm surge', verb: 'flooded', res: 'food', defence: 'A sea wall on the sea side as tall as the wave. Waves of 4 or more need it 2 blocks thick.' },
 };
+
+// How strong the j-th disaster of a season is (j = 1..11): it grows as the Dragon nears.
+export const SURGE_HEIGHTS = [1, 1, 2, 2, 2, 3, 3, 3, 4, 4, 4];
+export const FLOOD_HEIGHT = 6;
+export function strengthOf(kind, j) {
+  if (kind === 'surge') return { height: SURGE_HEIGHTS[Math.min(10, j - 1)] };
+  if (kind === 'quake') return { amp: Math.round((0.05 + 0.02 * j) * 1000) / 1000 };
+  return { stones: 3 + j };
+}
+// The same in words, for the disaster bar and the report.
+export function describe(kind, st) {
+  if (kind === 'surge') return `a wave ${st.height} ${st.height === 1 ? 'block' : 'blocks'} high`;
+  if (kind === 'quake') return st.amp < 0.1 ? 'a light tremor' : st.amp < 0.15 ? 'a strong quake' : st.amp < 0.21 ? 'a violent quake' : 'a great quake';
+  return st.stones < 7 ? `a few burning stones (${st.stones})` : st.stones < 11 ? `a shower of burning stones (${st.stones})` : `a storm of burning stones (${st.stones})`;
+}
+// Which edge of the settlements the sea comes from this season.
+export function seaSide(seasonNo) { return 'left'; } // eslint-disable-line no-unused-vars
 
 function seasonStart() { return process.env.SEASON_START || '2026-12-07'; }
 
@@ -44,41 +60,26 @@ export function disaster(k) {
   const kinds = Object.keys(KINDS);
   const kind = kinds[Math.floor(r() * kinds.length)];
   const order = HOUSES.map((h) => h.id).sort(() => r() - 0.5);
-  const { j } = partsOf(k);
-  return { k, kind, label: KINDS[kind].label, houses: order.slice(0, 2), wallsNeeded: 3 * j, day: disasterDay(k) };
+  const { n, j } = partsOf(k);
+  const strength = strengthOf(kind, j);
+  return { k, n, j, kind, label: KINDS[kind].label, houses: order.slice(0, 2), strength, words: describe(kind, strength), day: disasterDay(k) };
+}
+
+// The physics event a disaster (or the Great Flood of season n) brings to one House's lands.
+// A House whose megalith has its stone ring breaks every wave on its lands one block lower.
+export function eventOf(dis, waveCut = 0) {
+  const side = seaSide(dis.n);
+  if (dis.kind === 'surge') return { kind: 'surge', side, height: Math.max(1, dis.strength.height - waveCut), flood: !!dis.flood };
+  if (dis.kind === 'quake') return { kind: 'quake', side, amp: dis.strength.amp };
+  return { kind: 'fire', side, stones: dis.strength.stones };
+}
+export function floodEvent(n) {
+  return { k: 0, n, j: 12, kind: 'surge', flood: true, label: 'The Great Flood', strength: { height: FLOOD_HEIGHT }, words: describe('surge', { height: FLOOD_HEIGHT }) };
 }
 
 // Floods: flood n strikes at dawn on day 84n + 1.
 export const floodDay = (n) => SEASON_DAYS * n + 1;
 export const floodsBy = (day) => Math.max(0, Math.floor((day - 1) / SEASON_DAYS));
-
-// What happens to one settlement when a disaster strikes it.
-// Fully walled: nothing. Otherwise the shortfall decides how much is lost.
-export function damage(dis, fortify, cells, stock, r) {
-  const shortfall = Math.max(0, dis.wallsNeeded - fortify);
-  if (!shortfall) return { spared: true, buildings: [], lost: {} };
-  const frac = shortfall / dis.wallsNeeded;
-  const res = KINDS[dis.kind].res;
-  const lost = { [res]: Math.floor(stock[res] * 0.3 * frac) };
-  // Buildings fall from the top down: only ones with nothing standing on them.
-  let count = Math.max(1, Math.round(4 * frac));
-  let left = cells.slice();
-  const fallen = [];
-  while (count > 0) {
-    const tops = left.filter((c) => {
-      const b = town.BUILDINGS[c.kind];
-      if (!b || b.protected || b.fixed) return false;
-      if (dis.kind === 'fire' && !b.flammable) return false;
-      return !left.some((u) => u.bx === c.bx && u.by === c.by + 1);
-    });
-    if (!tops.length) break;
-    const pick = tops[Math.floor(r() * tops.length)];
-    fallen.push(pick);
-    left = left.filter((c) => c !== pick);
-    count--;
-  }
-  return { spared: false, buildings: fallen, lost, shortfall };
-}
 
 // ---------- The Great Flood ----------
 // How a settlement fares is a score. Walls and the House megalith keep the sea out; a shelter keeps your
@@ -112,9 +113,10 @@ export function dragonView(gameDayString, hasObservatory = false) {
   const floodIn = floodDay(n) - day;
   return {
     season: n, day: dayInSeason(day), days: SEASON_DAYS, floodIn,
+    side: seaSide(n), floodHeight: FLOOD_HEIGHT,
     next: next.day < floodDay(n) ? {
-      kind: next.kind, label: next.label, inDays: next.day - day, wallsNeeded: next.wallsNeeded,
-      houses: hasObservatory ? next.houses : null,
+      k: next.k, kind: next.kind, label: next.label, inDays: next.day - day, strength: next.strength, words: next.words,
+      defence: KINDS[next.kind].defence, houses: hasObservatory ? next.houses : null,
     } : null,
     last: done ? (({ kind, label, houses }) => ({ kind, label, houses }))(disaster(done)) : null,
   };

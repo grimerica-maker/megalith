@@ -27,11 +27,13 @@ export function compose(db, playerId, baseUrl, now = Date.now()) {
   if (myth && !myth.done) lines.push(`Today's myth is waiting: "${myth.myth.title}".`);
   const d = v.dragon;
   if (d && d.next) {
-    const walls = v.fortify + (v.wallsBonus || 0);
     const when = d.next.inDays === 1 ? 'tomorrow at dawn' : `in ${d.next.inDays} days`;
-    lines.push(walls >= d.next.wallsNeeded
-      ? `${d.next.label} ${when}. Your ${walls} walls are enough.`
-      : `${d.next.label} ${when}. It needs ${d.next.wallsNeeded} walls and you have ${walls}.`);
+    if (d.next.kind === 'surge') {
+      const need = Math.max(1, d.next.strength.height - (v.waveCut || 0));
+      lines.push(v.seaWall.height >= need
+        ? `${d.next.label} ${when}: a wave ${need} high. Your sea wall stands ${v.seaWall.height} high.`
+        : `${d.next.label} ${when}: a wave ${need} high, and your sea wall stands ${v.seaWall.height}.`);
+    } else lines.push(`${d.next.label} ${when}: ${d.next.words}. Test your defences before it comes.`);
   } else if (d) {
     lines.push(`The Great Flood comes ${d.floodIn === 1 ? 'at dawn tomorrow' : `in ${d.floodIn} days`}.`);
   }

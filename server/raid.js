@@ -1,9 +1,9 @@
 // Catapult raids: a physics shoot-out against a rival's real settlement.
 // The client sends only aim and power. The server runs the physics, so results can't be faked,
 // and the same shots replayed give the same result, which is how replays work.
-import planck from 'planck';
+import { planck, buildWorld, applyDamage, burn, recordFrame, savePoses, startHp, STEP, DMG_PER_IMPULSE } from './physics.js';
 import { BUILDINGS, PLOT_W, hpOf, protectedFood } from './settlement.js';
-import { gameDay, cellsOf, GameError, movesLeft, MOVES_PER_DAY, settle } from './game.js';
+import { gameDay, cellsOf, GameError, movesLeft, useMove, MOVES_PER_DAY, settle } from './game.js';
 import { rng } from './world.js';
 import { restore, SECRETS } from './priesthood.js';
 
@@ -17,11 +17,7 @@ export const CATAPULT = { x: -16, y: 1.6, hp: 12 };
 export const TOWER_DAMAGE = 1;      // each standing tower's arrows, every shot
 export const ENGINE = { hit: 0.4, damage: 3 }; // the defenders' war engine lobs a stone back: sometimes it hits
 const shieldDays = () => Number(process.env.NEW_PLAYER_SHIELD_DAYS ?? 14);
-const STEP = 1 / 60;
 const MAX_STEPS = 60 * 7;
-const FRAME_EVERY = 3;
-const DMG_PER_IMPULSE = 0.8;
-const FIRE_DPS = 18;
 
 class RaidError extends GameError {}
 const fail = (m) => { throw new RaidError(m); };
@@ -35,31 +31,11 @@ function launchVelocity(angle, power) {
   return { a, p, vx: Math.cos(a) * speed, vy: Math.sin(a) * speed };
 }
 
-// Build the world as it stands before a shot: every building that is still up.
-function buildWorld(level, destroyed, poses) {
-  const world = new planck.World({ gravity: planck.Vec2(0, -10) });
-  const ground = world.createBody();
-  ground.createFixture(planck.Edge(planck.Vec2(-40, 0), planck.Vec2(40, 0)), { friction: 0.8 });
-  const bodies = new Map();
-  for (const c of level.cells) {
-    if (destroyed.has(c.id)) continue;
-    const b = BUILDINGS[c.kind];
-    // Where it ended up after the last shot, or where it was built.
-    const pose = poses.get(c.id) || { x: c.bx + 0.5, y: c.by + 0.5, a: 0 };
-    const at = { position: planck.Vec2(pose.x, pose.y), angle: pose.a };
-    const body = b.protected ? world.createBody(at) : world.createDynamicBody(at);
-    body.createFixture(planck.Box(0.49, 0.49), { density: b.density || 3, friction: 0.7, restitution: 0.05 });
-    body.setUserData({ kind: 'cell', id: c.id });
-    bodies.set(c.id, body);
-  }
-  return { world, bodies };
-}
-
 // Fire one shot into the world and record what happens.
 function simulateShot(level, state, shot, wind, record) {
   const { world, bodies } = buildWorld(level, state.destroyed, state.poses);
+  const ctx = { world, bodies, state, level, record, fireTimer: 0 };
   const hp = state.hp;
-  const burning = state.burning;
   const ammo = AMMO[shot.ammo];
   const { vx, vy } = launchVelocity(shot.angle, shot.power);
   const proj = world.createDynamicBody({ position: planck.Vec2(CATAPULT.x, CATAPULT.y), bullet: true });
@@ -89,9 +65,6 @@ function simulateShot(level, state, shot, wind, record) {
     if (shot.ammo === 'firepot' && !ignited && (a === proj || b === proj)) ignited = true;
   });
 
-  const frames = [];
-  const last = new Map();
-  let fireTimer = 0;
   let quietSteps = 0;
   for (let step = 0; step < MAX_STEPS; step++) {
     if (wind && proj.isActive()) proj.applyForceToCenter(planck.Vec2(wind * proj.getMass(), 0));
@@ -103,76 +76,26 @@ function simulateShot(level, state, shot, wind, record) {
       state.firedFrom = true;
       for (const [id, body] of bodies) {
         const kind = level.byId[id].kind;
-        if (BUILDINGS[kind].flammable && planck.Vec2.distance(body.getPosition(), at) < 2.2) burning.add(id);
+        if (BUILDINGS[kind].flammable && planck.Vec2.distance(body.getPosition(), at) < 2.2) state.burning.add(id);
       }
     }
-    // Burning buildings lose strength, and fire jumps to touching wood.
-    if (burning.size) {
-      fireTimer += STEP;
-      for (const id of burning) if (bodies.has(id)) hits.push([id, FIRE_DPS * STEP]);
-      if (fireTimer > 0.6) {
-        fireTimer = 0;
-        for (const id of [...burning]) {
-          const src = bodies.get(id);
-          if (!src) continue;
-          for (const [oid, body] of bodies) {
-            if (!burning.has(oid) && BUILDINGS[level.byId[oid].kind].flammable
-              && planck.Vec2.distance(body.getPosition(), src.getPosition()) < 1.15) burning.add(oid);
-          }
-        }
-      }
-    }
-    for (const [id, dmg] of hits.splice(0)) {
-      if (!bodies.has(id)) continue;
-      hp[id] -= dmg;
-      if (hp[id] <= 0) {
-        world.destroyBody(bodies.get(id));
-        bodies.delete(id);
-        burning.delete(id);
-        state.destroyed.add(id);
-        if (record) record.events.push([step, 'destroy', id]);
-      }
-    }
-    // Things knocked off the edge of the world are lost too.
-    for (const [id, body] of bodies) {
-      const p = body.getPosition();
-      if (p.y < -3 || p.x < -30 || p.x > PLOT_W + 25) {
-        world.destroyBody(body); bodies.delete(id); state.destroyed.add(id);
-        if (record) record.events.push([step, 'destroy', id]);
-      }
-    }
+    burn(ctx, hits);
+    applyDamage(ctx, step, hits.splice(0));
     if (proj.getPosition().y < -3 || proj.getPosition().x > PLOT_W + 30) proj.setActive(false);
-
-    if (record && step % FRAME_EVERY === 0) {
-      const f = [];
-      const push = (key, body) => {
-        const p = body.getPosition();
-        const v = [Math.round(p.x * 100) / 100, Math.round(p.y * 100) / 100, Math.round(body.getAngle() * 100) / 100];
-        const prev = last.get(key);
-        if (!prev || prev[0] !== v[0] || prev[1] !== v[1] || prev[2] !== v[2]) { f.push([key, ...v]); last.set(key, v); }
-      };
-      if (proj.isActive()) push('p', proj);
-      for (const [id, body] of bodies) push(id, body);
-      frames.push([step, f, [...burning]]);
-    }
+    recordFrame(ctx, step, proj.isActive() ? [['p', proj]] : []);
 
     const moving = [...bodies.values()].some((b) => b.isAwake() && b.getLinearVelocity().length() > 0.05);
     const projMoving = proj.isActive() && proj.getLinearVelocity().length() > 0.2;
-    quietSteps = !moving && !projMoving && !burning.size ? quietSteps + 1 : 0;
+    quietSteps = !moving && !projMoving && !state.burning.size ? quietSteps + 1 : 0;
     if (step > 60 && quietSteps > 30) break;
   }
-  if (record) record.frames = frames;
   // Remember where everything came to rest, for the next shot.
-  for (const [id, body] of bodies) {
-    const p = body.getPosition();
-    state.poses.set(id, { x: p.x, y: p.y, a: body.getAngle() });
-  }
+  savePoses(ctx);
 }
 
 // Replay all shots so far from the start, recording the last one (or all of them).
 export function simulate(level, shots, seed, recordAll = false) {
-  // Protected buildings are stored with no hp (JSON can't hold Infinity) and never take damage.
-  const hp = Object.fromEntries(level.cells.map((c) => [c.id, BUILDINGS[c.kind].protected || c.hp == null ? Infinity : c.hp]));
+  const hp = startHp(level);
   const state = { destroyed: new Set(), hp, burning: new Set(), poses: new Map() };
   const wind = (rng(seed)() - 0.5) * 6;
   const records = [];
@@ -181,7 +104,7 @@ export function simulate(level, shots, seed, recordAll = false) {
   shots.forEach((shot, i) => {
     state.firedFrom = false;
     state.burning = new Set();
-    const record = recordAll || i === shots.length - 1 ? { shot, events: [] } : null;
+    const record = recordAll || i === shots.length - 1 ? { shot, events: [], frames: [] } : null;
     simulateShot(level, state, shot, wind, record);
     // The defenders fight back after every shot: arrows from each standing tower, and a stone from their war engine,
     // which only throws while their banner stands, and hits less often the more of the settlement lies in ruins.
@@ -245,9 +168,7 @@ export function start(db, attackerId, defenderId, now = Date.now(), { practice =
   const live = db.prepare(`SELECT id FROM raids WHERE attacker_id = ? AND status = 'live'`).get(attackerId);
   if (live) fail('Finish your current raid first.');
   // A raid costs a move (not a practice storm of the Priesthood by an admin).
-  const today = gameDay(now);
-  const used = attacker.moves_day === today ? attacker.moves_used : 0;
-  if (!free) db.prepare('UPDATE players SET moves_day = ?, moves_used = ? WHERE id = ?').run(today, used + 1, attackerId);
+  if (!free) useMove(db, attacker, now, 'A raid takes a move, and you have none left today.');
   const level = levelFor(db, defender.id);
   const seed = Math.floor(rng(now % 2147483647)() * 2147483647);
   const r = db.prepare('INSERT INTO raids (attacker_id, defender_id, level, seed, created_at) VALUES (?, ?, ?, ?, ?)')

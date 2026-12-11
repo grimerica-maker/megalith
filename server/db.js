@@ -26,6 +26,20 @@ export function openDb(file = process.env.DB_FILE || 'megalith.db') {
       created_at INTEGER NOT NULL
     );
 
+    -- Every disaster that struck a settlement (and every Great Flood), kept so it can be watched again:
+    -- the settlement as it stood, the event and the seed re-run the same physics exactly.
+    CREATE TABLE IF NOT EXISTS strikes (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      player_id INTEGER NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+      label TEXT NOT NULL,
+      event TEXT NOT NULL,
+      level TEXT NOT NULL,
+      seed INTEGER NOT NULL,
+      result TEXT NOT NULL,
+      at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS strikes_player ON strikes (player_id, id);
+
     CREATE TABLE IF NOT EXISTS login_tokens (
       token TEXT PRIMARY KEY,
       email TEXT NOT NULL,
@@ -167,6 +181,8 @@ export function migrate(db) {
     'ALTER TABLE players ADD COLUMN streak_day TEXT',
     'ALTER TABLE players ADD COLUMN last_seen INTEGER',
     'ALTER TABLE plot_blocks ADD COLUMN placed_at INTEGER NOT NULL DEFAULT 0',
+    'ALTER TABLE players ADD COLUMN walls_moved INTEGER NOT NULL DEFAULT 0',
+    'ALTER TABLE players ADD COLUMN moves_banked INTEGER NOT NULL DEFAULT 3',
   ]) {
     try { db.exec(sql); } catch { /* already there */ }
   }

@@ -10,7 +10,7 @@ export const PARTY_COST = { stone: 60, timber: 20, food: 30 };
 // Stones needed to finish each stage (running totals), and what it gives every member of the House.
 export const STAGES = [
   { at: 8, name: 'The foundation', gives: 'Gathering +5% for everyone in the House.' },
-  { at: 20, name: 'The stone ring', gives: 'Counts as 2 extra walls against every disaster.' },
+  { at: 20, name: 'The stone ring', gives: 'The sea breaks on it: every wave on your House\'s lands, the Great Flood too, comes in one block lower.' },
   { at: 36, name: 'The pillars', gives: 'Its shadows read the omens: everyone sees where the next disaster will land.' },
   { at: 56, name: 'The lintels', gives: 'Gathering +10% more for everyone in the House.' },
   { at: 80, name: 'The sky stone', gives: 'Aligned to the Dragon\'s return. It will count for the most when the Flood comes.' },
@@ -38,7 +38,7 @@ export function stageOf(stones) {
 
 // What finished stages give.
 export const gatherBonus = (stage) => (stage >= 1 ? 0.05 : 0) + (stage >= 4 ? 0.1 : 0);
-export const extraWalls = (stage) => (stage >= 2 ? 2 : 0);
+export const waveCut = (stage) => (stage >= 2 ? 1 : 0);
 export const seesOmens = (stage) => stage >= 3;
 
 export function houseStage(db, house) { return house ? stageOf(stonesOf(db, house)) : 0; }

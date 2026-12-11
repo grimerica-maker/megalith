@@ -1,6 +1,7 @@
 // The prologue (a guided first session) and the first-week goals.
 import { TERRAIN, SIZE } from './world.js';
 import { island, GameError } from './game.js';
+import { seaWallOf, seaColumn } from './settlement.js';
 
 // Each step either needs the player to acknowledge it ('ack') or to have done something.
 export const STEPS = [
@@ -88,14 +89,14 @@ export function skip(db, playerId) {
 export const GOALS = [
   { id: 'stone25', label: 'Stockpile 25 stone', reward: { food: 10 }, test: (p) => p.stone >= 25, have: (p) => [Math.floor(p.stone), 25] },
   { id: 'villagers5', label: 'Grow your crew to 5 villagers', reward: { stone: 10 }, test: (p) => p.villagers >= 5, have: (p) => [p.villagers, 5] },
-  { id: 'fortify1', label: 'Fortify your sea wall once', reward: { timber: 8 }, test: (p) => p.fortify >= 1, have: (p) => [p.fortify, 1] },
+  { id: 'fortify1', label: 'Raise your sea wall one block', reward: { timber: 8 }, test: (p, s) => s.seawall >= 1, have: (p, s) => [s.seawall, 1] },
   { id: 'blocks6', label: 'Raise 6 buildings in your settlement', reward: { food: 10 }, test: (p, s) => s.blocks >= 6, have: (p, s) => [s.blocks, 6] },
   { id: 'home', label: 'Build a home', reward: { stone: 8, timber: 4 }, test: (p, s) => s.homes >= 1, have: (p, s) => [s.homes, 1] },
   { id: 'tower', label: 'Build a tower to guard your settlement', reward: { timber: 6 }, test: (p, s) => s.towers >= 1, have: (p, s) => [s.towers, 1] },
   { id: 'haul1', label: 'Haul a great stone to your House\'s megalith', reward: { stone: 10, food: 10 }, test: (p) => p.hauled >= 1, have: (p) => [p.hauled, 1] },
   // Later goals, for the weeks after the first: bigger aims that prepare for the Flood.
   { id: 'villagers10', label: 'Grow your people to 10', reward: { food: 30, timber: 10 }, later: true, test: (p) => p.villagers >= 10, have: (p) => [p.villagers, 10] },
-  { id: 'fortify6', label: 'Raise your sea wall to 6', reward: { stone: 20 }, later: true, test: (p) => p.fortify >= 6, have: (p) => [p.fortify, 6] },
+  { id: 'fortify6', label: 'Raise your sea wall 4 high and 2 thick', reward: { stone: 20 }, later: true, test: (p, s) => s.seawallBig, have: (p, s) => [s.seawallProgress, 8] },
   { id: 'shelter', label: 'Build a shelter for the Flood', reward: { food: 20, timber: 10 }, later: true, test: (p, s) => s.shelters >= 1, have: (p, s) => [s.shelters, 1] },
   { id: 'vault', label: 'Build a seed vault', reward: { stone: 15, ore: 1 }, later: true, test: (p, s) => s.vaults >= 1, have: (p, s) => [s.vaults, 1] },
   { id: 'haul5', label: 'Haul 5 great stones', reward: { stone: 25, food: 20 }, later: true, test: (p) => p.hauled >= 5, have: (p) => [p.hauled, 5] },
@@ -108,7 +109,14 @@ function stats(db, playerId) {
   const r = db.prepare(`SELECT SUM(kind != 'banner') AS blocks, SUM(kind = 'home') AS homes, SUM(kind = 'tower') AS towers,
     SUM(kind = 'shelter') AS shelters, SUM(kind = 'vault') AS vaults FROM plot_blocks WHERE player_id = ?`).get(playerId);
   const lore = db.prepare('SELECT COUNT(*) AS n FROM lore WHERE player_id = ?').get(playerId).n;
-  return { blocks: r.blocks || 0, homes: r.homes || 0, towers: r.towers || 0, shelters: r.shelters || 0, vaults: r.vaults || 0, lore };
+  const cells = db.prepare('SELECT bx, by, kind FROM plot_blocks WHERE player_id = ?').all(playerId);
+  const sw = seaWallOf(cells, 'left'), swR = seaWallOf(cells, 'right');
+  const best = sw.height * 10 + sw.thick >= swR.height * 10 + swR.thick ? sw : swR;
+  // Progress toward a wall 4 high and 2 thick: wall blocks in the bottom four rows of the two columns nearest the sea.
+  const walls = new Set(cells.filter((c) => (c.kind === 'seawall' || c.kind === 'wall_stone') && c.by < 4).map((c) => `${c.bx},${c.by}`));
+  const prog = (cols) => cols.reduce((n, bx) => n + [0, 1, 2, 3].filter((by) => walls.has(`${bx},${by}`)).length, 0);
+  const seawallProgress = Math.max(prog([seaColumn(best.side, 0), seaColumn(best.side, 1)]), 0);
+  return { seawall: best.height, seawallBig: best.height >= 4 && best.thick >= 2, seawallProgress, blocks: r.blocks || 0, homes: r.homes || 0, towers: r.towers || 0, shelters: r.shelters || 0, vaults: r.vaults || 0, lore };
 }
 
 export function goalsView(db, p) {

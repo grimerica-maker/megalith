@@ -155,6 +155,8 @@ function fullView(pid) {
   return view;
 }
 
+const rehearsedAt = new Map();
+
 const actions = {
   'POST /api/join': (pid, b) => { game.joinHouse(db, pid, b.name, b.house); return game.starterCrews(db, pid); },
   'POST /api/gather': (pid, b) => game.gather(db, pid, b.x, b.y, b.villagers),
@@ -231,6 +233,17 @@ async function handleApi(req, res, url) {
     const b = await body(req);
     raid.finish(db, b.id, pid);
     return send(res, 200, raid.view(db, b.id, pid));
+  }
+  // Disasters: rehearse the next one against your settlement (changes nothing), or watch one that struck you.
+  if (key === 'POST /api/rehearse') {
+    const b = await body(req);
+    const last = rehearsedAt.get(pid) || 0;
+    if (Date.now() - last < 1500) return send(res, 429, { error: 'One moment: the last rehearsal is still settling.' });
+    rehearsedAt.set(pid, Date.now());
+    return send(res, 200, game.rehearse(db, pid, Date.now(), { flood: !!b.flood }));
+  }
+  if (req.method === 'GET' && url.pathname.startsWith('/api/strike/')) {
+    return send(res, 200, game.strikeReplay(db, pid, Number(url.pathname.split('/').pop())));
   }
   if (req.method === 'GET' && url.pathname.startsWith('/api/raid/')) {
     const id = Number(url.pathname.split('/').pop());
