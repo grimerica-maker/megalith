@@ -16,6 +16,18 @@ let selected = null;
 let crewSize = null; // defaults to all your villagers
 let plotTool = 'wall_stone';
 let islandImage = null;
+
+// Kenney sprites (CC0), loaded once.
+const SPRITES = {};
+function loadSprites() {
+  const names = ['tree', 'rocks', 'gold', 'hut'];
+  return Promise.all(names.map((n) => new Promise((res) => {
+    const img = new Image();
+    img.onload = () => { SPRITES[n] = img; res(); };
+    img.onerror = res;
+    img.src = `/assets/${n}.png`;
+  })));
+}
 const cam = { x: 0, y: 0, zoom: 1.4 };
 
 // ---------- talking to the server ----------
@@ -65,8 +77,11 @@ function buildIslandImage() {
       g.beginPath();
       g.moveTo(px, py); g.lineTo(px + TW / 2, py + TH / 2); g.lineTo(px, py + TH); g.lineTo(px - TW / 2, py + TH / 2);
       g.closePath(); g.fill();
-      if (t === 'forest') { g.fillStyle = '#24391f'; g.fillRect(px - 3, py + 2, 6, 8); }
-      if (t === 'ore') { g.fillStyle = '#e0bf5a'; g.fillRect(px - 2, py + 6, 4, 3); }
+      const deco = { forest: 'tree', quarry: 'rocks', ore: 'gold' }[t];
+      if (deco && SPRITES[deco] && (x * 7 + y * 13) % (t === 'quarry' ? 3 : 1) === 0) {
+        const sz = t === 'forest' ? 18 : 14;
+        g.drawImage(SPRITES[deco], px - sz / 2, py + TH / 2 - sz + 4, sz, sz);
+      }
     }
   }
   islandImage = { canvas: off, ox, oy };
@@ -118,9 +133,11 @@ function draw() {
   }
   for (const p of world.plots) { // player plots: a hut with a House banner
     const [cx, cy] = tileTop(p.x, p.y);
-    ctx.fillStyle = '#6b4a2e'; ctx.fillRect(cx - 5, cy + 2, 10, 7);
+    if (SPRITES.hut) ctx.drawImage(SPRITES.hut, cx - 9, cy - 6, 18, 18);
+    else { ctx.fillStyle = '#6b4a2e'; ctx.fillRect(cx - 5, cy + 2, 10, 7); }
     ctx.fillStyle = houseColor[p.house];
-    ctx.beginPath(); ctx.moveTo(cx - 7, cy + 3); ctx.lineTo(cx, cy - 3); ctx.lineTo(cx + 7, cy + 3); ctx.fill();
+    ctx.fillRect(cx + 6, cy - 9, 1, 9);
+    ctx.beginPath(); ctx.moveTo(cx + 7, cy - 9); ctx.lineTo(cx + 12, cy - 7); ctx.lineTo(cx + 7, cy - 5); ctx.fill();
     if (me && p.id === me.id) {
       ctx.strokeStyle = '#f3e6cf'; ctx.lineWidth = 1;
       ctx.beginPath(); ctx.arc(cx, cy + 4, 11, 0, Math.PI * 2); ctx.stroke();
@@ -292,7 +309,8 @@ function renderPlot() {
   kinds.push(['clear', { label: 'Clear', icon: '✕', cost: {}, job: 'Remove a building. Nothing is refunded.' }]);
   $('palette').innerHTML = kinds.map(([k, b]) => {
     const cost = Object.entries(b.cost).map(([r, n]) => `${n} ${RES_LABEL[r].toLowerCase()}`).join(', ');
-    return `<button data-k="${k}" class="${k === plotTool ? 'sel' : ''}">${b.icon} ${b.label}${cost ? `<small>${cost}</small>` : ''}</button>`;
+    const pic = k === 'clear' ? '✕ ' : `<img src="/assets/${k}.png" alt="">`;
+    return `<button data-k="${k}" class="${k === plotTool ? 'sel' : ''}">${pic}${b.label}${cost ? `<small>${cost}</small>` : ''}</button>`;
   }).join('');
   $('palette').querySelectorAll('button').forEach((b) => { b.onclick = () => { plotTool = b.dataset.k; renderPlot(); }; });
   const sel = plotTool === 'clear' ? null : world.buildings[plotTool];
@@ -308,7 +326,7 @@ function renderPlot() {
       const d = document.createElement('div');
       const k = at[`${bx},${by}`];
       d.className = k || (by === 0 ? 'ground' : '');
-      if (k) d.textContent = world.buildings[k].icon;
+      if (k) { d.dataset.k = k; d.style.backgroundImage = `url(/assets/${k}.png)`; }
       d.title = k ? world.buildings[k].label : 'Empty';
       d.onclick = () => {
         if (k && plotTool !== 'clear') { say($('plot-msg'), `${world.buildings[k].label}: ${world.buildings[k].job}`); return; }
@@ -396,6 +414,7 @@ function connectLive() {
 }
 
 async function start() {
+  await loadSprites();
   await refreshWorld();
   centreOn(world.size / 2, world.size / 2);
   cam.zoom = Math.min(innerWidth / (world.size * TW), innerHeight / (world.size * TH)) * 1.6;

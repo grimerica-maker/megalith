@@ -7,6 +7,12 @@ const COLORS = {
   shelter: '#d9b24c', vault: '#d9b24c', banner: '#d9b24c',
 };
 const GRAV = 10;
+const IMG = {};
+for (const k of Object.keys(COLORS)) {
+  const img = new Image();
+  img.onload = () => { IMG[k] = img; };
+  img.src = `/assets/${k}.png`;
+}
 const view = { x0: -18, x1: 13.5 }; // world metres shown across the screen
 
 let api, onDone;
@@ -114,7 +120,9 @@ function draw() {
     g.translate(sx(p[0]), sy(p[1]));
     g.rotate(-p[2]);
     const s = scale * 0.98;
-    if (cell.kind === 'banner') {
+    if (IMG[cell.kind]) {
+      g.drawImage(IMG[cell.kind], -s / 2, -s / 2, s, s);
+    } else if (cell.kind === 'banner') {
       g.fillStyle = '#6b4a2e'; g.fillRect(-s * 0.05, -s / 2, s * 0.1, s);
       g.fillStyle = '#d9b24c'; g.beginPath(); g.moveTo(0, -s / 2); g.lineTo(s * 0.45, -s * 0.32); g.lineTo(0, -s * 0.14); g.fill();
     } else {
