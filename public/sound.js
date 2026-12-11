@@ -23,6 +23,41 @@ const FX = {
   recruit: [0.4, , 523, , 0.05, 0.2, 1, , , , 262, 0.06],
   haul: [0.9, 0.1, 55, 0.05, 0.4, 0.6, 2, 3, -0.5, , , , , 0.6, , 0.1, , 0.7],
 };
+// Recorded sounds and music from 0 A.D. (Wildfire Games, CC BY-SA 3.0; see assets/AUDIO-LICENSE.txt).
+// Short sounds are decoded once into buffers; music streams from an <audio> element and loops quietly.
+const SAMPLES = { catapult: 'snd-catapult.mp3', stone: 'snd-stone.mp3', thunder: 'snd-thunder.mp3', waves: 'snd-waves.mp3' };
+const TRACKS = { island: 'snd-peaks-of-atlas.mp3', raid: 'snd-calm-before-the-storm.mp3' };
+const buffers = {};
+function loadSample(name) {
+  if (buffers[name] !== undefined || !ctx) return;
+  buffers[name] = null; // loading
+  fetch(`/assets/${SAMPLES[name]}`).then((r) => r.arrayBuffer()).then((a) => ctx.decodeAudioData(a))
+    .then((b) => { buffers[name] = b; }).catch(() => { delete buffers[name]; });
+}
+function sample(name, vol = 1, rate = 1) {
+  const b = buffers[name];
+  if (!b) { loadSample(name); return false; }
+  const src = ctx.createBufferSource(); src.buffer = b; src.playbackRate.value = rate * (1 + (Math.random() - 0.5) * 0.06);
+  const g = ctx.createGain(); g.gain.value = vol; src.connect(g).connect(master); src.start();
+  return true;
+}
+let music = null, track = 'island';
+function startMusic() {
+  if (!enabled) return;
+  if (!music) { music = new Audio(); music.loop = true; music.preload = 'none'; }
+  const want = `/assets/${TRACKS[track]}`;
+  if (!music.src.endsWith(want)) { music.src = want; }
+  music.volume = track === 'raid' ? 0.3 : 0.22;
+  music.play().catch(() => {});
+}
+function stopMusic() { if (music) music.pause(); }
+// Which music fits what's on screen: the island, or a raid.
+export function setTrack(name) {
+  if (!TRACKS[name] || track === name) return;
+  track = name;
+  if (enabled && music) { music.pause(); music.src = ''; startMusic(); }
+}
+
 const fxCache = {};
 function fx(name, vol = 1) {
   if (!FX[name]) return false;
@@ -63,7 +98,7 @@ function startAmbient() {
   if (ambient || !ensure()) return;
   const out = ctx.createGain();
   out.gain.value = 0;
-  out.gain.linearRampToValueAtTime(0.22, ctx.currentTime + 4);
+  out.gain.linearRampToValueAtTime(0.12, ctx.currentTime + 4); // quiet under the music
   out.connect(master);
   const nodes = [];
   // A low drone: two detuned voices through a soft filter that breathes.
@@ -86,7 +121,9 @@ function startAmbient() {
   // Now and then, a soft note from an old scale.
   const scale = [220, 246.9, 293.7, 329.6, 392, 440, 493.9];
   const timer = setInterval(() => {
-    if (!enabled || Math.random() < 0.35) return;
+    if (!enabled) return;
+    if (Math.random() < 0.18) sample('waves', 0.12); // the real sea, now and then
+    if (Math.random() < 0.35) return;
     const f = scale[Math.floor(Math.random() * scale.length)] / (Math.random() < 0.5 ? 2 : 1);
     pluck(f, 0.05, out);
   }, 5200);
@@ -132,8 +169,12 @@ export function play(name) {
   if (ctx.state === 'suspended') ctx.resume();
   switch (name) {
     case 'success': [392, 493.9, 587.3, 784].forEach((f, i) => pluck(f, 0.1, master, i * 0.09)); break;
-    case 'flood': hiss(150, 60, 0.4, 3, 0.4); thud(40, 0.4, 2.5); fx('dragon'); break;
+    case 'flood': hiss(150, 60, 0.4, 3, 0.4); thud(40, 0.4, 2.5); fx('dragon'); sample('thunder', 0.7); break;
+    case 'dragon': fx('dragon'); sample('thunder', 0.5); break;
     case 'hit': fx('hit'); thud(60, 0.35, 0.4); break;
+    case 'fire': if (!sample('catapult', 0.9)) fx('fire'); break;
+    case 'build': fx('build', 0.6); sample('stone', 0.8); break;
+    case 'splash': fx('splash'); sample('waves', 0.35, 1.3); break;
     default: if (!fx(name)) pluck(660, 0.05);
   }
 }
@@ -141,8 +182,10 @@ export function play(name) {
 export function setEnabled(on) {
   enabled = !!on;
   try { localStorage.setItem(KEY, enabled ? '1' : '0'); } catch {}
-  if (enabled) { if (ensure()) { if (ctx.state === 'suspended') ctx.resume(); startAmbient(); } }
-  else stopAmbient();
+  if (enabled) {
+    if (ensure()) { if (ctx.state === 'suspended') ctx.resume(); startAmbient(); Object.keys(SAMPLES).forEach(loadSample); }
+    startMusic();
+  } else { stopAmbient(); stopMusic(); }
 }
 
 // Remembered choice. Browsers only allow sound after a tap, so a saved "on" waits for the first tap.

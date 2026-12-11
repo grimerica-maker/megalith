@@ -1,7 +1,7 @@
 // Catapult raid screen: aim, fire, and watch the server's physics play out.
 // Also plays replays of raids on your own settlement.
 import { drawCatapult, CATAPULT_ART_WIDTH } from './catapult.js';
-import { play } from './sound.js';
+import { play, setTrack } from './sound.js';
 import { Particles } from './particles.js';
 const raidFx = new Particles(); // embers, smoke and sparks, in screen pixels
 
@@ -591,7 +591,7 @@ function show(r, replay) {
   gone = new Set(replay ? [] : r.destroyed);
   setPoses(replay ? {} : r.poses);
   burning = new Set(); proj = null; puffs = []; arrows = []; aim = null; parts = []; shake = 0; lastShot = null; lastLand = null; engineStone = null; camera.z = 1; camera.target = 1; showSetting();
-  $('raid').classList.remove('hidden');
+  $('raid').classList.remove('hidden'); setTrack('raid');
   const portrait = window.innerHeight > window.innerWidth;
   $('raid-msg').textContent = replay ? '' : `Set the angle and power, then Fire.${portrait ? ' Turn your phone sideways for a bigger view.' : ' Keys: ↑↓ angle, ←→ power, Space fires.'}`;
   renderHud();
@@ -660,6 +660,7 @@ async function retreat() {
 }
 
 function close() {
+  setTrack('island');
   $('raid').classList.add('hidden');
   $('raid-result').classList.add('hidden');
   raid = null;

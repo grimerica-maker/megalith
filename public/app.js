@@ -27,7 +27,8 @@ let riverPoints = []; // points along the rivers, for the current's glints // sp
 // Kenney sprites (CC0), loaded once.
 const SPRITES = {};
 function loadSprites() {
-  const names = ['tree', 'rocks', 'gold', 'hut', 'tower'];
+  const names = ['tree', 'rocks', 'gold', 'hut', 'tower', 'tree2', 'tree3', 'tree4', 'tree5', 'rocks2', 'rocks3', 'rocks4',
+    'gold2', 'gold3', 'gold4', 'bush', 'bush2', 'log', 'castle', 'millbase', 'millblades', 'stall'];
   return Promise.all(names.map((n) => new Promise((res) => {
     const img = new Image();
     img.onload = () => { SPRITES[n] = img; res(); };
@@ -116,6 +117,14 @@ function tileDetail(g, t, px, py, r, shore) {
   }
 }
 
+// Draw a trimmed sprite standing on (fx, fy), h pixels tall, keeping its shape. The old untrimmed ones fill a square.
+function decoSprite(g, name, fx, fy, h) {
+  const img = SPRITES[name]; if (!img) return;
+  if (['tree', 'rocks', 'gold'].includes(name)) { const sz = h * 1.75; g.drawImage(img, fx - sz / 2, fy - sz + 2, sz, sz); return; }
+  const w = img.width / img.height * h;
+  g.drawImage(img, Math.round(fx - w / 2), Math.round(fy - h), w, h);
+}
+
 function buildIslandImage() {
   const n = world.size;
   const w = n * TW + TW, h = n * TH + TH + 40;
@@ -145,10 +154,19 @@ function buildIslandImage() {
       g.closePath(); g.fill();
       const land = (a, b) => a >= 0 && b >= 0 && a < n && b < n && world.tiles[b * n + a] !== 'water';
       tileDetail(g, t, px, py, r, t === 'water' && (land(x - 1, y) || land(x + 1, y) || land(x, y - 1) || land(x, y + 1)));
-      const deco = { forest: 'tree', quarry: 'rocks', ore: 'gold' }[t];
-      if (deco && SPRITES[deco] && (x * 7 + y * 13) % (t === 'quarry' ? 3 : 1) === 0) {
-        const sz = t === 'forest' ? 18 : 14;
-        g.drawImage(SPRITES[deco], px - sz / 2, py + TH / 2 - sz + 4, sz, sz);
+      // Scenery from Kenney's Medieval RTS pack (CC0): several kinds of tree, rock and ore pile, mixed by position.
+      const pickOf = (list) => list[(x * 31 + y * 17 + ((x * y) % 7)) % list.length];
+      const h = (x * 7 + y * 13) % 11;
+      if (t === 'forest') {
+        const k = pickOf(['tree', 'tree2', 'tree3', 'tree4', 'tree', 'tree5']);
+        if (k === 'tree') { if (SPRITES.tree) g.drawImage(SPRITES.tree, px - 9, py + TH / 2 - 14, 18, 18); }
+        else decoSprite(g, k, px + ((h % 3) - 1) * 3, py + TH / 2 + 3, 15);
+      } else if (t === 'quarry' && (x * 7 + y * 13) % 3 === 0) {
+        decoSprite(g, pickOf(['rocks', 'rocks2', 'rocks3', 'rocks4']), px, py + TH / 2 + 3, 8);
+      } else if (t === 'ore') {
+        decoSprite(g, pickOf(['gold', 'gold2', 'gold3', 'gold4']), px, py + TH / 2 + 3, 8);
+      } else if (t === 'grass' && h === 0) {
+        decoSprite(g, pickOf(['bush', 'bush2', 'log', 'bush']), px + 5, py + TH / 2 + 3, 5);
       }
     }
   }
@@ -355,6 +373,15 @@ function drawSettlement(l, cx, cy, color) {
   for (let i = 0; i < homes; i++) roof(spots[i][0], spots[i][1] + 6, i % 2 ? '#8a4b32' : '#9a5a3a');
   if (n.temple) { px(-14, -2, 6, 7, '#d8d0c0'); px(-15, -4, 8, 2, '#f3e6cf'); px(-13, 0, 1, 5, '#a8a090'); px(-10, 0, 1, 5, '#a8a090'); }
   if (n.tower) { px(10, -8, 5, 13, '#8e857a'); px(9, -10, 7, 2, '#6f675c'); px(12, -5, 1, 2, '#1d1410'); }
+  // A granary brings a windmill, its sails turning; a workshop sets up a market stall (Kenney, CC0).
+  if (n.granary && SPRITES.millbase) {
+    ctx.drawImage(SPRITES.millbase, cx - 21, cy - 9, 10, 12.5);
+    if (SPRITES.millblades) {
+      ctx.save(); ctx.translate(cx - 16, cy - 6); ctx.rotate(performance.now() / 1400 + cx);
+      ctx.drawImage(SPRITES.millblades, -8, -8, 16, 16); ctx.restore();
+    }
+  }
+  if (n.workshop && SPRITES.stall) ctx.drawImage(SPRITES.stall, cx + 10, cy + 2, 7, 9);
   if (SPRITES.hut) ctx.drawImage(SPRITES.hut, cx - 9, cy - 6, 18, 18);
   else px(-5, 2, 10, 7, '#6b4a2e');
   if (n.walls >= 3) { // a low wall along the front edge, longer as more walls go up
@@ -549,7 +576,8 @@ function draw() {
   for (const p of world.plots) { // player plots: a hut with a House banner. Priesthood strongholds: a dark tower.
     const [cx, cy] = tileTop(p.x, p.y);
     if (p.npc) {
-      if (SPRITES.tower) ctx.drawImage(SPRITES.tower, cx - 12, cy - 14, 24, 24);
+      if (SPRITES.castle) ctx.drawImage(SPRITES.castle, cx - 16, cy - 8, 32, 20.5); // Kenney's castle (CC0)
+      else if (SPRITES.tower) ctx.drawImage(SPRITES.tower, cx - 12, cy - 14, 24, 24);
       ctx.fillStyle = '#7a1f2b';
       ctx.fillRect(cx + 9, cy - 20, 1, 12);
       ctx.beginPath(); ctx.moveTo(cx + 10, cy - 20); ctx.lineTo(cx + 16, cy - 17); ctx.lineTo(cx + 10, cy - 14); ctx.fill();
@@ -1873,7 +1901,11 @@ function renderCodex() {
   $('codex-page').innerHTML = `<h3>${title}</h3><p>${text}</p>`;
   if (me && me.admin && codexPage === 0) $('codex-page').innerHTML += '<p class="hint"><a href="/admin" target="_blank" style="color:var(--gold)">Open the admin dashboard →</a></p>';
   if (me && codexPage === 0) {
-    $('codex-page').innerHTML += `<p class="hint">Signed in as <b>${escapeHtml(me.name || '')}</b>. <button id="sign-out" class="link">Sign out</button></p>`;
+    $('codex-page').innerHTML += `<p class="hint">Signed in as <b>${escapeHtml(me.name || '')}</b>. <button id="sign-out" class="link">Sign out</button></p>` +
+      '<p class="hint credits">Art: <a href="https://www.kenney.nl" target="_blank" rel="noopener">Kenney</a> (CC0). ' +
+      'Music and recorded sounds: <a href="https://www.wildfiregames.com/" target="_blank" rel="noopener">Wildfire Games</a>, from 0 A.D. ' +
+      '(<a href="https://creativecommons.org/licenses/by-sa/3.0/" target="_blank" rel="noopener">CC BY-SA 3.0</a>). ' +
+      'Sound effects made with ZzFX by Frank Force (MIT).</p>';
     $('sign-out').onclick = async () => { await api('/api/logout', {}).catch(() => {}); location.reload(); };
   }
   if (title === 'Fragments') {
