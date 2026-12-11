@@ -72,6 +72,7 @@ export function advance(db, playerId, answer) {
     }
     db.prepare('UPDATE players SET stone = stone + 5, food = food + 10 WHERE id = ?').run(playerId);
     db.prepare('INSERT INTO events (player_id, at, text) VALUES (?, ?, ?)').run(playerId, Date.now(), FIRST_FRAGMENT);
+    db.prepare(`INSERT OR IGNORE INTO lore (player_id, key, at) VALUES (?, 'first', ?)`).run(playerId, Date.now());
   }
   db.prepare('UPDATE players SET tutorial_step = tutorial_step + 1 WHERE id = ?').run(playerId);
   return p.tutorial_step + 1;

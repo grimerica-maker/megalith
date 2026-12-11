@@ -39,6 +39,25 @@ export function openDb(file = process.env.DB_FILE || 'megalith.db') {
     );
 
     -- Where a player's villagers are working. One order per player for now.
+    -- One row per player per game day they tried the daily myth.
+    CREATE TABLE IF NOT EXISTS myth_days (
+      player_id INTEGER NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+      day TEXT NOT NULL,
+      myth_id TEXT NOT NULL,
+      tries INTEGER NOT NULL DEFAULT 0,
+      done INTEGER NOT NULL DEFAULT 0,
+      solved INTEGER NOT NULL DEFAULT 0,
+      PRIMARY KEY (player_id, day)
+    );
+
+    -- Fragments of the hidden story a player has found: myths read, secrets uncovered.
+    CREATE TABLE IF NOT EXISTS lore (
+      player_id INTEGER NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+      key TEXT NOT NULL,
+      at INTEGER NOT NULL,
+      PRIMARY KEY (player_id, key)
+    );
+
     -- Work crews: villagers set to gather on one tile. A player can run several.
     CREATE TABLE IF NOT EXISTS crews (
       player_id INTEGER NOT NULL REFERENCES players(id) ON DELETE CASCADE,
@@ -94,6 +113,10 @@ export function migrate(db) {
   for (const sql of [
     'ALTER TABLE players ADD COLUMN tutorial_step INTEGER NOT NULL DEFAULT 0',
     'ALTER TABLE players ADD COLUMN peaceful INTEGER NOT NULL DEFAULT 0',
+    'ALTER TABLE players ADD COLUMN disasters_seen INTEGER NOT NULL DEFAULT 0',
+    'ALTER TABLE players ADD COLUMN npc INTEGER NOT NULL DEFAULT 0',
+    'ALTER TABLE players ADD COLUMN npc_day TEXT',
+    'ALTER TABLE players ADD COLUMN secrets INTEGER NOT NULL DEFAULT 0',
   ]) {
     try { db.exec(sql); } catch { /* already there */ }
   }
@@ -103,6 +126,8 @@ export function migrate(db) {
     db.exec(`INSERT OR IGNORE INTO crews (player_id, x, y, villagers) SELECT player_id, x, y, villagers FROM orders;
              DROP TABLE orders;`);
   }
+  // Players who read the first tablet before fragments were kept get it in their list.
+  db.exec(`INSERT OR IGNORE INTO lore (player_id, key, at) SELECT id, 'first', created_at FROM players WHERE tutorial_step >= 6 AND npc = 0`);
   // Plots from the first build used flat blocks. Map them onto settlement buildings.
   db.exec(`UPDATE OR IGNORE plot_blocks SET kind = 'wall_stone' WHERE kind = 'stone';
            UPDATE OR IGNORE plot_blocks SET kind = 'wall_timber' WHERE kind = 'timber';

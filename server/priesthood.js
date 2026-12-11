@@ -1,0 +1,92 @@
+// The Priesthood: four computer-run strongholds, one in each House's lands, that anyone can raid.
+// They are rebuilt and restocked every dawn, and grow stronger as the season goes on.
+// Toppling a stronghold's banner uncovers one of the secrets they keep.
+import { island, gameDay, getPlayer } from './game.js';
+import { HOUSES } from './world.js';
+import { seasonDay } from './season.js';
+
+export const STRONGHOLD_NAMES = {
+  atlas: 'Priesthood of the Sealed Gate',
+  gadeirus: 'Priesthood of the Silent Tower',
+  mneseus: 'Priesthood of the Hidden Star',
+  azaes: 'Priesthood of the Drowned Altar',
+};
+
+// Secrets, in the order raiders uncover them.
+export const SECRETS = [
+  { title: 'The sealed count', text: 'Keep the count of the years, and tell it to no one. People who know the number stop building our temples.' },
+  { title: 'The chisel order', text: 'Where the old builders carved the star of fire on a wall, chisel it out and carve a king in its place.' },
+  { title: 'The high chambers', text: 'The chambers in the mountain are for the priests and the kings. Let the rest believe the temple walls will hold.' },
+  { title: 'The burned record', text: 'After the last turning the sun rose where it used to set. We wrote it down, and then we burned what we wrote.' },
+  { title: 'The ledger of places', text: 'On the ships there is room for few. The list is kept in the inner room. No name is added without gold.' },
+  { title: 'The Dragon\'s road', text: 'It comes out of the dark between the stars, and its tail points at the waters. Each night it is a little brighter.' },
+  { title: 'Why we hide it', text: 'If the people knew, they would build walls for themselves and climb the hills, and no one would carry stone for us.' },
+  { title: 'The last page', text: 'When the star of fire stands at the gate of the moon, close the doors of the high chambers. Open them to no one.' },
+];
+
+// Three layouts, stronger as the weeks pass. [bx, by, kind]; by 0 is the ground. The banner sits at (10, 0).
+const LAYOUTS = [
+  [
+    [2, 0, 'wall_timber'], [3, 0, 'wall_stone'], [4, 0, 'granary'], [5, 0, 'temple'], [6, 0, 'home'], [7, 0, 'wall_stone'], [8, 0, 'tower'],
+    [3, 1, 'wall_timber'], [4, 1, 'home'], [5, 1, 'wall_stone'], [6, 1, 'wall_timber'], [7, 1, 'tower'],
+    [5, 2, 'observatory'],
+  ],
+  [
+    [1, 0, 'wall_stone'], [2, 0, 'tower'], [3, 0, 'wall_stone'], [4, 0, 'granary'], [5, 0, 'temple'], [6, 0, 'workshop'], [7, 0, 'wall_stone'], [8, 0, 'tower'], [9, 0, 'wall_stone'],
+    [2, 1, 'wall_timber'], [3, 1, 'home'], [4, 1, 'wall_stone'], [5, 1, 'wall_stone'], [6, 1, 'home'], [7, 1, 'wall_timber'], [8, 1, 'tower'],
+    [4, 2, 'tower'], [5, 2, 'observatory'], [6, 2, 'wall_timber'],
+    [5, 3, 'wall_stone'],
+  ],
+  [
+    [0, 0, 'wall_stone'], [1, 0, 'tower'], [2, 0, 'wall_stone'], [3, 0, 'wall_stone'], [4, 0, 'granary'], [5, 0, 'temple'], [6, 0, 'workshop'], [7, 0, 'wall_stone'], [8, 0, 'wall_stone'], [9, 0, 'tower'],
+    [1, 1, 'tower'], [2, 1, 'wall_stone'], [3, 1, 'home'], [4, 1, 'wall_stone'], [5, 1, 'wall_stone'], [6, 1, 'home'], [7, 1, 'wall_stone'], [8, 1, 'tower'], [9, 1, 'wall_stone'],
+    [2, 2, 'wall_stone'], [4, 2, 'tower'], [5, 2, 'observatory'], [6, 2, 'wall_stone'], [8, 2, 'wall_stone'],
+    [5, 3, 'tower'], [8, 3, 'tower'],
+  ],
+];
+
+function week(now) { return Math.max(1, Math.ceil(seasonDay(gameDay(now)) / 7)); }
+export function layoutFor(now) { return LAYOUTS[Math.min(LAYOUTS.length - 1, Math.floor((week(now) - 1) / 4))]; }
+
+// High ground near the middle of a House's quarter.
+function siteFor(db, house) {
+  const taken = new Set(db.prepare('SELECT plot_x, plot_y FROM players WHERE plot_x IS NOT NULL').all().map((r) => `${r.plot_x},${r.plot_y}`));
+  const n = Math.sqrt(island.length);
+  const cx = { atlas: n / 4, gadeirus: 3 * n / 4, mneseus: 3 * n / 4, azaes: n / 4 }[house];
+  const cy = { atlas: n / 4, gadeirus: n / 4, mneseus: 3 * n / 4, azaes: 3 * n / 4 }[house];
+  const spots = island.filter((t) => t.region === house && !taken.has(`${t.x},${t.y}`) && ['peak', 'quarry', 'grass'].includes(t.terrain));
+  spots.sort((a, b) => (a.terrain === 'peak' ? 0 : 1) - (b.terrain === 'peak' ? 0 : 1) || Math.hypot(a.x - cx, a.y - cy) - Math.hypot(b.x - cx, b.y - cy));
+  return spots[0];
+}
+
+// Make sure the four strongholds exist. Safe to call often.
+export function ensureStrongholds(db, now = Date.now()) {
+  for (const h of HOUSES) {
+    const email = `priesthood-${h.id}@npc.megalith`;
+    if (db.prepare('SELECT id FROM players WHERE email = ?').get(email)) continue;
+    const site = siteFor(db, h.id);
+    if (!site) continue;
+    db.prepare(`INSERT INTO players (email, name, house, plot_x, plot_y, npc, tutorial_step, settled_at, created_at)
+                VALUES (?, ?, 'priesthood', ?, ?, 1, 99, ?, 0)`).run(email, STRONGHOLD_NAMES[h.id], site.x, site.y, now);
+  }
+}
+
+// Rebuild and restock a stronghold once per game day.
+export function restore(db, npcId, now = Date.now()) {
+  const p = getPlayer(db, npcId);
+  if (!p || !p.npc) return p;
+  const today = gameDay(now);
+  if (p.npc_day === today) return p;
+  const w = week(now);
+  db.prepare('DELETE FROM plot_blocks WHERE player_id = ?').run(npcId);
+  const ins = db.prepare('INSERT INTO plot_blocks (player_id, bx, by, kind) VALUES (?, ?, ?, ?)');
+  for (const [bx, by, kind] of layoutFor(now)) ins.run(npcId, bx, by, kind);
+  ins.run(npcId, 10, 0, 'banner');
+  db.prepare(`UPDATE players SET stone = ?, timber = ?, food = ?, ore = ?, npc_day = ?, settled_at = ? WHERE id = ?`)
+    .run(40 + 15 * w, 40 + 10 * w, 60 + 10 * w, 3 + w, today, now, npcId);
+  return getPlayer(db, npcId);
+}
+
+export function restoreAll(db, now = Date.now()) {
+  for (const r of db.prepare('SELECT id FROM players WHERE npc = 1').all()) restore(db, r.id, now);
+}

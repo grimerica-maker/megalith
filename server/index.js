@@ -9,12 +9,16 @@ import * as game from './game.js';
 import * as auth from './auth.js';
 import * as tut from './tutorial.js';
 import * as raid from './raid.js';
+import * as daily from './daily.js';
+import * as priesthood from './priesthood.js';
 
 const PORT = Number(process.env.PORT || 3000);
 const DEV = process.env.DEV === '1';
 const BASE_URL = process.env.BASE_URL || `http://localhost:${PORT}`;
 const PUBLIC = fileURLToPath(new URL('../public/', import.meta.url));
 const db = openDb();
+priesthood.ensureStrongholds(db);
+priesthood.restoreAll(db);
 
 const TYPES = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
@@ -76,6 +80,8 @@ function fullView(pid) {
       ? { glyphs: tut.FIRST_TABLET.glyphs, lexicon: tut.FIRST_TABLET.lexicon } : null,
   };
   view.goals = p.house ? tut.goalsView(db, p) : [];
+  view.myth = p.house ? daily.todayView(db, pid) : null;
+  view.lore = daily.loreOf(db, pid);
   view.liveRaid = db.prepare(`SELECT id FROM raids WHERE attacker_id = ? AND status = 'live'`).get(pid)?.id || null;
   return view;
 }
@@ -104,7 +110,7 @@ async function handleApi(req, res, url) {
     return send(res, 200, DEV ? { ok: true, devLink: link } : { ok: true });
   }
 
-  if (key === 'GET /api/world') return send(res, 200, game.worldView(db));
+  if (key === 'GET /api/world') { priesthood.restoreAll(db); return send(res, 200, game.worldView(db)); }
 
   const pid = auth.playerFromSession(db, cookies(req).session);
   if (!pid) return send(res, 401, { error: 'Sign in first.' });
@@ -140,6 +146,10 @@ async function handleApi(req, res, url) {
   if (req.method === 'GET' && url.pathname.startsWith('/api/raid/')) {
     const id = Number(url.pathname.split('/').pop());
     return send(res, 200, raid.view(db, id, pid, url.searchParams.get('replay') === '1'));
+  }
+  if (key === 'POST /api/myth') {
+    const r = daily.answer(db, pid, (await body(req)).answer);
+    return send(res, 200, { ...fullView(pid), mythResult: { right: r.right, paid: r.paid } });
   }
   if (key === 'POST /api/peaceful') {
     raid.setPeaceful(db, pid, !!(await body(req)).on);

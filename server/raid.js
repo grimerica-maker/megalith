@@ -5,6 +5,7 @@ import planck from 'planck';
 import { BUILDINGS, PLOT_W, hpOf, protectedFood } from './settlement.js';
 import { gameDay, cellsOf, GameError, movesLeft, MOVES_PER_DAY, settle } from './game.js';
 import { rng } from './world.js';
+import { restore, SECRETS } from './priesthood.js';
 
 export const SHOTS = ['boulder', 'boulder', 'firepot', 'boulder', 'bolt'];
 export const AMMO = {
@@ -197,6 +198,13 @@ export function raidCheck(db, attacker, defender, now = Date.now()) {
   if (!attacker.house) return 'Join a House first.';
   if (!defender || !defender.house) return 'There is no settlement there to raid.';
   if (defender.id === attacker.id) return 'You can\'t raid yourself.';
+  if (defender.npc) { // the Priesthood: anyone may storm them, even in peaceful mode
+    const before = db.prepare(`SELECT created_at FROM raids WHERE attacker_id = ? AND defender_id = ? ORDER BY id DESC LIMIT 1`)
+      .get(attacker.id, defender.id);
+    if (before && gameDay(before.created_at) === gameDay(now)) return 'You already stormed this stronghold today. It is rebuilt at dawn.';
+    if (movesLeft(attacker, now) < 1) return 'A raid takes a move, and you have none left today.';
+    return null;
+  }
   if (defender.house === attacker.house) return 'That settlement belongs to your own House.';
   if (attacker.peaceful) return 'You are in peaceful mode. Leave it to raid.';
   if (defender.peaceful) return 'That settlement is in peaceful mode.';
@@ -221,6 +229,7 @@ const publicLevel = (level) => ({ cells: level.cells.map(({ id, bx, by, kind }) 
 
 export function start(db, attackerId, defenderId, now = Date.now()) {
   const attacker = settle(db, attackerId, now);
+  restore(db, Number(defenderId), now);
   const defender = getPlayer(db, Number(defenderId));
   const err = raidCheck(db, attacker, defender, now);
   if (err) fail(err);
@@ -316,13 +325,25 @@ export function finish(db, raidId, attackerId, now = Date.now()) {
   }
   if (bannerDown) db.prepare('DELETE FROM crews WHERE player_id = ?').run(raid.defender_id);
 
+  // Toppling a Priesthood banner uncovers one of their secrets, and a little orichalcum.
+  let secret = null;
+  if (defender.npc && bannerDown) {
+    const n = getPlayer(db, attackerId).secrets;
+    if (n < SECRETS.length) {
+      secret = SECRETS[n];
+      db.prepare('UPDATE players SET secrets = secrets + 1, ore = ore + 3 WHERE id = ?').run(attackerId);
+      db.prepare(`INSERT OR IGNORE INTO lore (player_id, key, at) VALUES (?, ?, ?)`).run(attackerId, `secret:${n}`, now);
+    }
+  }
+
   const attacker = getPlayer(db, attackerId);
   const lootText = Object.entries(loot).filter(([, n]) => n > 0).map(([k, n]) => `${n} ${k === 'ore' ? 'orichalcum' : k}`).join(', ') || 'nothing';
-  const result = { buildingsLost: buildingsLost.length, bannerDown, loot, catapultHp: sim.catapultHp };
+  const result = { buildingsLost: buildingsLost.length, bannerDown, loot, catapultHp: sim.catapultHp, secret };
   db.prepare(`UPDATE raids SET status = 'done', result = ? WHERE id = ?`).run(JSON.stringify(result), raid.id);
   const log = db.prepare('INSERT INTO events (player_id, at, text) VALUES (?, ?, ?)');
-  log.run(attackerId, now, `You raided ${defender.name}: ${buildingsLost.length} buildings down${bannerDown ? ', banner toppled' : ''}. Loot: ${lootText}.`);
-  log.run(raid.defender_id, now, `${attacker.name} raided your settlement: ${buildingsLost.length} buildings lost${bannerDown ? ', your banner fell and your villagers fled their work' : ''}. They took ${lootText}. [replay:${raid.id}]`);
+  log.run(attackerId, now, `You raided ${defender.name}: ${buildingsLost.length} buildings down${bannerDown ? ', banner toppled' : ''}. Loot: ${lootText}.` +
+    (secret ? ` In the inner room you found a sealed text: "${secret.title}". It is in your Codex, with 3 orichalcum.` : ''));
+  if (!defender.npc) log.run(raid.defender_id, now, `${attacker.name} raided your settlement: ${buildingsLost.length} buildings lost${bannerDown ? ', your banner fell and your villagers fled their work' : ''}. They took ${lootText}. [replay:${raid.id}]`);
   return result;
 }
 

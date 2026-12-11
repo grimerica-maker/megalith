@@ -1,5 +1,6 @@
 // Game rules: moves, villagers, gathering and your settlement.
-import { HOUSES, TERRAIN, SIZE, generateIsland, tileAt } from './world.js';
+import { HOUSES, TERRAIN, SIZE, generateIsland, tileAt, rng } from './world.js';
+import * as season from './season.js';
 import * as town from './settlement.js';
 
 export const MOVES_PER_DAY = 3;
@@ -15,6 +16,7 @@ export function cellsOf(db, playerId) {
 export const island = generateIsland();
 
 const HOUR = 3600 * 1000;
+
 
 // The game day a moment belongs to. A new day starts at 6 AM Mountain time.
 export function gameDay(now = Date.now()) {
@@ -38,7 +40,7 @@ export { GameError };
 
 function fail(msg) { throw new GameError(msg); }
 
-function getPlayer(db, id) {
+export function getPlayer(db, id) {
   return db.prepare('SELECT * FROM players WHERE id = ?').get(id);
 }
 
@@ -84,7 +86,41 @@ export function settle(db, playerId, now = Date.now()) {
     }
   }
   db.prepare('UPDATE players SET settled_at = ? WHERE id = ?').run(now, playerId);
+  catchUpDisasters(db, playerId, now);
   return getPlayer(db, playerId);
+}
+
+// Apply any weekly disasters that struck since this player last looked.
+function catchUpDisasters(db, playerId, now) {
+  const p = getPlayer(db, playerId);
+  if (!p.house || p.npc) return;
+  const due = season.disastersBy(season.seasonDay(gameDay(now)));
+  if (p.disasters_seen >= due) return;
+  for (let k = p.disasters_seen + 1; k <= due; k++) {
+    const dis = season.disaster(k);
+    const where = dis.houses.map((h) => HOUSES.find((x) => x.id === h).name).join(' and ');
+    if (!dis.houses.includes(p.house)) {
+      log(db, playerId, `${dis.label} struck the lands of the ${where}. Your House was spared this time.`, now);
+      continue;
+    }
+    const cur = getPlayer(db, playerId);
+    const hit = season.damage(dis, cur.fortify, cellsOf(db, playerId), cur, rng(playerId * 31 + k));
+    if (hit.spared) {
+      log(db, playerId, `${dis.label} struck the lands of the ${where}. Your ${cur.fortify} walls held. Nothing was lost.`, now);
+      continue;
+    }
+    for (const c of hit.buildings) {
+      db.prepare('DELETE FROM plot_blocks WHERE player_id = ? AND bx = ? AND by = ?').run(playerId, c.bx, c.by);
+    }
+    for (const [res, n] of Object.entries(hit.lost)) {
+      db.prepare(`UPDATE players SET ${res} = MAX(0, ${res} - ?) WHERE id = ?`).run(n, playerId);
+    }
+    const names = hit.buildings.map((c) => town.BUILDINGS[c.kind].label.toLowerCase());
+    const res = Object.entries(hit.lost).filter(([, n]) => n > 0).map(([k2, n]) => `${n} ${k2 === 'ore' ? 'orichalcum' : k2}`);
+    const lostText = [names.length ? `${names.length === 1 ? 'a' : names.length} ${names.length === 1 ? names[0] : 'buildings (' + names.join(', ') + ')'}` : '', ...res].filter(Boolean).join(' and ');
+    log(db, playerId, `${dis.label} ${season.KINDS[dis.kind].verb} the lands of the ${where}. You had ${cur.fortify} of the ${dis.wallsNeeded} walls needed, and lost ${lostText || 'little'}.`, now);
+  }
+  db.prepare('UPDATE players SET disasters_seen = ? WHERE id = ?').run(due, playerId);
 }
 
 function findPlot(db, house) {
@@ -109,8 +145,8 @@ export function joinHouse(db, playerId, name, house, now = Date.now()) {
   if (clean.length < 2) fail('Pick a name of at least 2 characters.');
   const plot = findPlot(db, house);
   if (!plot) fail('That House has no free land left. Try another.');
-  db.prepare('UPDATE players SET name = ?, house = ?, plot_x = ?, plot_y = ?, settled_at = ? WHERE id = ?')
-    .run(clean, house, plot.x, plot.y, now, playerId);
+  db.prepare('UPDATE players SET name = ?, house = ?, plot_x = ?, plot_y = ?, settled_at = ?, disasters_seen = ? WHERE id = ?')
+    .run(clean, house, plot.x, plot.y, now, season.disastersBy(season.seasonDay(gameDay(now))), playerId);
   db.prepare('INSERT OR IGNORE INTO plot_blocks (player_id, bx, by, kind) VALUES (?, ?, ?, ?)')
     .run(playerId, town.BANNER_SPOT.bx, town.BANNER_SPOT.by, 'banner');
   log(db, playerId, `You joined the ${HOUSES.find((h) => h.id === house).name}. Your plot is ready.`, now);
@@ -216,13 +252,14 @@ export function playerView(db, playerId, now = Date.now()) {
     movesLeft: movesLeft(p, now), movesPerDay: MOVES_PER_DAY,
     nextRecruitCost: recruitCost(p.villagers),
     housing: town.housing(blocks), gatherBonus: town.gatherBonus(blocks), peaceful: !!p.peaceful,
+    dragon: season.dragonView(gameDay(now), blocks.some((b) => b.kind === 'observatory')),
     crews, idle: p.villagers - crews.reduce((a, c) => a + c.villagers, 0), income, blocks, report,
   };
 }
 
 // The shared map plus where everyone's plots and work crews are.
 export function worldView(db) {
-  const plots = db.prepare(`SELECT id, name, house, plot_x AS x, plot_y AS y FROM players WHERE plot_x IS NOT NULL`).all();
+  const plots = db.prepare(`SELECT id, name, house, npc, plot_x AS x, plot_y AS y FROM players WHERE plot_x IS NOT NULL`).all();
   const crews = db.prepare(`SELECT o.x, o.y, SUM(o.villagers) AS villagers FROM crews o GROUP BY o.x, o.y`).all();
   return {
     size: SIZE,
