@@ -547,3 +547,17 @@ test('the Gather sheet: pick a resource and a number, no map hunting', () => {
   game.gatherResource(db, pid, 'food', 0, now);
   assert.equal(game.playerView(db, pid, now).crews.length, 1);
 });
+
+test('new players start with stone and food crews, free', () => {
+  const db = openDb(':memory:');
+  const now = Date.parse('2026-12-11T18:00:00Z');
+  const pid = newPlayer(db, 'starter@example.com', now);
+  game.joinHouse(db, pid, 'Starter', 'atlas', now);
+  game.starterCrews(db, pid, now);
+  const v = game.playerView(db, pid, now);
+  assert.equal(v.idle, 0);
+  assert.deepEqual(v.income, { stone: 2, food: 1 });
+  assert.equal(v.movesLeft, 3);
+  game.starterCrews(db, pid, now); // never twice
+  assert.equal(game.playerView(db, pid, now).crews.length, 2);
+});
