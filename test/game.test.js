@@ -280,3 +280,116 @@ test('a raid costs a move, fires five shots, and its damage and loot stick', () 
   assert.deepEqual(again.destroyed.length, v.destroyed.length);
   assert.equal(again.records.length, v.shotsFired);
 });
+
+import * as season from '../server/season.js';
+import * as myths from '../server/myths.js';
+import * as daily from '../server/daily.js';
+import * as priesthood from '../server/priesthood.js';
+
+test('the season clock: a disaster every seventh dawn, on two Houses, walls keep you safe', () => {
+  assert.equal(season.seasonDay('2026-12-07'), 1);
+  assert.equal(season.disastersBy(7), 0);
+  assert.equal(season.disastersBy(8), 1);
+  const d1 = season.disaster(1);
+  assert.equal(d1.houses.length, 2);
+  assert.equal(d1.wallsNeeded, 3);
+  assert.deepEqual(season.disaster(1), d1, 'the same for everyone');
+  const v = season.dragonView('2026-12-10', false);
+  assert.equal(v.day, 4);
+  assert.equal(v.next.inDays, 4);
+  assert.equal(v.next.houses, null, 'only an observatory shows where it lands');
+  assert.deepEqual(season.dragonView('2026-12-10', true).next.houses, d1.houses);
+});
+
+test('a disaster takes buildings and stores from the unwalled, and spares the walled', () => {
+  const db = openDb(':memory:');
+  const now = Date.parse('2026-12-11T18:00:00Z'); // season day 5
+  const dis = season.disaster(1);
+  const house = dis.houses[0];
+  const weak = newPlayer(db, 'weak@example.com', now);
+  const strong = newPlayer(db, 'strong@example.com', now);
+  game.joinHouse(db, weak, 'Weak', house, now);
+  game.joinHouse(db, strong, 'Strong', house, now);
+  for (const id of [weak, strong]) {
+    db.prepare('UPDATE players SET stone = 100, timber = 100, food = 100 WHERE id = ?').run(id);
+    for (let x = 0; x < 6; x++) game.placeBlock(db, id, x, 0, 'wall_timber', now);
+  }
+  db.prepare('UPDATE players SET fortify = 3 WHERE id = ?').run(strong);
+  const after = Date.parse('2026-12-14T14:00:00Z'); // day 8, after the first disaster
+  const w = game.playerView(db, weak, after), s = game.playerView(db, strong, after);
+  assert.ok(w.blocks.length < 7, 'the unwalled settlement lost buildings');
+  assert.equal(s.blocks.length, 7, 'the walled one lost nothing');
+  assert.ok(w.blocks.some((b) => b.kind === 'banner'), 'the banner never falls to a disaster');
+  assert.ok(w.report.some((e) => /walls needed/.test(e.text)));
+  const again = game.playerView(db, weak, after + 3600000);
+  assert.equal(again.blocks.length, w.blocks.length, 'a disaster only strikes once');
+});
+
+test('daily myth: one a day, rewards shrink with wrong tries, answer shown after three', () => {
+  const db = openDb(':memory:');
+  const now = Date.parse('2026-12-11T18:00:00Z');
+  const pid = newPlayer(db, 'myth@example.com', now);
+  game.joinHouse(db, pid, 'Reader', 'atlas', now);
+  const today = daily.todayView(db, pid, now);
+  assert.equal(today.done, false);
+  assert.equal(today.myth.answer, undefined, 'the answer is never sent early');
+  const m = myths.MYTHS.find((x) => x.id === today.myth.id);
+  const wrong = m.kind === 'glyphs' ? m.answer.slice().reverse() : (m.answer + 1) % m.options.length;
+  const right = m.kind === 'glyphs' ? m.answer : m.answer;
+  const before = game.playerView(db, pid, now).resources.stone;
+  assert.equal(daily.answer(db, pid, wrong, now).right, false);
+  const r = daily.answer(db, pid, right, now);
+  assert.equal(r.right, true);
+  assert.equal(r.done, true);
+  assert.equal(game.playerView(db, pid, now).resources.stone, before + 3); // 60% of 6 after one miss
+  assert.throws(() => daily.answer(db, pid, right, now), /finished today/);
+  assert.ok(daily.loreOf(db, pid).some((l) => l.title === m.title));
+  // Tomorrow is a different myth.
+  assert.notEqual(daily.todayView(db, pid, now + 86400000).myth.id, today.myth.id);
+});
+
+test('every myth can be answered from what is on screen', () => {
+  for (const m of myths.MYTHS) {
+    if (m.kind === 'glyphs') {
+      const words = m.lexicon.map((l) => l.word);
+      for (const a of m.answer) assert.ok(words.includes(a), `${m.id}: ${a} is in the list`);
+    } else {
+      assert.ok(m.answer >= 0 && m.answer < m.options.length, m.id);
+    }
+  }
+});
+
+test('Priesthood strongholds: four of them, raidable by anyone, rebuilt daily, secrets when the banner falls', () => {
+  const db = openDb(':memory:');
+  const now = Date.parse('2026-12-11T18:00:00Z');
+  priesthood.ensureStrongholds(db, now);
+  priesthood.ensureStrongholds(db, now);
+  const npcs = db.prepare('SELECT * FROM players WHERE npc = 1').all();
+  assert.equal(npcs.length, 4);
+  const pid = newPlayer(db, 'solo@example.com', now);
+  game.joinHouse(db, pid, 'Solo', 'atlas', now);
+  raid.setPeaceful(db, pid, true);
+  const P = (id) => db.prepare('SELECT * FROM players WHERE id = ?').get(id);
+  assert.equal(raid.raidCheck(db, P(pid), npcs[0], now), null, 'peaceful players and new players can still storm the Priesthood');
+  const r = raid.start(db, pid, npcs[0].id, now);
+  assert.ok(r.level.cells.length > 10);
+  // Aim at the banner side with bolts and boulders until the raid ends.
+  let v;
+  for (let i = 0; i < 5; i++) { v = raid.shoot(db, r.id, pid, 0.25, 0.7); if (v.status === 'done') break; }
+  assert.equal(v.status, 'done');
+  assert.match(raid.raidCheck(db, P(pid), P(npcs[0].id), now), /already stormed/);
+  // Next dawn it stands again.
+  priesthood.restore(db, npcs[0].id, now + 86400000);
+  assert.equal(game.cellsOf(db, npcs[0].id).length, priesthood.layoutFor(now + 86400000).length + 1);
+  // If the banner fell, a secret went into the Codex; if not, nothing did.
+  const lore = daily.loreOf(db, pid).filter((l) => l.sealed);
+  assert.equal(lore.length, v.result.bannerDown ? 1 : 0);
+  if (v.result.bannerDown) assert.equal(v.result.secret.title, priesthood.SECRETS[0].title);
+});
+
+test('the Priesthood cannot be signed into', () => {
+  const db = openDb(':memory:');
+  priesthood.ensureStrongholds(db);
+  const link = auth.createLoginLink(db, 'priesthood-atlas@npc.megalith', 'http://x');
+  assert.equal(auth.redeemLoginToken(db, new URL(link).searchParams.get('token')), null);
+});
