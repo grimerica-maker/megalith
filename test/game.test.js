@@ -160,6 +160,24 @@ test('settlement building costs materials, not moves, and obeys gravity', () => 
   assert.throws(() => game.placeBlock(db, pid, 10, 0, 'clear'), /banner stays/);
 });
 
+test('a building cleared within five minutes gives everything back; later, nothing', () => {
+  const db = openDb(':memory:');
+  const now = Date.parse('2026-12-11T18:00:00Z');
+  const pid = newPlayer(db, 'u@example.com', now);
+  game.joinHouse(db, pid, 'Una', 'atlas', now);
+  db.prepare('UPDATE players SET stone = 50, timber = 50 WHERE id = ?').run(pid);
+  game.placeBlock(db, pid, 0, 0, 'tower', now);
+  game.placeBlock(db, pid, 0, 0, 'clear', now + 60000);
+  let v = game.playerView(db, pid, now + 60000);
+  assert.equal(v.resources.stone, 50);
+  assert.equal(v.resources.timber, 50);
+  game.placeBlock(db, pid, 0, 0, 'tower', now + 70000);
+  game.placeBlock(db, pid, 0, 0, 'clear', now + 70000 + game.UNDO_MS + 1);
+  v = game.playerView(db, pid, now + 70000 + game.UNDO_MS + 1);
+  assert.equal(v.resources.stone, 44);
+  assert.equal(v.resources.timber, 48);
+});
+
 test('homes house villagers and workshops speed up gathering', () => {
   const db = openDb(':memory:');
   const now = Date.parse('2026-12-11T18:00:00Z');
