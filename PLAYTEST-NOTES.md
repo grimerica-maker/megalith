@@ -517,3 +517,14 @@ A bot plays a whole 84-day season three ways (every day, every other day, once a
 - 128. "New on the island": once per update, players who were here before get a short card of what changed
   (after the overnight report is closed). Brand-new players don't see it.
 - 129–130. QA: tests, raid, monkey test clean.
+
+## Cycles 131–140 (the second 50 done)
+- 131. Tapping a meadow, beach or high ground says what it's for ("meadows are where homes stand") and where crews
+  can work, instead of a bare "Nothing to gather".
+- 132. The settlement's build line gives each building's strength in a raid ("Strength 60", "burns"; shelters and
+  vaults "can't be damaged").
+- 133. The overnight report has an icon on each line: ⚔ raids, ☄ disasters, ✦ gifts and finds, ◆ great stones.
+- 134. Raids: a heap of rubble stays where each building came down.
+- 135. Expeditions: the explorer holds out whatever you picked from the bag, glinting, until you use it.
+- 136. Toasts are announced to screen readers.
+- 137–140. QA: 53 tests, phone raid, expedition walk, newcomer walkthrough, monkey test 80 × 2, all clean.
