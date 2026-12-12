@@ -605,3 +605,44 @@ Darren's call: instead of one never-ending island, people join a game and play i
 - Priesthood strongholds now hold about a quarter of what they did (40+10 a week stone, 30+8 timber, 30+6 food),
   so a raid is worth a day's gathering or so, not a week's.
 - Tests run at round-number rates (YIELD=1, MEGALITH_SHARE=0.25) to check the rules; the live game uses the new ones.
+
+## Ten scripted games, ten styles (Dec 11, evening)
+
+One "human" per live board against seven computer-run players, played through the real rules (script in /tmp/ten).
+Styles: stone rusher, guided newcomer, raider, scholar, turtle, megalith zealot, casual, town builder, sharp raider, least effort.
+
+Fixed from this:
+- The Flood cleared each member's hauled stones as they were reckoned, so House-mates reckoned later lost megalith
+  points and the stone ring's lower wave. Now the House's count is written down once (house_floods).
+- A 6-high wave needs a wall 3 thick (2 thick fails in the physics); the game said 2. Rule, button, bar and
+  computer players now agree: 1 thick to 3 high, 2 thick for 4 and 5, 3 thick for 6.
+- The Sea wall button works toward the Flood's wall once the next wave is covered, instead of one tall column.
+- "Ready" looks at each column, so a taller front column no longer reads as a thinner wall.
+
+Open (design):
+- The Flood tier follows points (hauling, myths), not what the wave did: a wall that held can be "Scattered".
+- A perfect board game scores 478; "Unbroken" needs 480.
+- Moves are no longer scarce (26 to 80 of 84 unused unless raiding): stone limits everything.
+- Food and timber sit at the cap from the second week; nothing to spend them on.
+- Quakes flatten sea walls and ground-floor buildings whatever their shape.
+- Raiding computer players is free of risk (no towers), loot ignores the store cap, and they hold little stone.
+- The human finished last in 6 of 10.
+
+## Darren's answers, built (Dec 11, night)
+
+- Flood result follows what survived: Unbroken = wall kept the water out, nothing fell, shelter and vault.
+  Survived = wall held, or shelter and at least half standing. Scattered = shelter or half standing. Else washed away.
+  Points only rank (boards: placed by result, then points). A wall that holds is a flat 60; fragments are 2 each.
+- Haul: 10 stone, 10 timber, 10 food. Work party 25 each. Starter crews are one each on stone, timber, food.
+- Villagers eat 1 food a day each; with none left they stop work until the fields feed them.
+- Market: 3 for 1, up to 30, once a day. Repairs: 3 timber puts back what a disaster or raid knocked down, for 3 days.
+- Quakes: a block is firm if its row is at least half as wide as it is high off the ground, and what it stands on is
+  firm. Orichalcum clamps (1 each) make a wall block firm whatever its row.
+- Raids: 15 timber + 10 food; a wrecked catapult brings home nothing and costs 30 timber to rebuild. Bolt: 1 orichalcum.
+- Computer players: easy, steady, strong, mixed on each board. Steady and strong roof with towers, repair; strong brace and trade.
+- Disasters: one or two Houses each, never more than half a season's disasters on one House.
+
+Replay of the ten styles under these rules: scholar 1st Unbroken 504, guided newcomer 2nd Unbroken 449,
+raider 3rd Survived, sharp raider 3rd Survived, turtle 6th Unbroken, megalith zealot 6th Survived (no vault),
+stone rusher 8th Survived (no vault: never reads a myth), town builder 8th Survived, least effort 8th Survived,
+casual 8th Scattered (wall one column short). Stores at the limit: 0 days for the hauling styles.
