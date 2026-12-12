@@ -11,7 +11,7 @@ export const FIRE_DPS = 18;
 
 // Build the world as it stands: every building that is still up, where it last came to rest.
 // A kinematic ground can be shaken (earthquakes); a static one is the usual edge.
-export function buildWorld(level, destroyed, poses, { shakeGround = false } = {}) {
+export function buildWorld(level, destroyed, poses, { shakeGround = false, anchored = null } = {}) {
   const world = new planck.World({ gravity: planck.Vec2(0, -10) });
   let ground;
   if (shakeGround) {
@@ -28,8 +28,9 @@ export function buildWorld(level, destroyed, poses, { shakeGround = false } = {}
     const b = BUILDINGS[c.kind];
     const pose = poses.get(c.id) || { x: c.bx + 0.5, y: c.by + 0.5, a: 0 };
     const at = { position: planck.Vec2(pose.x, pose.y), angle: pose.a };
-    // Protected buildings (shelter, vault) are dug into the ground: nothing moves them.
-    const body = b.protected ? (shakeGround ? world.createKinematicBody(at) : world.createBody(at)) : world.createDynamicBody(at);
+    // Protected buildings (shelter, vault) are dug into the ground: nothing moves them. In a quake, so is
+    // everything squat or braced enough to ride with the ground (anchored).
+    const body = b.protected || (anchored && anchored.has(c.id)) ? (shakeGround ? world.createKinematicBody(at) : world.createBody(at)) : world.createDynamicBody(at);
     body.createFixture(planck.Box(0.49, 0.49), { density: b.density || 3, friction: 0.7, restitution: 0.05 });
     body.setUserData({ kind: 'cell', id: c.id });
     bodies.set(c.id, body);

@@ -26,8 +26,22 @@ export function openDb(file = process.env.DB_FILE || 'megalith.db') {
       created_at INTEGER NOT NULL
     );
 
+    -- How many great stones each House had hauled when a Flood came, kept so every member is scored alike.
+    CREATE TABLE IF NOT EXISTS house_floods (
+      board_id INTEGER NOT NULL DEFAULT 0,
+      house TEXT NOT NULL,
+      season INTEGER NOT NULL,
+      stones INTEGER NOT NULL,
+      PRIMARY KEY (board_id, house, season)
+    );
     -- Every disaster that struck a settlement (and every Great Flood), kept so it can be watched again:
     -- the settlement as it stood, the event and the seed re-run the same physics exactly.
+    -- Buildings knocked down by a disaster or a raid, which can be put back for timber for a few days.
+    CREATE TABLE IF NOT EXISTS fallen (
+      player_id INTEGER NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+      bx INTEGER NOT NULL, by INTEGER NOT NULL, kind TEXT NOT NULL, braced INTEGER NOT NULL DEFAULT 0, at INTEGER NOT NULL,
+      PRIMARY KEY (player_id, bx, by)
+    );
     CREATE TABLE IF NOT EXISTS strikes (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       player_id INTEGER NOT NULL REFERENCES players(id) ON DELETE CASCADE,
@@ -145,6 +159,7 @@ export function openDb(file = process.env.DB_FILE || 'megalith.db') {
       stage INTEGER NOT NULL DEFAULT 0,
       at INTEGER NOT NULL,
       seen INTEGER NOT NULL DEFAULT 0,
+      survival TEXT,
       PRIMARY KEY (season, player_id)
     );
 
@@ -227,6 +242,12 @@ export function migrate(db) {
     'ALTER TABLE players ADD COLUMN bot_day TEXT',
     'ALTER TABLE players ADD COLUMN bot INTEGER NOT NULL DEFAULT 0',
     'ALTER TABLE chat ADD COLUMN board_id INTEGER',
+    'ALTER TABLE season_results ADD COLUMN survival TEXT',
+    'ALTER TABLE players ADD COLUMN hungry INTEGER NOT NULL DEFAULT 0',
+    'ALTER TABLE players ADD COLUMN trade_day TEXT',
+    'ALTER TABLE players ADD COLUMN catapult_wrecked INTEGER NOT NULL DEFAULT 0',
+    'ALTER TABLE players ADD COLUMN bot_level INTEGER NOT NULL DEFAULT 1',
+    'ALTER TABLE plot_blocks ADD COLUMN braced INTEGER NOT NULL DEFAULT 0',
   ]) {
     try { db.exec(sql); } catch { /* already there */ }
   }

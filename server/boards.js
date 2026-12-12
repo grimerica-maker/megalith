@@ -8,6 +8,7 @@ import * as game from './game.js';
 import * as priesthood from './priesthood.js';
 import * as bots from './bots.js';
 import { BOARD_START, boardCalendar } from './season.js';
+import * as season from './season.js';
 
 const DAY = 86400000;
 // The first dawn of every board, on its own clock: the moment BOARD_START's game day begins (6 AM Mountain time,
@@ -85,7 +86,7 @@ export function boardSummary(db, b, real = Date.now()) {
     id: b.id, kind: b.kind, label: KINDS[b.kind]?.label || b.kind, name: b.name, status: b.status, seats: b.seats, perHouse: seatsPerHouse(b), createdBy: b.created_by,
     days: b.days, day, daySecs: b.day_secs, nextDawnIn: b.status === 'live' ? nextDawnIn(b, real) : null,
     startsIn: b.status === 'open' ? Math.max(0, b.created_at + (b.kind === 'live' ? LIVE_WAIT_MS : SLOW_WAIT_MS) - real) : null,
-    players: seats.map((s) => ({ id: s.id, name: s.name, house: s.house, bot: !!s.bot })),
+    players: seats.map((s) => ({ id: s.id, name: s.name, house: s.house, bot: !!s.bot, level: s.bot ? bots.LEVELS[s.bot_level ?? 1] : undefined })),
     results: b.results ? JSON.parse(b.results) : null,
   };
 }
@@ -193,8 +194,8 @@ export function finish(db, boardId, real = Date.now()) {
   const rows = seats.map((p) => {
     const r = db.prepare('SELECT score, tier FROM season_results WHERE player_id = ? ORDER BY season DESC LIMIT 1').get(p.id) || { score: 0, tier: 'lost' };
     const fresh = game.getPlayer(db, p.id);
-    return { id: p.id, name: p.name, house: p.house, bot: !!p.bot, score: r.score, tier: r.tier, hauled: fresh.hauled, rating: p.rating };
-  }).sort((a, c) => c.score - a.score || c.hauled - a.hauled);
+    return { id: p.id, name: p.name, house: p.house, bot: !!p.bot, level: p.bot ? bots.LEVELS[p.bot_level ?? 1] : undefined, score: r.score, tier: r.tier, hauled: fresh.hauled, rating: p.rating };
+  }).sort((a, c) => season.tierRank(c.tier) - season.tierRank(a.tier) || c.score - a.score || c.hauled - a.hauled);
   rows.forEach((r, i) => { r.place = i + 1; });
   // Ratings: every pair of players is a match, the better score winning. Computer-run players stay at their rating.
   const K = 32 / Math.max(1, rows.length - 1);
@@ -204,7 +205,7 @@ export function finish(db, boardId, real = Date.now()) {
     for (const o of rows) {
       if (o === r) continue;
       const expect = 1 / (1 + 10 ** ((o.rating - r.rating) / 400));
-      const got = r.score > o.score ? 1 : r.score === o.score ? 0.5 : 0;
+      const got = r.place < o.place ? 1 : 0; // placed by how they came through, then by points
       d += K * (got - expect);
     }
     r.after = Math.round(r.rating + d);
@@ -218,7 +219,7 @@ export function finish(db, boardId, real = Date.now()) {
     const mine = rows.filter((r) => r.house === h.id);
     return { house: h.id, name: h.name, avg: mine.length ? Math.round(mine.reduce((a, r) => a + r.score, 0) / mine.length) : 0 };
   }).sort((a, c) => c.avg - a.avg);
-  const results = { players: rows.map(({ id, name, house, bot, score, tier, place, rating, after }) => ({ id, name, house, bot, score, tier, place, rating, after })), houses };
+  const results = { players: rows.map(({ id, name, house, bot, level, score, tier, place, rating, after }) => ({ id, name, house, bot, level, score, tier, place, rating, after })), houses };
   db.prepare(`UPDATE boards SET status = 'done', ended_at = ?, results = ? WHERE id = ?`).run(real, JSON.stringify(results), b.id);
   return get(db, b.id);
 }

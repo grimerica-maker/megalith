@@ -10,9 +10,9 @@ export const DISASTER_EVERY = 7;
 const SEED = 13000;
 
 export const KINDS = {
-  quake: { label: 'Earthquake', verb: 'shook', res: 'stone', defence: 'Build low and wide: tall thin stacks topple first.' },
+  quake: { label: 'Earthquake', verb: 'shook', res: 'stone', defence: 'A stack stands as long as it is at least half as wide as it is tall. Taller ones fall, unless you brace them with orichalcum.' },
   fire: { label: 'Fire rain', verb: 'burned', res: 'timber', defence: 'Roof wooden buildings with stone, and keep gaps of stone between them.' },
-  surge: { label: 'Storm surge', verb: 'flooded', res: 'food', defence: 'A sea wall on the sea side as tall as the wave. Waves of 4 or more need it 2 blocks thick.' },
+  surge: { label: 'Storm surge', verb: 'flooded', res: 'food', defence: 'A sea wall on the sea side as tall as the wave. Waves of 4 or 5 need it 2 blocks thick, a wave of 6 needs 3.' },
 };
 
 // How strong the j-th disaster of a season is (j = 1..11): it grows as the Dragon nears.
@@ -55,15 +55,30 @@ export function makeCalendar({ start, days = SEASON_DAYS, every = DISASTER_EVERY
   cal.disastersBy = (day) => { let k = 0; while (cal.disasterDay(k + 1) <= day) k++; return k; };
   // What disaster k is: its kind, the two Houses it falls on, and how strong it is. A short season climbs the
   // same ladder of strengths in fewer steps.
+  // Where a season's disasters land. Most fall on two Houses, about one in three on only one, and no House is
+  // struck more than half the season's disasters (3 of 6 on a short board, 6 of 11 in a long season).
+  const plans = new Map();
+  const landings = (n) => {
+    if (plans.has(n)) return plans.get(n);
+    const r = rng(SEED + 555 + (seed ? seed * 104729 : 0) + n * 6151);
+    const max = Math.ceil(perSeason / 2), hit = Object.fromEntries(HOUSES.map((h) => [h.id, 0])), plan = [];
+    for (let j = 1; j <= perSeason; j++) {
+      const open = HOUSES.map((h) => h.id).filter((h) => hit[h] < max).map((h) => [r(), h]).sort((a, b) => a[0] - b[0]).map((x) => x[1]);
+      const houses = open.slice(0, r() < 1 / 3 ? 1 : 2);
+      for (const h of houses) hit[h]++;
+      plan.push(houses);
+    }
+    plans.set(n, plan);
+    return plan;
+  };
   cal.disaster = (k) => {
     const r = rng(SEED + (seed ? seed * 104729 : 0) + k * 7919);
     const kinds = Object.keys(KINDS);
     const kind = kinds[Math.floor(r() * kinds.length)];
-    const order = HOUSES.map((h) => h.id).sort(() => r() - 0.5);
     const { n, j } = partsOf(k);
     const rung = Math.max(1, Math.round((j * 11) / perSeason));
     const strength = strengthOf(kind, rung);
-    return { k, n, j, kind, label: KINDS[kind].label, houses: order.slice(0, 2), strength, words: describe(kind, strength), day: cal.disasterDay(k) };
+    return { k, n, j, kind, label: KINDS[kind].label, houses: landings(n)[j - 1], strength, words: describe(kind, strength), day: cal.disasterDay(k) };
   };
   cal.floodDay = (n) => days * n + 1;
   cal.floodsBy = (day) => Math.max(0, Math.floor((day - 1) / days));
@@ -122,29 +137,35 @@ export const floodEvent = (n) => ISLAND.floodEvent(n);
 export const dragonView = (d, obs) => ISLAND.dragonView(d, obs);
 
 // ---------- The Great Flood ----------
-// How a settlement fares is a score. Walls and the House megalith keep the sea out; a shelter keeps your
-// people alive; a seed vault keeps next year's crops. Knowledge counts too: the warnings you read.
+// How you come through follows what the wave did to your settlement: whether the sea wall kept the water out,
+// whether your people had a shelter, and how much of what you built still stands. Points only rank players.
 export const FLOOD = {
-  walls: 2, stage: 25, shelter: 40, vault: 25, hauled: 3, lore: 4, secrets: 8,
+  wall: 60, stage: 25, shelter: 40, vault: 25, hauled: 3, lore: 2, secrets: 8,
   tiers: [
-    { at: 800, id: 'unbroken', label: 'Unbroken', keep: 0.5, villagers: 1, text: 'The sea broke on your walls and fell back. Your people walked out of the shelter into a changed world, with their stores and their tools.' },
-    { at: 400, id: 'survived', label: 'Survived', keep: 0.3, villagers: 0.75, text: 'The water came over the walls, but your people lived. Some stores were saved.' },
-    { at: 120, id: 'scattered', label: 'Scattered', keep: 0.15, villagers: 0.5, text: 'The flood took most of what you had. The survivors found each other on the high ground.' },
-    { at: 0, id: 'lost', label: 'Washed away', keep: 0.05, villagers: 0, text: 'The sea took everything. A handful of people were found clinging to the hills, and they start again.' },
+    { id: 'unbroken', label: 'Unbroken', keep: 0.5, villagers: 1, text: 'The sea broke on your wall and fell back. Nothing was lost. Your people walked out of the shelter into a changed world, with their stores, their tools and their seed.' },
+    { id: 'survived', label: 'Survived', keep: 0.3, villagers: 0.75, text: 'Your people came through, and most of what you built still stands.' },
+    { id: 'scattered', label: 'Scattered', keep: 0.15, villagers: 0.5, text: 'The sea got in and took much of what you had. The survivors found each other on the high ground.' },
+    { id: 'lost', label: 'Washed away', keep: 0.05, villagers: 0, text: 'The sea took everything. A handful of people were found clinging to the hills, and they start again.' },
   ],
 };
-
-// A board's season is short, so its Flood asks for less: the bars for each result are lowered in proportion.
-export const BOARD_TIER_SCALE = 0.6;
-export const tiersFor = (scale = 1) => FLOOD.tiers.map((t) => ({ ...t, at: Math.round(t.at * scale) }));
-export function floodScore({ walls, stage, shelter, vault, hauled, lore, secrets }, scale = 1) {
+// The result, from the facts of the wave. lost and total count buildings that can fall (not the shelter, vault or banner).
+//   Unbroken: the wall kept the water out, nothing fell, and you have a shelter and a seed vault.
+//   Survived: the wall kept the water out; or the water got in but your people had a shelter and at least half still stands.
+//   Scattered: the water got in, and you had either a shelter or at least half still standing.
+//   Washed away: the water got in, no shelter, and most of it fell.
+export function floodOutcome({ wallHeld, lost, total, shelter, vault }) {
+  const half = total > 0 && (total - lost) / total >= 0.5;
+  const id = wallHeld && !lost && shelter && vault ? 'unbroken' : wallHeld || (shelter && half) ? 'survived' : shelter || half ? 'scattered' : 'lost';
+  return FLOOD.tiers.find((t) => t.id === id);
+}
+export const tierRank = (id) => FLOOD.tiers.length - FLOOD.tiers.findIndex((t) => t.id === id); // higher is better
+// The points that rank players who came through alike.
+export function floodScore({ wallHeld, stage, shelter, vault, hauled, lore, secrets }) {
   const parts = {
-    walls: walls * FLOOD.walls, megalith: stage * FLOOD.stage, shelter: shelter ? FLOOD.shelter : 0,
+    walls: wallHeld ? FLOOD.wall : 0, megalith: stage * FLOOD.stage, shelter: shelter ? FLOOD.shelter : 0,
     vault: vault ? FLOOD.vault : 0, hauling: hauled * FLOOD.hauled, fragments: lore * FLOOD.lore, secrets: secrets * FLOOD.secrets,
   };
-  const score = Object.values(parts).reduce((a, b) => a + b, 0);
-  const tier = tiersFor(scale).find((t) => score >= t.at);
-  return { score, parts, tier };
+  return { score: Object.values(parts).reduce((a, b) => a + b, 0), parts };
 }
 
 

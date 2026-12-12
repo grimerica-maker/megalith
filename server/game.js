@@ -15,7 +15,7 @@ export const START_VILLAGERS = 3;
 export const YIELD_PER_VILLAGER_HOUR = Number(process.env.YIELD || 0.25);
 
 export function cellsOf(db, playerId) {
-  return db.prepare('SELECT bx, by, kind FROM plot_blocks WHERE player_id = ?').all(playerId);
+  return db.prepare('SELECT bx, by, kind, braced FROM plot_blocks WHERE player_id = ?').all(playerId);
 }
 
 export const island = generateIsland();
@@ -113,15 +113,32 @@ export function storeCapOf(db, playerId) {
   return town.storeCap(cellsOf(db, playerId));
 }
 
+// Every villager eats: 1 food a day each. While there is food they work; when it runs out they stop gathering
+// everything but food until the fields bring in more than they eat.
+export const EAT_PER_VILLAGER_DAY = 1;
+export const eatsPerHour = (p) => (p && p.house && !p.npc ? p.villagers * EAT_PER_VILLAGER_DAY / 24 : 0);
+
 export function settle(db, playerId, now = Date.now()) {
   const p = getPlayer(db, playerId);
   if (!p) return null;
   const hours = Math.max(0, (now - p.settled_at) / HOUR);
   if (hours > 0) {
     const cap = storeCapOf(db, playerId);
-    for (const [res, perHour] of Object.entries(incomeOf(db, playerId))) {
+    const income = incomeOf(db, playerId);
+    const net = (income.food || 0) - eatsPerHour(p);
+    // How long the food lasted: the hours everyone worked.
+    const fed = net >= 0 ? hours : Math.min(hours, p.food / -net);
+    for (const [res, perHour] of Object.entries(income)) {
+      if (res === 'food') continue;
       // Fill up to the store's limit; never take away what loot or salvage put above it.
-      db.prepare(`UPDATE players SET ${res} = MAX(${res}, MIN(?, ${res} + ?)) WHERE id = ?`).run(cap, perHour * hours, playerId);
+      db.prepare(`UPDATE players SET ${res} = MAX(${res}, MIN(?, ${res} + ?)) WHERE id = ?`).run(cap, perHour * fed, playerId);
+    }
+    if (net >= 0) db.prepare('UPDATE players SET food = MAX(food, MIN(?, food + ?)) WHERE id = ?').run(cap, net * hours, playerId);
+    else db.prepare('UPDATE players SET food = MAX(0, food + ?) WHERE id = ?').run(net * hours, playerId);
+    const hungry = net < 0 && fed < hours ? 1 : 0;
+    if (hungry !== (p.hungry || 0)) {
+      db.prepare('UPDATE players SET hungry = ? WHERE id = ?').run(hungry, playerId);
+      if (hungry) log(db, playerId, 'Your food ran out. Your villagers have stopped work until the fields bring in more than they eat: put more of them on the fields.', now);
     }
   }
   db.prepare('UPDATE players SET settled_at = ? WHERE id = ?').run(now, playerId);
@@ -165,15 +182,13 @@ const nameList = (kinds) => {
 };
 
 // Take away what fell, and anything left hanging with nothing under it.
-function removeFallen(db, playerId, cells, lostIds) {
+function removeFallen(db, playerId, cells, lostIds, now = null) {
   const lost = lostIds.map((id) => cells[id]);
-  for (const c of lost) db.prepare('DELETE FROM plot_blocks WHERE player_id = ? AND bx = ? AND by = ?').run(playerId, c.bx, c.by);
-  let changed = true;
-  while (changed) {
-    const r = db.prepare(`DELETE FROM plot_blocks WHERE player_id = ? AND by > 0 AND kind != 'banner' AND NOT EXISTS (
-      SELECT 1 FROM plot_blocks u WHERE u.player_id = plot_blocks.player_id AND u.bx = plot_blocks.bx AND u.by = plot_blocks.by - 1)`).run(playerId);
-    changed = r.changes > 0;
+  for (const c of lost) {
+    db.prepare('DELETE FROM plot_blocks WHERE player_id = ? AND bx = ? AND by = ?').run(playerId, c.bx, c.by);
+    if (now != null) rememberFallen(db, playerId, c, now);
   }
+  dropFloating(db, playerId, now);
   return lost;
 }
 
@@ -184,14 +199,14 @@ function eventFor(db, p, dis) {
 const strikeSeed = (playerId, k) => playerId * 31 + k * 7 + 1;
 
 // Run a disaster against a settlement and make it stick: what fell is gone, and some stores with it.
-function strikeSettlement(db, playerId, dis, now) {
+function strikeSettlement(db, playerId, dis, now, cut = null) {
   const cur = getPlayer(db, playerId);
   const cells = cellsOf(db, playerId);
-  const ev = eventFor(db, cur, dis);
+  const ev = cut == null ? eventFor(db, cur, dis) : calOf(db, cur).eventOf(dis, cut);
   const level = strike.levelOf(cells);
   const seed = strikeSeed(playerId, dis.flood ? 1000 + dis.n : dis.k);
   const res = strike.simulateStrike(level, ev, seed);
-  const lost = removeFallen(db, playerId, cells, res.lost);
+  const lost = removeFallen(db, playerId, cells, res.lost, dis.flood ? null : now); // what a disaster knocks down can be repaired; the Flood ends the season
   // Stores lost with it: food spoiled where the water got in, stone and timber from what fell or burned.
   const standing = cells.filter((c) => !town.BUILDINGS[c.kind].fixed && !town.BUILDINGS[c.kind].protected).length;
   const share = dis.kind === 'surge' ? res.flooded : standing ? lost.length / standing : 0;
@@ -201,7 +216,7 @@ function strikeSettlement(db, playerId, dis, now) {
   const result = { lost: lost.map((c) => c.kind), flooded: Math.round(res.flooded * 100) / 100, took: take ? { [resKind]: take } : {} };
   const id = db.prepare('INSERT INTO strikes (player_id, label, event, level, seed, result, at) VALUES (?, ?, ?, ?, ?, ?, ?)')
     .run(playerId, dis.label, JSON.stringify(ev), JSON.stringify({ cells: level.cells }), seed, JSON.stringify(result), now).lastInsertRowid;
-  return { id: Number(id), ev, lost, take, resKind, res };
+  return { id: Number(id), ev, lost, take, resKind, res, total: cells.filter(canFall).length };
 }
 
 function applyDisaster(db, playerId, k, now) {
@@ -241,44 +256,53 @@ function moveOldWalls(db, playerId, now) {
   }
 }
 
-const tierScale = (p) => (p && p.board_id ? season.BOARD_TIER_SCALE : 1);
-
-// How you'd score if the Flood came today: the same reckoning as the real one, so players can see what counts.
-export function floodPreview(db, playerId) {
+// How you'd come through if the Flood came today, judged from the settlement as it stands: is the sea wall
+// what the wave needs, is there a shelter and a seed vault. (Test my defences runs the wave itself.)
+export function floodPreview(db, playerId, now = Date.now()) {
   const p = getPlayer(db, playerId);
   if (!p || !p.house) return null;
   const cells = cellsOf(db, playerId);
+  const cal = calOf(db, p);
   const stage = works.houseStage(db, p.house, boardIdOf(p));
+  const wave = season.FLOOD_HEIGHT - works.waveCut(stage);
+  const wallHeld = town.wallHolds(town.seaWallOf(cells, cal.seaSide(cal.seasonOf(cal.seasonDay(gameDay(now))))), wave);
+  const shelter = cells.some((c) => c.kind === 'shelter'), vault = cells.some((c) => c.kind === 'vault');
+  const total = cells.filter(canFall).length;
   const lore = db.prepare('SELECT COUNT(*) AS c FROM lore WHERE player_id = ?').get(playerId).c;
-  const r = season.floodScore({
-    walls: cells.filter((c) => c.kind === 'seawall').length, stage,
-    shelter: cells.some((c) => c.kind === 'shelter'), vault: cells.some((c) => c.kind === 'vault'),
-    hauled: p.hauled, lore, secrets: p.secrets,
-  }, tierScale(p));
-  const next = season.tiersFor(tierScale(p)).slice().reverse().find((t) => t.at > r.score) || null;
-  return { score: r.score, parts: r.parts, tier: { id: r.tier.id, label: r.tier.label }, next: next ? { label: next.label, at: next.at } : null };
+  const r = season.floodScore({ wallHeld, stage, shelter, vault, hauled: p.hauled, lore, secrets: p.secrets });
+  // With the wall short the wave gets in: count on losing what stands in the open.
+  const tier = season.floodOutcome({ wallHeld, lost: wallHeld ? 0 : total, total, shelter, vault });
+  return { score: r.score, parts: r.parts, tier: { id: tier.id, label: tier.label }, wave, thick: town.thickFor(wave), wallHeld, shelter, vault };
 }
+const canFall = (c) => { const b = town.BUILDINGS[c.kind]; return b && !b.fixed && !b.protected && !b.ruin; };
 
 // The Great Flood at the end of season n. Scores the settlement, then carries what survives into the next season:
 // some stores and people, the shelter and vault, and the rest of the buildings as ruins to clear for stone.
 export function applyFlood(db, playerId, n, now) {
+  // The House's megalith as it stood when the Flood came. Each member's hauled stones are cleared as their own
+  // flood is reckoned, so the first one to be reckoned writes the count down and the rest read it.
+  const p0 = getPlayer(db, playerId);
+  let stage = 0;
+  if (p0.house) {
+    const bid = boardIdOf(p0);
+    db.prepare('INSERT OR IGNORE INTO house_floods (board_id, house, season, stones) VALUES (?, ?, ?, ?)').run(bid, p0.house, n, works.stonesOf(db, p0.house, bid));
+    const stones = db.prepare('SELECT stones FROM house_floods WHERE board_id = ? AND house = ? AND season = ?').get(bid, p0.house, n).stones;
+    stage = works.stageOf(stones, works.needScale(db, p0.house, bid));
+  }
   // First the wave itself, against the settlement as it stands.
-  const fl = calOf(db, getPlayer(db, playerId)).floodEvent(n);
-  const s = strikeSettlement(db, playerId, fl, now);
+  const fl = calOf(db, p0).floodEvent(n);
+  const s = strikeSettlement(db, playerId, fl, now, works.waveCut(stage));
   log(db, playerId, `The Great Flood came: a wave ${s.ev.height} blocks high. ` +
     (s.lost.length ? `It took ${nameList(s.lost.map((c) => c.kind)).join(', ')}.` : 'Everything you built stood.') + ` [strike:${s.id}]`, now);
   const p = getPlayer(db, playerId);
   const cells = cellsOf(db, playerId);
-  const stage = works.houseStage(db, p.house, boardIdOf(p));
   const lore = db.prepare('SELECT COUNT(*) AS c FROM lore WHERE player_id = ?').get(playerId).c;
-  const result = season.floodScore({
-    walls: cells.filter((c) => c.kind === 'seawall').length, stage,
-    shelter: cells.some((c) => c.kind === 'shelter'), vault: cells.some((c) => c.kind === 'vault'),
-    hauled: p.hauled, lore, secrets: p.secrets,
-  }, tierScale(p));
-  const t = result.tier;
+  const shelter = cells.some((c) => c.kind === 'shelter'), hasVault = cells.some((c) => c.kind === 'vault');
+  // What the wave did decides how you came through; points only rank players.
+  const survival = { wallHeld: s.res.flooded === 0, lost: s.lost.filter(canFall).length, total: s.total, shelter, vault: hasVault, wave: s.ev.height };
+  const t = season.floodOutcome(survival);
+  const result = season.floodScore({ wallHeld: survival.wallHeld, stage, shelter, vault: hasVault, hauled: p.hauled, lore, secrets: p.secrets });
   // Stores: a share kept; a seed vault always saves at least half the food.
-  const hasVault = cells.some((c) => c.kind === 'vault');
   const kept = {};
   for (const res of ['food', 'stone', 'timber', 'ore']) {
     kept[res] = Math.floor(p[res] * (res === 'food' && hasVault ? Math.max(0.5, t.keep) : t.keep));
@@ -286,13 +310,9 @@ export function applyFlood(db, playerId, n, now) {
   const villagers = Math.max(3, Math.round(p.villagers * t.villagers));
   db.prepare(`UPDATE players SET food = ?, stone = ?, timber = ?, ore = ?, villagers = ?, fortify = 0, hauled = 0 WHERE id = ?`)
     .run(kept.food, kept.stone, kept.timber, kept.ore, villagers, playerId);
-  // Buildings: Unbroken keeps them; Survived loses half to ruin; otherwise all but shelter, vault and banner are ruins.
-  const r = rng(playerId * 977 + n);
-  for (const c of cells) {
-    const b = town.BUILDINGS[c.kind];
-    if (!b || b.protected || b.fixed || b.ruin) continue;
-    const ruined = t.id === 'unbroken' ? false : t.id === 'survived' ? r() < 0.5 : true;
-    if (ruined) db.prepare('UPDATE plot_blocks SET kind = ? WHERE player_id = ? AND bx = ? AND by = ?').run('ruin', playerId, c.bx, c.by);
+  // What stood still stands. Where something on the ground was swept away, a ruin is left to clear for stone.
+  for (const c of s.lost) {
+    if (c.by === 0 && canFall(c)) db.prepare('INSERT OR IGNORE INTO plot_blocks (player_id, bx, by, kind, placed_at) VALUES (?, ?, 0, ?, 0)').run(playerId, c.bx, 'ruin');
   }
   // Crews shrink to fit the people left.
   let room = villagers;
@@ -302,9 +322,9 @@ export function applyFlood(db, playerId, n, now) {
     // Sites with nobody left stay yours, empty, so putting people back next season is free.
     db.prepare('UPDATE crews SET villagers = ? WHERE player_id = ? AND x = ? AND y = ?').run(keep, playerId, c.x, c.y);
   }
-  db.prepare(`INSERT OR REPLACE INTO season_results (season, player_id, house, score, tier, parts, stage, at, seen)
-              VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0)`).run(n, playerId, p.house, result.score, t.id, JSON.stringify(result.parts), stage, now);
-  log(db, playerId, `The Great Flood ended season ${n}. You scored ${result.score}: ${t.label}. ${t.text}`, now);
+  db.prepare(`INSERT OR REPLACE INTO season_results (season, player_id, house, score, tier, parts, stage, at, seen, survival)
+              VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?)`).run(n, playerId, p.house, result.score, t.id, JSON.stringify(result.parts), stage, now, JSON.stringify(survival));
+  log(db, playerId, `The Great Flood ended season ${n}: ${t.label}. ${t.text} (${result.score} points.)`, now);
 }
 
 // The latest flood result this player hasn't looked at yet, with how every House fared.
@@ -317,7 +337,8 @@ export function floodView(db, playerId) {
                              FROM season_results s JOIN players p ON p.id = s.player_id
                              WHERE s.season = ? AND COALESCE(p.board_id, 0) = ? GROUP BY s.house ORDER BY avg DESC`).all(r.season, boardIdOf(me))
     .map((h) => ({ ...h, name: HOUSES.find((x) => x.id === h.house)?.name || h.house }));
-  return { season: r.season, score: r.score, tier: { id: tier.id, label: tier.label, text: tier.text, keep: tier.keep }, parts: JSON.parse(r.parts), stage: r.stage, houses };
+  return { season: r.season, score: r.score, tier: { id: tier.id, label: tier.label, text: tier.text, keep: tier.keep }, parts: JSON.parse(r.parts), stage: r.stage, houses,
+    survival: r.survival ? JSON.parse(r.survival) : null };
 }
 
 export function floodSeen(db, playerId) {
@@ -416,13 +437,15 @@ export function gatherResource(db, playerId, res, villagers, now = Date.now()) {
 export function starterCrews(db, playerId, now = Date.now()) {
   const p = getPlayer(db, playerId);
   if (!p.house || crewsOf(db, playerId).length) return p;
-  const plan = [['stone', 2], ['food', 1]];
+  const plan = [['stone', 1], ['timber', 1], ['food', 1]];
   for (const [res, n] of plan) {
     const kinds = Object.entries(TERRAIN).filter(([, t]) => t.yields === res).map(([k]) => k);
     const near = bestTile(p, kinds, res);
     if (near) db.prepare('INSERT OR IGNORE INTO crews (player_id, x, y, villagers) VALUES (?, ?, ?, ?)').run(playerId, near.x, near.y, n);
   }
-  log(db, playerId, 'Your three villagers went straight to work: two in the quarry, one in the fields.', now);
+  // On the island, a little extra timber to begin with: hauling a great stone and mounting a raid both take it.
+  if (!p.board_id) db.prepare('UPDATE players SET timber = timber + 10 WHERE id = ?').run(playerId);
+  log(db, playerId, 'Your three villagers went straight to work: one in the quarry, one in the forest, one in the fields.', now);
   return getPlayer(db, playerId);
 }
 
@@ -458,8 +481,10 @@ export function fortify(db, playerId, now = Date.now()) {
   if (!p.house) fail('Join a House first.');
   if (p.stone < SEAWALL_COST) fail(`A block of sea wall takes ${SEAWALL_COST} stone. You have ${Math.floor(p.stone)}.`);
   const d = calOf(db, p).dragonView(gameDay(now));
-  const want = Math.max(d.next && d.next.kind === 'surge' ? d.next.strength.height : 0, 0);
-  const spot = town.seaWallSpot(cellsOf(db, playerId), d.side, want);
+  // Aim for the next wave; with no more disasters before it, for the Great Flood itself.
+  const cut = works.waveCut(works.houseStage(db, p.house, boardIdOf(p)));
+  const want = Math.max(0, (d.next ? (d.next.kind === 'surge' ? d.next.strength.height : 0) : d.floodHeight) - cut);
+  const spot = town.seaWallSpot(cellsOf(db, playerId), d.side, want, Math.max(0, d.floodHeight - cut));
   if (!spot) fail('Your sea wall fills the sea side of your plot. Clear something there to build it differently.');
   return placeBlock(db, playerId, spot.bx, spot.by, 'seawall', now);
 }
@@ -570,13 +595,102 @@ export function placeBlock(db, playerId, bx, by, kind, now = Date.now()) {
   if (err) fail(err);
   const b = town.BUILDINGS[kind];
   for (const [res, amt] of Object.entries(b.cost)) {
-    if (p[res] < amt) fail(`${b.label} needs ${amt} ${res === 'ore' ? 'orichalcum' : res}.`);
+    if (p[res] < amt) fail(`${b.label} needs ${amt} ${res === 'ore' ? 'orichalcum' : res}.` + (res === 'ore' ? ' Orichalcum comes from the rare seams in the hills (Gather supplies), from reading the day\'s myth, from expeditions and from storming the Priesthood.' : ''));
   }
   for (const [res, amt] of Object.entries(b.cost)) {
     db.prepare(`UPDATE players SET ${res} = ${res} - ? WHERE id = ?`).run(amt, playerId);
   }
   db.prepare('INSERT INTO plot_blocks (player_id, bx, by, kind, placed_at) VALUES (?, ?, ?, ?, ?)').run(playerId, bx, by, kind, now);
+  db.prepare('DELETE FROM fallen WHERE player_id = ? AND bx = ? AND by = ?').run(playerId, bx, by);
   return getPlayer(db, playerId);
+}
+
+// ---------- the market ----------
+// Once a day: swap 3 of one supply for 1 of another, up to 30 at a time.
+export const TRADE_RATE = 3, TRADE_MAX = 30;
+const SUPPLIES = ['food', 'stone', 'timber'];
+export function trade(db, playerId, give, get, amount, now = Date.now()) {
+  const p = settle(db, playerId, now);
+  if (!p.house) fail('Join a House first.');
+  if (!SUPPLIES.includes(give) || !SUPPLIES.includes(get) || give === get) fail('Swap food, stone or timber for one of the other two.');
+  const n = Math.floor(Number(amount));
+  if (!(n >= 1) || n > TRADE_MAX) fail(`The market swaps between 1 and ${TRADE_MAX} at a time.`);
+  if (p.trade_day === gameDay(now)) fail('The market has already traded with you today. Come back after dawn.');
+  if (p[give] < n * TRADE_RATE) fail(`${n} ${get} costs ${n * TRADE_RATE} ${give}. You have ${Math.floor(p[give])}.`);
+  db.prepare(`UPDATE players SET ${give} = ${give} - ?, ${get} = ${get} + ?, trade_day = ? WHERE id = ?`).run(n * TRADE_RATE, n, gameDay(now), playerId);
+  log(db, playerId, `At the market you swapped ${n * TRADE_RATE} ${give} for ${n} ${get}.`, now);
+  return getPlayer(db, playerId);
+}
+
+// ---------- bracing ----------
+// Orichalcum clamps: 1 orichalcum braces a wall block so an earthquake cannot bring it down. Only the blocks a
+// quake could topple need it (see settlement.firmCells); the lowest are braced first, as far as the orichalcum goes.
+export const BRACE_ORE = 1;
+export function brace(db, playerId, now = Date.now()) {
+  const p = settle(db, playerId, now);
+  if (!p.house) fail('Join a House first.');
+  let ore = Math.floor(p.ore), done = 0;
+  for (;;) {
+    const loose = town.looseWalls(cellsOf(db, playerId));
+    // Brace the lowest loose block that stands on something firm.
+    const firm = town.firmCells(cellsOf(db, playerId)), cells = cellsOf(db, playerId);
+    const next = loose.find((c) => c.by === 0 || firm.has(cells.findIndex((x) => x.bx === c.bx && x.by === c.by - 1)));
+    if (!next) { if (!done) fail(loose.length ? 'Those blocks stand on something loose. Brace or widen what is under them first.' : 'Every wall block you have already stands firm in a quake.'); break; }
+    if (ore < BRACE_ORE) { if (!done) fail(`Bracing a wall block takes ${BRACE_ORE} orichalcum. You have ${ore}. It comes from the seams in the hills, the day's myth, expeditions and storming the Priesthood.`); break; }
+    db.prepare('UPDATE plot_blocks SET braced = 1 WHERE player_id = ? AND bx = ? AND by = ?').run(playerId, next.bx, next.by);
+    ore -= BRACE_ORE; done++;
+  }
+  db.prepare('UPDATE players SET ore = ore - ? WHERE id = ?').run(done * BRACE_ORE, playerId);
+  const left = town.looseWalls(cellsOf(db, playerId)).length;
+  log(db, playerId, `You braced ${done} wall ${done === 1 ? 'block' : 'blocks'} with orichalcum clamps. No earthquake will bring ${done === 1 ? 'it' : 'them'} down.${left ? ` ${left} more could still topple.` : ''}`, now);
+  return { braced: done, left };
+}
+
+// ---------- repairs ----------
+// What a disaster or a raid knocks down can be put back for timber, a few days after it fell, instead of
+// paying for it again in full.
+export const REPAIR_TIMBER = 3, REPAIR_DAYS = 3;
+export function rememberFallen(db, playerId, c, now) {
+  const b = town.BUILDINGS[c.kind];
+  if (!b || b.fixed || b.ruin) return;
+  db.prepare('INSERT OR REPLACE INTO fallen (player_id, bx, by, kind, braced, at) VALUES (?, ?, ?, ?, ?, ?)').run(playerId, c.bx, c.by, c.kind, c.braced ? 1 : 0, now);
+}
+// Take away anything left hanging with nothing under it (remembering it, if asked, as fallen).
+export function dropFloating(db, playerId, now = null) {
+  for (;;) {
+    const rows = db.prepare(`SELECT bx, by, kind, braced FROM plot_blocks WHERE player_id = ? AND by > 0 AND kind != 'banner' AND NOT EXISTS (
+      SELECT 1 FROM plot_blocks u WHERE u.player_id = plot_blocks.player_id AND u.bx = plot_blocks.bx AND u.by = plot_blocks.by - 1)`).all(playerId);
+    if (!rows.length) return;
+    for (const c of rows) {
+      db.prepare('DELETE FROM plot_blocks WHERE player_id = ? AND bx = ? AND by = ?').run(playerId, c.bx, c.by);
+      if (now != null) rememberFallen(db, playerId, c, now);
+    }
+  }
+}
+export function fallenOf(db, playerId) {
+  return db.prepare('SELECT bx, by, kind FROM fallen WHERE player_id = ? ORDER BY by, bx').all(playerId);
+}
+export function repair(db, playerId, now = Date.now()) {
+  const p = settle(db, playerId, now);
+  if (!p.house) fail('Join a House first.');
+  db.prepare('DELETE FROM fallen WHERE player_id = ? AND at < ?').run(playerId, now - REPAIR_DAYS * 86400000);
+  const list = db.prepare('SELECT bx, by, kind, braced FROM fallen WHERE player_id = ? ORDER BY by, bx').all(playerId);
+  if (!list.length) fail('Nothing is waiting to be repaired.');
+  let timber = Math.floor(p.timber), done = 0;
+  for (const c of list) {
+    if (timber < REPAIR_TIMBER) break;
+    const cells = cellsOf(db, playerId);
+    if (cells.some((x) => x.bx === c.bx && x.by === c.by)) { db.prepare('DELETE FROM fallen WHERE player_id = ? AND bx = ? AND by = ?').run(playerId, c.bx, c.by); continue; }
+    if (c.by > 0 && !cells.some((x) => x.bx === c.bx && x.by === c.by - 1)) continue; // nothing to stand on yet
+    db.prepare('INSERT INTO plot_blocks (player_id, bx, by, kind, placed_at, braced) VALUES (?, ?, ?, ?, 0, ?)').run(playerId, c.bx, c.by, c.kind, c.braced);
+    db.prepare('DELETE FROM fallen WHERE player_id = ? AND bx = ? AND by = ?').run(playerId, c.bx, c.by);
+    timber -= REPAIR_TIMBER; done++;
+  }
+  if (!done) fail(Math.floor(p.timber) < REPAIR_TIMBER ? `Putting a fallen building back takes ${REPAIR_TIMBER} timber. You have ${Math.floor(p.timber)}.` : 'Nothing can be put back yet: what it stood on is gone too.');
+  db.prepare('UPDATE players SET timber = timber - ? WHERE id = ?').run(done * REPAIR_TIMBER, playerId);
+  const left = db.prepare('SELECT COUNT(*) AS n FROM fallen WHERE player_id = ?').get(playerId).n;
+  log(db, playerId, `Your villagers put ${done} fallen ${done === 1 ? 'building' : 'buildings'} back up for ${done * REPAIR_TIMBER} timber.${left ? ` ${left} more ${left === 1 ? 'waits' : 'wait'} for timber.` : ''}`, now);
+  return { repaired: done, left };
 }
 
 // Everything the client needs about one player.
@@ -608,6 +722,9 @@ export function playerView(db, playerId, now = Date.now(), opts = {}) {
     streak: p.streak_day === gameDay(now) || p.streak_day === gameDay(now - 86400000) ? p.streak : 0,
     nextGift: Object.keys(STREAK_GIFTS).map(Number).find((d) => d > (p.streak || 0)) || null,
     crews, idle: p.villagers - crews.reduce((a, c) => a + c.villagers, 0), income, blocks, report,
+    eats: eatsPerHour(p), hungry: !!p.hungry && (income.food || 0) < eatsPerHour(p),
+    tradeReady: p.trade_day !== gameDay(now), tradeRate: TRADE_RATE, tradeMax: TRADE_MAX,
+    fallen: fallenOf(db, playerId), repairCost: REPAIR_TIMBER, looseWalls: town.looseWalls(blocks).length, braceCost: BRACE_ORE,
   };
 }
 
@@ -653,11 +770,11 @@ export function worldView(db, now = Date.now(), boardId = 0) {
 // The people of a House, for the roster: name, stones hauled, and roughly when they were last here (never exact times).
 export function houseRoster(db, house, now = Date.now(), boardId = 0) {
   if (!house) return [];
-  const rows = db.prepare(`SELECT id, name, hauled, last_seen, bot FROM players WHERE house = ? AND npc = 0 AND ${SAME_BOARD} ORDER BY hauled DESC, name`).all(house, boardId);
+  const rows = db.prepare(`SELECT id, name, hauled, last_seen, bot, bot_level FROM players WHERE house = ? AND npc = 0 AND ${SAME_BOARD} ORDER BY hauled DESC, name`).all(house, boardId);
   const ago = (t) => {
     if (!t) return 'not yet';
     const h = (now - t) / 3600000;
     return h < 1 ? 'within the hour' : h < 24 ? 'today' : h < 48 ? 'yesterday' : h < 24 * 7 ? 'this week' : 'a while ago';
   };
-  return rows.map((r) => ({ id: r.id, name: r.name, hauled: r.hauled || 0, seen: r.bot ? 'computer-run' : ago(r.last_seen), bot: !!r.bot }));
+  return rows.map((r) => ({ id: r.id, name: r.name, hauled: r.hauled || 0, seen: r.bot ? `computer-run, ${['easy', 'steady', 'strong'][r.bot_level ?? 1]}` : ago(r.last_seen), bot: !!r.bot }));
 }

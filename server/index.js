@@ -190,6 +190,9 @@ const actions = {
   'POST /api/fortify': (pid, b, now) => game.fortify(db, pid, now),
   'POST /api/recruit': (pid, b, now) => game.recruit(db, pid, now),
   'POST /api/haul': (pid, b, now) => game.haul(db, pid, now),
+  'POST /api/trade': (pid, b, now) => game.trade(db, pid, b.give, b.get, b.amount, now),
+  'POST /api/repair': (pid, b, now) => game.repair(db, pid, now),
+  'POST /api/brace': (pid, b, now) => game.brace(db, pid, now),
   'POST /api/haul/party': (pid, b, now) => game.haul(db, pid, now, { party: true }),
   'POST /api/block': (pid, b, now) => game.placeBlock(db, pid, b.bx, b.by, b.kind, now),
   'POST /api/tutorial': (pid, b, now) => (b.skip ? tut.skip(db, pid) : tut.advance(db, pid, b.answer, now)),
@@ -236,7 +239,7 @@ async function handleApi(req, res, url) {
   if (key === 'GET /api/leaderboard') return send(res, 200, { leaderboard: boards.leaderboard(db, 100) });
 
   if (key === 'GET /api/me') return send(res, 200, fullView(pid, now));
-  if (key === 'GET /api/flood/preview') return send(res, 200, game.floodPreview(db, pid) || {});
+  if (key === 'GET /api/flood/preview') return send(res, 200, game.floodPreview(db, pid, now) || {});
   if (key === 'GET /api/house') {
     const house = me0.house;
     const online = new Set(presenceFor(myBoard).map((x) => x.pid));
@@ -265,13 +268,14 @@ async function handleApi(req, res, url) {
     const me = game.settle(db, pid, now);
     const target = db.prepare('SELECT * FROM players WHERE id = ?').get(Number(b.target));
     const practice = admin.isAdmin(db, pid) && !!(target && target.npc);
-    const reason = raid.raidCheck(db, me, target, now, { practice });
-    return send(res, 200, { ok: !reason, reason, practice });
+    const cost = raid.raidCostFor(me);
+    const reason = raid.raidCheck(db, me, target, now, { practice }) || (practice ? null : raid.costReason(me));
+    return send(res, 200, { ok: !reason, reason, practice, cost: practice ? null : cost, rebuild: !!me.catapult_wrecked });
   }
   if (key === 'POST /api/raid/start') return send(res, 200, raid.start(db, pid, (await body(req)).target, now, { practice: admin.isAdmin(db, pid) }));
   if (key === 'POST /api/raid/shoot') {
     const b = await body(req);
-    return send(res, 200, raid.shoot(db, b.id, pid, b.angle, b.power, now));
+    return send(res, 200, raid.shoot(db, b.id, pid, b.angle, b.power, now, { plain: !!b.plain }));
   }
   if (key === 'POST /api/raid/finish') {
     const b = await body(req);

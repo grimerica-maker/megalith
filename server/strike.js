@@ -2,7 +2,7 @@
 // Each runs in the same physics as raids, against the player's own buildings. Deterministic: the same level,
 // event and seed always give the same result, which is how replays and rehearsals work.
 import { planck, buildWorld, applyDamage, burn, recordFrame, startHp, STEP, DMG_PER_IMPULSE } from './physics.js';
-import { BUILDINGS, PLOT_W, PLOT_H, hpOf } from './settlement.js';
+import { BUILDINGS, PLOT_W, PLOT_H, hpOf, firmCells } from './settlement.js';
 import { rng } from './world.js';
 
 const MAX_STEPS = 60 * 12;
@@ -201,7 +201,7 @@ function hookImpacts(ctx, hits, onProjectile) {
 
 // The settlement as a physics level.
 export function levelOf(cells) {
-  const out = cells.map((c, i) => ({ id: i, bx: c.bx, by: c.by, kind: c.kind, hp: hpOf(cells, c) }));
+  const out = cells.map((c, i) => ({ id: i, bx: c.bx, by: c.by, kind: c.kind, hp: hpOf(cells, c), ...(c.braced ? { braced: 1 } : {}) }));
   return { cells: out, byId: Object.fromEntries(out.map((c) => [c.id, c])) };
 }
 
@@ -210,7 +210,9 @@ export function levelOf(cells) {
 export function simulateStrike(level, ev, seed, withRecord = false) {
   if (!level.byId) level.byId = Object.fromEntries(level.cells.map((c) => [c.id, c]));
   const state = { destroyed: new Set(), hp: startHp(level), burning: new Set(), poses: new Map() };
-  const { world, bodies, ground } = buildWorld(level, state.destroyed, state.poses, { shakeGround: ev.kind === 'quake' });
+  // In a quake, whatever is squat enough (or braced) rides with the ground; only tall thin stacks are loose.
+  const anchored = ev.kind === 'quake' ? new Set([...firmCells(level.cells)].map((i) => level.cells[i].id)) : null;
+  const { world, bodies, ground } = buildWorld(level, state.destroyed, state.poses, { shakeGround: ev.kind === 'quake', anchored });
   const record = withRecord ? { events: [], frames: [] } : null;
   const ctx = { world, bodies, ground, state, level, record, fireTimer: 0 };
   const out = ev.kind === 'surge' ? simWave(ctx, ev, record) : ev.kind === 'quake' ? simQuake(ctx, ev) : simFire(ctx, ev, seed);

@@ -53,7 +53,7 @@ export function placementError(cells, bx, by, kind) {
   if (g.has(key(bx, by))) return 'Something is already there. Clear it first.';
   if (b.ground && by !== 0) return `${b.label} has to sit on the ground.`;
   if (by > 0 && !g.has(key(bx, by - 1))) return 'Buildings need something under them.';
-  if (b.limit && cells.filter((c) => c.kind === kind).length >= b.limit) return `You can only have ${b.limit} ${b.label.toLowerCase()}.`;
+  if (b.limit && cells.filter((c) => c.kind === kind).length >= b.limit) return b.limit === 1 ? `You can only have one ${b.label.toLowerCase()}.` : `You can only have ${b.limit} ${b.label.toLowerCase().replace(/y$/, 'ie')}s.`;
   return null;
 }
 
@@ -102,6 +102,33 @@ export function hpOf(cells, c) {
   return b.hp * (byTemple ? 1.25 : 1);
 }
 
+// ---------- earthquakes ----------
+// What rides out a quake: a block stands firm when the row it is in is at least half as wide as the block is high
+// off the ground (so anything on the ground or one up stands, three and four high need two side by side, five and
+// six high need three), and what it stands on is firm too. A wall block braced with orichalcum is firm whatever
+// its row. Everything else is loose and may topple. Returns the indexes of the firm cells.
+export const BRACEABLE = new Set(['seawall', 'wall_stone']);
+export function firmCells(cells) {
+  const at = new Map(cells.map((c, i) => [key(c.bx, c.by), i]));
+  const solid = (x, y) => { const i = at.get(key(x, y)); return i != null && !BUILDINGS[cells[i].kind].fixed; };
+  const firm = new Set();
+  for (const i of cells.map((_, k) => k).sort((a, b) => cells[a].by - cells[b].by)) {
+    const c = cells[i];
+    if (BUILDINGS[c.kind].fixed) continue;
+    if (c.by > 0 && !firm.has(at.get(key(c.bx, c.by - 1)))) continue;
+    let w = 1;
+    for (let x = c.bx - 1; solid(x, c.by); x--) w++;
+    for (let x = c.bx + 1; solid(x, c.by); x++) w++;
+    if (w >= (c.by + 1) / 2 || (c.braced && BRACEABLE.has(c.kind))) firm.add(i);
+  }
+  return firm;
+}
+// The wall blocks a quake could bring down, lowest first: the ones worth bracing.
+export function looseWalls(cells) {
+  const firm = firmCells(cells);
+  return cells.map((c, i) => ({ ...c, i })).filter((c) => BRACEABLE.has(c.kind) && !firm.has(c.i)).sort((a, b) => a.by - b.by || a.bx - b.bx);
+}
+
 // ---------- the sea wall ----------
 // The column a settlement's sea wall stands in: the edge the sea comes from, then the next one in, and so on.
 export const seaColumn = (side, i = 0) => (side === 'right' ? PLOT_W - 1 - i : i);
@@ -116,18 +143,25 @@ export function seaWallOf(cells, side = 'left') {
   const height = wallHeight(seaColumn(side, 0));
   let thick = 0;
   while (height && thick < 3 && wallHeight(seaColumn(side, thick)) >= height) thick++;
-  return { height, thick, side };
+  return { height, thick, side, cols: [0, 1, 2].map((i) => wallHeight(seaColumn(side, i))) };
 }
+// Is that sea wall enough for a wave that high? Tall enough, in as many columns as the wave needs.
+export const wallHolds = (sw, wave) => wave <= 0 || sw.cols.slice(0, thickFor(wave)).every((h) => h >= wave);
+
+// How thick a sea wall must be to stand against a wave that high: the weight of water grows fast with its depth.
+// (Measured against the physics: 1 thick holds waves up to 3, 2 thick holds 4 and 5, a wave of 6 needs 3.)
+export const thickFor = (height) => (height >= 6 ? 3 : height >= 4 ? 2 : 1);
 
 // Where the Sea wall button puts its next block: up the edge column until it stands as high as the wave to come,
-// then (for waves of 4 or more) a second column behind it, then higher again.
-export function seaWallSpot(cells, side = 'left', want = 0) {
+// then a second column behind it (and a third) for the waves that need a thicker wall. Once the next wave is
+// covered it works toward the wall the Great Flood will need (goal), and only then goes higher.
+export function seaWallSpot(cells, side = 'left', want = 0, goal = 0) {
   const g = grid(cells);
-  const edge = seaColumn(side, 0), back = seaColumn(side, 1);
-  const h0 = stackHeight(g, edge), h1 = stackHeight(g, back);
-  if (h0 < Math.max(1, want) && h0 < PLOT_H) return { bx: edge, by: h0 };
-  if (want >= 4 && h1 < want && h1 < PLOT_H) return { bx: back, by: h1 };
-  if (h0 < PLOT_H) return { bx: edge, by: h0 };
-  if (h1 < PLOT_H) return { bx: back, by: h1 };
+  const cols = [0, 1, 2].map((i) => seaColumn(side, i)), h = cols.map((bx) => stackHeight(g, bx));
+  for (const wave of [Math.max(1, want), goal]) {
+    const need = Math.min(PLOT_H, wave);
+    for (let i = 0; i < thickFor(wave); i++) if (h[i] < need) return { bx: cols[i], by: h[i] };
+  }
+  for (let i = 0; i < 3; i++) if (h[i] < PLOT_H) return { bx: cols[i], by: h[i] };
   return null;
 }

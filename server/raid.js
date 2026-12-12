@@ -3,7 +3,7 @@
 // and the same shots replayed give the same result, which is how replays work.
 import { planck, buildWorld, applyDamage, burn, recordFrame, savePoses, startHp, STEP, DMG_PER_IMPULSE } from './physics.js';
 import { BUILDINGS, PLOT_W, hpOf, protectedFood } from './settlement.js';
-import { gameDay, cellsOf, GameError, movesLeft, useMove, MOVES_PER_DAY, settle } from './game.js';
+import { gameDay, cellsOf, GameError, movesLeft, useMove, MOVES_PER_DAY, settle, rememberFallen, dropFloating, REPAIR_TIMBER } from './game.js';
 import { rng } from './world.js';
 import { restore, SECRETS } from './priesthood.js';
 
@@ -14,6 +14,17 @@ export const AMMO = {
   bolt: { label: 'Orichalcum bolt', w: 0.8, h: 0.16, density: 12, note: 'Pierces stone.' },
 };
 export const CATAPULT = { x: -16, y: 1.6, hp: 12 };
+// Mounting a raid takes supplies as well as a move. A wrecked catapult comes home with nothing, and has to be
+// rebuilt before the next raid. The orichalcum bolt costs orichalcum.
+export const RAID_COST = { timber: 15, food: 10 };
+export const CATAPULT_REBUILD = 30; // timber
+export const BOLT_ORE = 1;
+export const raidCostFor = (attacker) => ({ ...RAID_COST, timber: RAID_COST.timber + (attacker.catapult_wrecked ? CATAPULT_REBUILD : 0) });
+export function costReason(attacker) {
+  const cost = raidCostFor(attacker);
+  if (attacker.timber >= cost.timber && attacker.food >= cost.food) return null;
+  return `${attacker.catapult_wrecked ? `Your catapult was wrecked: rebuilding it takes ${CATAPULT_REBUILD} timber, on top of the ${RAID_COST.timber} timber and ${RAID_COST.food} food to mount a raid` : `Mounting a raid takes ${cost.timber} timber and ${cost.food} food`}. You have ${Math.floor(attacker.timber)} timber and ${Math.floor(attacker.food)} food.`;
+}
 export const TOWER_DAMAGE = 1;      // each standing tower's arrows, every shot
 export const ENGINE = { hit: 0.4, damage: 3 }; // the defenders' war engine lobs a stone back: sometimes it hits
 const shieldDays = () => Number(process.env.NEW_PLAYER_SHIELD_DAYS ?? 14);
@@ -169,8 +180,14 @@ export function start(db, attackerId, defenderId, now = Date.now(), { practice =
   if (err) fail(err);
   const live = db.prepare(`SELECT id FROM raids WHERE attacker_id = ? AND status = 'live'`).get(attackerId);
   if (live) fail('Finish your current raid first.');
-  // A raid costs a move (not a practice storm of the Priesthood by an admin).
-  if (!free) useMove(db, attacker, now, 'A raid takes a move, and you have none left today.');
+  // A raid costs a move and supplies (not a practice storm of the Priesthood by an admin).
+  if (!free) {
+    const cost = raidCostFor(attacker);
+    const short = costReason(attacker);
+    if (short) fail(short);
+    useMove(db, attacker, now, 'A raid takes a move, and you have none left today.');
+    db.prepare('UPDATE players SET timber = timber - ?, food = food - ?, catapult_wrecked = 0 WHERE id = ?').run(cost.timber, cost.food, attackerId);
+  }
   const level = levelFor(db, defender.id);
   const seed = Math.floor(rng(now % 2147483647)() * 2147483647);
   const r = db.prepare('INSERT INTO raids (attacker_id, defender_id, level, seed, created_at) VALUES (?, ?, ?, ?, ?)')
@@ -198,16 +215,22 @@ export function view(db, raidId, playerId, replay = false) {
     attacker: attacker.name, defender: defender.name, defenderHouse: defender.house,
     level: publicLevel(raid.level), catapult: CATAPULT, ammo: AMMO,
     shotsFired: raid.shots.length, nextAmmo: SHOTS[raid.shots.length] || null, shotsTotal: SHOTS.length, order: SHOTS,
+    ore: Math.floor(attacker.ore), boltOre: BOLT_ORE,
     destroyed: sim.destroyed, poses: sim.poses, wear: sim.wear, catapultHp: sim.catapultHp, catapultMaxHp: CATAPULT.hp,
     records: replay ? sim.records : [], result: raid.result,
   };
 }
 
-export function shoot(db, raidId, attackerId, angle, power, now = Date.now()) {
+export function shoot(db, raidId, attackerId, angle, power, now = Date.now(), { plain = false } = {}) {
   const raid = loadRaid(db, raidId);
   if (raid.attacker_id !== attackerId) fail('That raid isn\'t yours.');
   if (raid.status !== 'live') fail('This raid is over.');
-  const ammo = SHOTS[raid.shots.length];
+  let ammo = SHOTS[raid.shots.length];
+  // The bolt is a choice: it costs orichalcum. Without it (or if you'd rather keep it) the shot is a boulder.
+  if (ammo === 'bolt') {
+    if (plain || getPlayer(db, attackerId).ore < BOLT_ORE) ammo = 'boulder';
+    else db.prepare('UPDATE players SET ore = ore - ? WHERE id = ?').run(BOLT_ORE, attackerId);
+  }
   const { a, p } = launchVelocity(angle, power);
   raid.shots.push({ ammo, angle: a, power: p });
   db.prepare('UPDATE raids SET shots = ? WHERE id = ?').run(JSON.stringify(raid.shots), raid.id);
@@ -229,7 +252,8 @@ export function finish(db, raidId, attackerId, now = Date.now()) {
   const lost = raid.level.cells.filter((c) => destroyed.has(c.id));
   const bannerDown = lost.some((c) => c.kind === 'banner');
   const buildingsLost = lost.filter((c) => c.kind !== 'banner');
-  const share = Math.min(0.4, 0.04 * buildingsLost.length) + (bannerDown ? 0.1 : 0);
+  const wrecked = sim.catapultHp <= 0; // the catapult was smashed: the raiders run home with nothing
+  const share = wrecked ? 0 : Math.min(0.4, 0.04 * buildingsLost.length) + (bannerDown ? 0.1 : 0);
 
   const defender = settle(db, raid.defender_id, now);
   settle(db, attackerId, now);
@@ -247,20 +271,16 @@ export function finish(db, raidId, attackerId, now = Date.now()) {
   }
   // Buildings knocked down are gone. The banner is raised again by the defender's people.
   for (const c of buildingsLost) {
-    db.prepare('DELETE FROM plot_blocks WHERE player_id = ? AND bx = ? AND by = ? AND kind = ?').run(raid.defender_id, c.bx, c.by, c.kind);
+    const r = db.prepare('DELETE FROM plot_blocks WHERE player_id = ? AND bx = ? AND by = ? AND kind = ?').run(raid.defender_id, c.bx, c.by, c.kind);
+    if (r.changes && !defender.npc) rememberFallen(db, raid.defender_id, c, now); // the defender can put it back for timber
   }
   // Anything left floating with nothing under it comes down too.
-  let changed = true;
-  while (changed) {
-    const r = db.prepare(`DELETE FROM plot_blocks WHERE player_id = ? AND by > 0 AND kind != 'banner' AND NOT EXISTS (
-      SELECT 1 FROM plot_blocks u WHERE u.player_id = plot_blocks.player_id AND u.bx = plot_blocks.bx AND u.by = plot_blocks.by - 1)`).run(raid.defender_id);
-    changed = r.changes > 0;
-  }
+  dropFloating(db, raid.defender_id, defender.npc ? null : now);
   if (bannerDown) db.prepare('UPDATE crews SET villagers = 0 WHERE player_id = ?').run(raid.defender_id); // they flee; the sites stay theirs
 
   // Toppling a Priesthood banner uncovers one of their secrets, and a little orichalcum.
   let secret = null;
-  if (defender.npc && bannerDown) {
+  if (defender.npc && bannerDown && !wrecked) {
     const n = getPlayer(db, attackerId).secrets;
     if (n < SECRETS.length) {
       secret = SECRETS[n];
@@ -271,12 +291,14 @@ export function finish(db, raidId, attackerId, now = Date.now()) {
 
   const attacker = getPlayer(db, attackerId);
   const lootText = Object.entries(loot).filter(([, n]) => n > 0).map(([k, n]) => `${n} ${k === 'ore' ? 'orichalcum' : k}`).join(', ') || 'nothing';
-  const result = { buildingsLost: buildingsLost.length, bannerDown, loot, catapultHp: sim.catapultHp, secret };
+  const result = { buildingsLost: buildingsLost.length, bannerDown, loot, catapultHp: sim.catapultHp, secret, wrecked };
+  if (wrecked) db.prepare('UPDATE players SET catapult_wrecked = 1 WHERE id = ?').run(attackerId);
   db.prepare(`UPDATE raids SET status = 'done', result = ? WHERE id = ?`).run(JSON.stringify(result), raid.id);
   const log = db.prepare('INSERT INTO events (player_id, at, text) VALUES (?, ?, ?)');
-  log.run(attackerId, now, `You raided ${defender.name}: ${buildingsLost.length} buildings down${bannerDown ? ', banner toppled' : ''}. Loot: ${lootText}.` +
+  log.run(attackerId, now, wrecked ? `You raided ${defender.name}: ${buildingsLost.length} buildings down${bannerDown ? ', banner toppled' : ''}, but your catapult was wrecked and your raiders ran home with nothing. Rebuilding it takes ${CATAPULT_REBUILD} timber before your next raid.`
+    : `You raided ${defender.name}: ${buildingsLost.length} buildings down${bannerDown ? ', banner toppled' : ''}. Loot: ${lootText}.` +
     (secret ? ` In the inner room you found a sealed text: "${secret.title}". It is in your Codex, with 3 orichalcum.` : ''));
-  if (!defender.npc) log.run(raid.defender_id, now, `${attacker.name} raided your settlement: ${buildingsLost.length} buildings lost${bannerDown ? ', your banner fell and your villagers fled their work' : ''}. They took ${lootText}. [replay:${raid.id}]`);
+  if (!defender.npc) log.run(raid.defender_id, now, `${attacker.name} raided your settlement: ${buildingsLost.length} buildings lost${bannerDown ? ', your banner fell and your villagers fled their work' : ''}. ${wrecked ? 'Your defenders wrecked their catapult and they took nothing' : `They took ${lootText}`}.${buildingsLost.length ? ` What fell can be put back for ${REPAIR_TIMBER} timber each in your Settlement.` : ''} [replay:${raid.id}]`);
   return result;
 }
 

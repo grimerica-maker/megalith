@@ -3,9 +3,9 @@
 // Every stage finished gives the whole House something lasting.
 import { HOUSES } from './world.js';
 
-export const HAUL_COST = { stone: 20, timber: 5 };
+export const HAUL_COST = { stone: 10, timber: 10, food: 10 };
 // Once a day, a work party can haul a stone without a move, if the stores can feed and equip it.
-export const PARTY_COST = { stone: 60, timber: 20, food: 30 };
+export const PARTY_COST = { stone: 25, timber: 25, food: 25 };
 
 // Stones needed to finish each stage (running totals), and what it gives every member of the House.
 export const STAGES = [
