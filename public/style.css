@@ -580,3 +580,22 @@ table.forecast tr.flood td { color: #f0c0a0; }
 .flood-facts { list-style: none; padding: 0; margin: 6px 0 10px; display: grid; gap: 3px; }
 .flood-facts li::before { content: '✓ '; color: #8fd08a; }
 .flood-facts li.no::before { content: '✗ '; color: #e8835f; }
+
+/* Home page */
+.home-hello p { margin: 0 0 4px; font-size: 16px; }
+.home-continue { margin: 10px 0 14px; padding: 14px 14px 12px; border: 1px solid rgba(217,178,76,.55); border-left: 5px solid var(--hc); border-radius: 10px; background: linear-gradient(180deg, rgba(217,178,76,.12), rgba(217,178,76,.03)); }
+.home-continue h2 { margin: 0; font-size: 24px; }
+.home-kicker { margin: 0 0 2px; font-size: 12px; letter-spacing: 1.5px; text-transform: uppercase; color: #a99a80; }
+.home-when { margin: 2px 0 0; color: #eadfc4; }
+.home-who { margin: 2px 0 8px; font-size: 14px; color: #a99a80; }
+.home-continue ul { list-style: none; padding: 0; margin: 0 0 12px; font-size: 14px; display: grid; gap: 4px; }
+.home-continue li { padding-left: 14px; position: relative; }
+.home-continue li::before { content: ''; position: absolute; left: 0; top: .55em; width: 6px; height: 6px; border-radius: 50%; background: var(--gold); opacity: .7; }
+.home-continue .tier { font-weight: bold; font-size: inherit; display: inline; margin: 0; }
+.home-continue .tier.unbroken { color: #b8e07a; } .home-continue .tier.survived { color: #e3d27a; } .home-continue .tier.scattered { color: #f0b050; } .home-continue .tier.lost { color: #ff9a7a; }
+#home-go { font-size: 18px; padding: 14px; }
+#home-new small { display: block; font-size: 12px; opacity: .8; }
+.home-how ol { margin: 4px 0 10px; padding-left: 20px; font-size: 14px; display: grid; gap: 5px; }
+.home-how b { color: #eadfc4; }
+.home-foot { display: flex; gap: 16px; flex-wrap: wrap; justify-content: center; margin-top: 14px; padding-top: 10px; border-top: 1px solid rgba(255,255,255,.08); }
+.hint.warn { color: #f0b050; }

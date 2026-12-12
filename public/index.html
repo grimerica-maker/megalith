@@ -51,18 +51,21 @@
     </div>
   </section>
 
-  <!-- The lobby: play a live or slow game, games waiting for players, your last results, the leaderboard -->
+  <!-- Home: where every visit begins. Carry on with your game, start a new one, see how a game goes, your results and the leaderboard. -->
   <section id="lobby" class="screen title-screen lobby hidden">
     <div class="title">
       <h1>MEGALITH</h1>
       <p class="sub">Before the Flood</p>
     </div>
     <div class="card title-card lobby-card">
-      <div id="lobby-me" class="lobby-me"></div>
+      <div id="home-hello" class="home-hello"></div>
+      <div id="home-continue"></div>
       <div id="lobby-mine"></div>
+      <div id="home-newbar"></div>
       <div id="lobby-new">
         <h2>Play a game</h2>
         <p class="hint">Up to 8 players, two to each House, from the first dawn to the Great Flood. Computer-run players take any empty seats, so you can start alone.</p>
+        <p id="home-island-warn" class="hint warn hidden">Joining a game means leaving the island: the settlement you have there is given up.</p>
         <label for="lobby-name">Your name</label>
         <input id="lobby-name" maxlength="24" placeholder="e.g. Ilun of the Shore">
         <p class="lobby-label">Your House</p>
@@ -74,8 +77,22 @@
         <p id="lobby-msg" class="msg"></p>
       </div>
       <div id="lobby-open"></div>
+      <div class="home-how">
+        <h3>How a game goes</h3>
+        <ol>
+          <li><b>Build.</b> Put your villagers to work and raise a settlement on your own plot.</li>
+          <li><b>Read the signs.</b> A myth each morning, and expeditions that tell you which disasters are coming.</li>
+          <li><b>Raise the megalith</b> with your House, and storm the Priesthood or your rivals with a catapult.</li>
+          <li><b>Survive the Great Flood.</b> A sea wall that holds, a shelter and a seed vault. Everyone is ranked by how they came through.</li>
+        </ol>
+      </div>
       <div id="lobby-history"></div>
       <div id="lobby-board"></div>
+      <div class="home-foot">
+        <button id="home-rules" class="link" type="button">How to play</button>
+        <button id="home-news" class="link" type="button">What's new</button>
+        <button id="home-out" class="link" type="button">Sign out</button>
+      </div>
       <button id="lobby-island" class="secondary hidden">Back to the island</button>
     </div>
   </section>
@@ -98,6 +115,7 @@
       <div id="online" class="online hidden" title="Players on the island right now"></div>
       <div id="dawn" class="dawn hidden" title="When the next day begins"></div>
       <div class="moves" id="moves" title="Moves left today"></div>
+      <button id="btn-home" class="icon" aria-label="Home page">☰</button>
       <button id="btn-raid" class="icon" aria-label="Storm a stronghold">⚔</button>
       <button id="btn-myth" class="icon" aria-label="Today's myth">✶<i class="dot hidden" id="myth-dot"></i></button>
       <button id="btn-sound" class="icon" aria-label="Sound on or off">♪</button>

@@ -1964,7 +1964,9 @@ const HOUSE_LIST = () => (world && world.houses) || [];
 const mmss = (ms) => { const t = Math.max(0, Math.ceil(ms / 1000)); return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`; };
 
 async function openLobby() {
-  for (const id of ['hud', 'panel', 'mapctl', 'join', 'signin', 'plot', 'report', 'flood', 'results']) $(id).classList.add('hidden');
+  try { sessionStorage.removeItem('megalithPlaying'); } catch {}
+  for (const id of ['hud', 'panel', 'mapctl', 'join', 'signin', 'plot', 'report', 'flood', 'results', 'keeper', 'goals', 'supplies', 'codex', 'today']) if ($(id)) $(id).classList.add('hidden');
+  document.querySelectorAll('.news').forEach((n) => n.remove());
   $('minimap').classList.add('hidden');
   showIslandBehind();
   $('lobby').classList.remove('hidden');
@@ -1974,13 +1976,38 @@ async function openLobby() {
   clearInterval(lobbyTimer);
   lobbyTimer = setInterval(() => { if (!$('lobby').classList.contains('hidden') && !document.hidden) refreshLobby(); }, 3000);
 }
-function closeLobby() { clearInterval(lobbyTimer); lobbyTimer = null; $('lobby').classList.add('hidden'); }
+function closeLobby() { clearInterval(lobbyTimer); lobbyTimer = null; lobbyWaiting = false; $('lobby').classList.add('hidden'); }
 
 async function refreshLobby() {
   try { [lobbyData, me] = await Promise.all([api('/api/lobby'), api('/api/me')]); } catch (e) { say($('lobby-msg'), e.message, true); return; }
-  // The game has started: in you go.
-  if (me.board && me.board.status === 'live') { closeLobby(); await refreshWorld(); enterGame(); return; }
+  // The game you were waiting for has started: in you go.
+  if (me.board && me.board.status === 'live' && lobbyWaiting) { lobbyWaiting = false; closeLobby(); await refreshWorld(); enterGame(); return; }
+  lobbyWaiting = !!(me.board && me.board.status === 'open');
+  if (inGame()) { try { homeFlood = await api('/api/flood/preview'); } catch {} }
   renderLobby();
+}
+let lobbyWaiting = false, homeFlood = null, homeNew = false;
+// In a game that is running: a board that has started, or the island everyone shares.
+const inGame = () => !!me && ((me.board && me.board.status === 'live') || (!me.board && !!me.house));
+
+// The card at the top of the home page for a game in progress: where it stands, and one button back into it.
+function continueHtml() {
+  const b = me.board, d = me.dragon || {};
+  const house = (HOUSE_LIST().find((h) => h.id === me.house) || {});
+  const dawn = b && b.nextDawnIn != null ? (b.kind === 'live' ? ` · next dawn in ${mmss(b.nextDawnIn)}` : ` · next dawn in ${Math.max(1, Math.round(b.nextDawnIn / 3600000))} h`) : '';
+  const when = b ? `${b.label} · day ${b.day} of ${b.days}${dawn}` : `The long season everyone shares · day ${d.day} of ${d.days}`;
+  const t = nextThreat();
+  const facts = [];
+  if (t && !t.flood) facts.push(`<b>${t.label}</b> ${t.inDays <= 0 ? 'today' : t.inDays === 1 ? 'tomorrow' : `in ${t.inDays} days`}: ${t.words}${t.kind === 'surge' ? (wallReady(t) ? '. Your sea wall is ready.' : '. Your sea wall is not ready.') : '.'}`);
+  if (d.floodIn != null) facts.push(`<b>The Great Flood</b> in ${d.floodIn} ${d.floodIn === 1 ? 'day' : 'days'}.` + (homeFlood && homeFlood.tier ? ` As you stand: <span class="tier ${homeFlood.tier.id}">${homeFlood.tier.label}</span>.` : ''));
+  if (me.work) facts.push(`Your House's megalith: stage <b>${me.work.stage}</b> of 5.`);
+  facts.push(`<b>${me.movesLeft}</b> ${me.movesLeft === 1 ? 'move' : 'moves'} left today` + (me.myth && !me.myth.done ? ', and today\'s myth is unread.' : '.'));
+  return `<div class="home-continue" style="--hc:${house.color || '#d9b24c'}">` +
+    `<p class="home-kicker">Your game</p><h2>${b ? escapeHtml(b.name) : 'The Island'}</h2>` +
+    `<p class="home-when">${when}</p>` +
+    `<p class="home-who">${escapeHtml(me.name || '')} of the ${escapeHtml(house.name || 'House')}</p>` +
+    `<ul>${facts.map((f) => `<li>${f}</li>`).join('')}</ul>` +
+    '<button id="home-go" type="button">Continue</button></div>';
 }
 
 function seatsHtml(b) {
@@ -1994,8 +2021,21 @@ function seatsHtml(b) {
 
 function renderLobby() {
   const L = lobbyData; if (!L) return;
-  $('lobby-me').innerHTML = `<span>Rating <b>${L.rating}</b></span><span>Games <b>${L.games}</b></span><span>Wins <b>${L.wins}</b></span>`;
+  $('home-hello').innerHTML = `<p>${me.name ? `Welcome back, <b>${escapeHtml(me.name)}</b>.` : '<b>Welcome.</b> A red star is coming back. Read the signs, build, and survive the Flood.'}</p>` +
+    `<div class="lobby-me"><span>Rating <b>${L.rating}</b></span><span>Games <b>${L.games}</b></span><span>Wins <b>${L.wins}</b></span></div>`;
   const b = me.board;
+  // A game in progress comes first, with one button back into it.
+  const playing = inGame();
+  $('home-continue').innerHTML = playing ? continueHtml() : '';
+  if ($('home-go')) $('home-go').onclick = async () => { closeLobby(); await refreshWorld(); enterGame(); };
+  // Starting another: hidden behind a button while a game is running. A board must be finished or left first;
+  // from the island you can go, but the settlement there is given up.
+  const onBoard = !!(b && b.status === 'live');
+  $('home-newbar').innerHTML = playing ? (onBoard
+    ? '<p class="hint">To start another game, finish this one or leave it (Goals, inside the game).</p>'
+    : `<button id="home-new" class="secondary" type="button">${homeNew ? 'Hide' : 'Play a game against others'} <small>live, about 35 minutes · or slow, four weeks</small></button>`) : '';
+  if ($('home-new')) $('home-new').onclick = () => { homeNew = !homeNew; renderLobby(); };
+  $('home-island-warn').classList.toggle('hidden', !L.onIsland);
   // Waiting for a game to start.
   if (b && b.status === 'open') {
     const humans = b.players.filter((p) => !p.bot).length;
@@ -2008,7 +2048,7 @@ function renderLobby() {
     if ($('lobby-start')) $('lobby-start').onclick = () => lobbyAct('/api/board/start', {});
     $('lobby-leave').onclick = () => lobbyAct('/api/board/leave', {});
   } else {
-    $('lobby-new').classList.remove('hidden');
+    $('lobby-new').classList.toggle('hidden', playing && (onBoard || !homeNew));
     $('lobby-mine').innerHTML = b && b.status === 'done' && b.results ? lastGameHtml(b) : '';
     if ($('see-results')) $('see-results').onclick = () => showResults(b);
   }
@@ -2037,8 +2077,12 @@ function renderLobby() {
   const lb = L.leaderboard || [];
   $('lobby-board').innerHTML = lb.length ? `<h3>Leaderboard</h3><ul class="lobby-list">${lb.map((r, i) =>
     `<li${r.id === me.id ? ' class="me"' : ''}><span>${i + 1}. <b>${escapeHtml(r.name || '?')}</b><small> · ${r.games} ${r.games === 1 ? 'game' : 'games'}, ${r.wins} ${r.wins === 1 ? 'win' : 'wins'}</small></span><b>${r.rating}</b></li>`).join('')}</ul>` : '';
-  $('lobby-island').classList.toggle('hidden', !L.onIsland);
+  $('lobby-island').classList.add('hidden'); // the Continue card at the top does this now
 }
+$('home-rules').onclick = () => { renderCodex(); $('codex').classList.remove('hidden'); };
+$('home-news').onclick = () => openNews();
+$('home-out').onclick = async () => { await api('/api/logout', {}).catch(() => {}); location.reload(); };
+$('btn-home').onclick = () => openLobby();
 const TIER_LABEL = { unbroken: 'Unbroken', survived: 'Survived', scattered: 'Scattered', lost: 'Washed away' };
 const ordinal = (n) => `${n}${[, 'st', 'nd', 'rd'][n % 100 > 10 && n % 100 < 14 ? 0 : n % 10] || 'th'}`;
 
@@ -2137,6 +2181,10 @@ function showNews() {
     if (!seen) try { localStorage.setItem('megalithNews', NEWS_VERSION); } catch {} // brand-new players learn it all as they go
     return;
   }
+  openNews();
+}
+function openNews() {
+  document.querySelectorAll('.news').forEach((n) => n.remove());
   const el = document.createElement('div'); el.className = 'news';
   el.innerHTML = `<b>New on the island</b><ul>${NEWS.map((n) => `<li>${n}</li>`).join('')}</ul><button type="button">Got it</button>`;
   document.body.appendChild(el);
@@ -2145,6 +2193,7 @@ function showNews() {
 
 function enterGame() {
   closeLobby();
+  try { sessionStorage.setItem('megalithPlaying', '1'); } catch {}
   $('join').classList.add('hidden');
   $('signin').classList.add('hidden');
   $('hud').classList.remove('hidden');
@@ -2319,8 +2368,9 @@ async function start() {
   }
   try {
     me = await api('/api/me');
-    // In a game that's running, or on the island everyone shared: play. Otherwise: the lobby.
-    if ((me.board && me.board.status === 'live') || (!me.board && me.house)) enterGame();
+    // Every visit begins on the home page. A reload in the middle of play (same tab) goes straight back in.
+    let playing = false; try { playing = sessionStorage.getItem('megalithPlaying') === '1'; } catch {}
+    if (playing && inGame()) enterGame();
     else openLobby();
   } catch {
     // Signed out: show the island big in the top half, behind the title.
