@@ -55,7 +55,7 @@ test('three moves a day, then refused until the reset', () => {
   const now = Date.parse('2026-12-11T18:00:00Z');
   const pid = newPlayer(db, 'c@example.com', now);
   const p = game.joinHouse(db, pid, 'Ilun', 'atlas', now);
-  db.prepare('UPDATE players SET stone = 100, timber = 100 WHERE id = ?').run(pid);
+  db.prepare('UPDATE players SET stone = 100, timber = 100, food = 100 WHERE id = ?').run(pid);
   for (let i = 0; i < 3; i++) game.haul(db, pid, now);
   assert.throws(() => game.haul(db, pid, now), /No moves left/);
   game.fortify(db, pid, now); // the sea wall is building, so it costs no move
@@ -71,7 +71,7 @@ test('unused moves are saved, up to 6, so missing a day costs nothing', () => {
   const now = Date.parse('2026-12-11T18:00:00Z');
   const pid = newPlayer(db, 'bank@example.com', now);
   game.joinHouse(db, pid, 'Banker', 'atlas', now);
-  db.prepare('UPDATE players SET stone = 500, timber = 500 WHERE id = ?').run(pid);
+  db.prepare('UPDATE players SET stone = 500, timber = 500, food = 500 WHERE id = ?').run(pid);
   game.haul(db, pid, now); // 2 left today
   const day2 = Date.parse('2026-12-12T18:00:00Z');
   assert.equal(game.movesLeft(game.settle(db, pid, day2), day2), 5, '2 saved + 3 new');
@@ -125,7 +125,7 @@ test('several crews at once: starting one costs a move, resizing and recalling a
   assert.equal(v.movesLeft, 1);
   assert.equal(v.idle, 1);
   const later = game.playerView(db, pid, now + 10 * HOUR);
-  assert.equal(later.resources.food, 20 + 10);
+  assert.equal(later.resources.food, 20 + 10 - 2, 'ten hours in the field, less what three villagers ate (1 a day each)');
   assert.equal(later.resources.stone, 5 + 10);
   game.gather(db, pid, quarry.x, quarry.y, 0, now + 10 * HOUR); // call it home: free
   v = game.playerView(db, pid, now + 10 * HOUR);
@@ -163,7 +163,7 @@ test('each recruit costs more food than the last', () => {
   for (let x = 1; x < 6; x++) game.placeBlock(db, pid, x, 0, 'home');
   assert.ok(game.recruitCost(14) > 150);
   assert.throws(() => game.recruit(db, pid), /stores only hold 150\. Build a granary/);
-  assert.equal(v.resources.food, 77); // 100 - 10 - 13
+  assert.ok(v.resources.food === 77 || v.resources.food === 76, String(v.resources.food)); // 100 - 10 - 13, less a crumb eaten
 });
 
 test('settlement building costs materials, not moves, and obeys gravity', () => {
@@ -277,6 +277,7 @@ function twoRivals(db, now) {
   game.joinHouse(db, a, 'Attacker', 'atlas', now);
   game.joinHouse(db, d, 'Defender', 'mneseus', now);
   db.prepare('UPDATE players SET stone = 200, timber = 200, food = 100, ore = 10 WHERE id = ?').run(d);
+  db.prepare('UPDATE players SET timber = 300, food = 300 WHERE id = ?').run(a); // enough to mount raids
   for (let x = 1; x < 8; x++) game.placeBlock(db, d, x, 0, x % 2 ? 'wall_timber' : 'home', now);
   game.placeBlock(db, d, 0, 0, 'shelter', now);
   return { a, d };
@@ -329,13 +330,19 @@ import * as myths from '../server/myths.js';
 import * as daily from '../server/daily.js';
 import * as priesthood from '../server/priesthood.js';
 
-test('the season clock: a disaster every seventh dawn, on two Houses, walls keep you safe', () => {
+test('the season clock: a disaster every seventh dawn, on one or two Houses, never too many on one', () => {
   assert.equal(season.seasonDay('2026-12-07'), 1);
   assert.equal(season.disastersBy(7), 0);
   assert.equal(season.disastersBy(8), 1);
   const d1 = season.disaster(1);
-  assert.equal(d1.houses.length, 2);
+  assert.ok(d1.houses.length === 1 || d1.houses.length === 2);
   assert.equal(d1.kind, 'surge');
+  // No House takes more than half of a season's disasters, in the long season or on a short board.
+  for (const cal of [season.ISLAND, season.makeCalendar({ start: '2026-12-07', days: 28, every: 4, seed: 99 }), season.makeCalendar({ start: '2026-12-07', days: 28, every: 4, seed: 12345 })]) {
+    const hits = {};
+    for (let k = 1; k <= cal.perSeason; k++) for (const h of cal.disaster(k).houses) hits[h] = (hits[h] || 0) + 1;
+    assert.ok(Math.max(...Object.values(hits)) <= Math.ceil(cal.perSeason / 2), JSON.stringify(hits));
+  }
   assert.deepEqual(d1.strength, { height: 1 }, 'the first wave of a season is small');
   assert.ok(season.disaster(10).strength.height > d1.strength.height, 'and they grow as the Dragon nears');
   assert.deepEqual(season.disaster(1), d1, 'the same for everyone');
@@ -401,13 +408,13 @@ test('old counted sea walls become real stone on the sea side, with anything tha
   const now = Date.parse('2026-12-11T18:00:00Z');
   const pid = newPlayer(db, 'old@example.com', now);
   game.joinHouse(db, pid, 'Old', 'atlas', now);
-  db.prepare('UPDATE players SET fortify = 20, stone = 0, walls_moved = 0 WHERE id = ?').run(pid);
+  db.prepare('UPDATE players SET fortify = 28, stone = 0, walls_moved = 0 WHERE id = ?').run(pid);
   const v = game.playerView(db, pid, now);
-  assert.equal(v.blocks.filter((b) => b.kind === 'seawall').length, 16, 'two full columns');
-  assert.equal(v.seaWall.height, 8); assert.equal(v.seaWall.thick, 2);
+  assert.equal(v.blocks.filter((b) => b.kind === 'seawall').length, 24, 'three full columns');
+  assert.equal(v.seaWall.height, 8); assert.equal(v.seaWall.thick, 3);
   assert.equal(v.resources.stone, 12, 'the 4 that did not fit came back as stone');
   assert.ok(v.report.some((e) => /real stone on the sea side/.test(e.text)));
-  assert.equal(game.playerView(db, pid, now + 1000).blocks.filter((b) => b.kind === 'seawall').length, 16, 'only once');
+  assert.equal(game.playerView(db, pid, now + 1000).blocks.filter((b) => b.kind === 'seawall').length, 24, 'only once');
 });
 
 test('daily myth: one a day, rewards shrink with wrong tries, answer shown after three', () => {
@@ -454,6 +461,7 @@ test('Priesthood strongholds: four of them, raidable by anyone, rebuilt daily, s
   const pid = newPlayer(db, 'solo@example.com', now);
   game.joinHouse(db, pid, 'Solo', 'atlas', now);
   raid.setPeaceful(db, pid, true);
+  db.prepare('UPDATE players SET timber = 100, food = 100 WHERE id = ?').run(pid);
   const P = (id) => db.prepare('SELECT * FROM players WHERE id = ?').get(id);
   assert.equal(raid.raidCheck(db, P(pid), npcs[0], now), null, 'peaceful players and new players can still storm the Priesthood');
   const r = raid.start(db, pid, npcs[0].id, now);
@@ -488,12 +496,12 @@ test('megaliths: hauling costs a move and materials, stages give the whole House
   const b = newPlayer(db, 'haul-b@example.com', now);
   game.joinHouse(db, a, 'Hauler', 'gadeirus', now);
   game.joinHouse(db, b, 'Friend', 'gadeirus', now);
-  assert.throws(() => game.haul(db, a, now), /takes 20 stone and 5 timber/);
-  db.prepare('UPDATE players SET stone = 1000, timber = 1000 WHERE id = ?').run(a);
+  assert.throws(() => game.haul(db, a, now), /takes 10 stone, 10 timber and 10 food/);
+  db.prepare('UPDATE players SET stone = 1000, timber = 1000, food = 1000 WHERE id = ?').run(a);
   game.haul(db, a, now);
   let v = game.playerView(db, a, now);
   assert.equal(v.movesLeft, 2);
-  assert.equal(v.resources.stone, 980);
+  assert.equal(v.resources.stone, 990); assert.equal(v.resources.timber, 990);
   assert.equal(v.work.stones, 1);
   // Reach the foundation (8) and the ring (20): a few days of hauling.
   db.prepare('UPDATE players SET hauled = 19 WHERE id = ?').run(a);
@@ -640,7 +648,7 @@ test('the Gather sheet: pick a resource and a number, no map hunting', () => {
   assert.deepEqual(game.playerView(db, pid, now).income, { stone: 1, food: 3 });
 });
 
-test('new players start with stone and food crews, free', () => {
+test('new players start with stone, timber and food crews, free', () => {
   const db = openDb(':memory:');
   const now = Date.parse('2026-12-11T18:00:00Z');
   const pid = newPlayer(db, 'starter@example.com', now);
@@ -648,10 +656,12 @@ test('new players start with stone and food crews, free', () => {
   game.starterCrews(db, pid, now);
   const v = game.playerView(db, pid, now);
   assert.equal(v.idle, 0);
-  assert.deepEqual(v.income, { stone: 2, food: 1.5 }); // the starter field is beside a river
+  assert.deepEqual(v.income, { stone: 1, timber: 1, food: 1.5 }); // the starter field is beside a river
+  assert.equal(v.resources.timber, 15, 'with timber enough for a first haul or raid');
   assert.equal(v.movesLeft, 3);
   game.starterCrews(db, pid, now); // never twice
-  assert.equal(game.playerView(db, pid, now).crews.length, 2);
+  assert.equal(game.playerView(db, pid, now).crews.length, 3);
+  assert.equal(game.playerView(db, pid, now).resources.timber, 15);
 });
 
 test('season clock across seasons: 11 disasters a season, the Flood on day 85', () => {
@@ -678,12 +688,13 @@ test('the Great Flood: a prepared settlement comes through, an unprepared one is
   game.joinHouse(db, careless, 'Careless', 'gadeirus', now);
   for (const id of [ready, careless]) {
     db.prepare('UPDATE players SET stone = 500, timber = 500, food = 300, ore = 20 WHERE id = ?').run(id);
-    game.placeBlock(db, id, 0, 0, 'wall_stone', now);
-    game.placeBlock(db, id, 1, 0, 'home', now);
+    game.placeBlock(db, id, 4, 0, 'home', now);
+    game.placeBlock(db, id, 5, 0, 'home', now);
   }
-  game.placeBlock(db, ready, 2, 0, 'shelter', now);
-  game.placeBlock(db, ready, 3, 0, 'vault', now);
-  db.prepare('UPDATE players SET fortify = 60, hauled = 200 WHERE id = ?').run(ready);
+  game.placeBlock(db, ready, 6, 0, 'shelter', now);
+  game.placeBlock(db, ready, 7, 0, 'vault', now);
+  db.prepare('UPDATE players SET hauled = 200 WHERE id = ?').run(ready);
+  for (let i = 0; i < 10; i++) game.fortify(db, ready, now); // the stone ring makes the Flood 5 high: a wall 5 high and 2 thick
   // Skip the weekly disasters for this test: mark them all seen.
   db.prepare('UPDATE players SET disasters_seen = 11').run();
   const after = Date.parse('2027-03-01T15:00:00Z'); // dawn of day 85
@@ -691,9 +702,11 @@ test('the Great Flood: a prepared settlement comes through, an unprepared one is
   const fr = game.floodView(db, ready), fc = game.floodView(db, careless);
   assert.equal(fr.season, 1);
   assert.ok(fr.score > fc.score);
-  assert.ok(['unbroken', 'survived'].includes(fr.tier.id), fr.tier.id);
+  assert.equal(fr.tier.id, 'unbroken', 'the wall held, nothing fell, shelter and vault');
+  assert.equal(fr.survival.wallHeld, true); assert.equal(fr.survival.lost, 0);
   assert.equal(fc.tier.id, 'lost');
-  assert.equal(r.fortify, 0, 'walls reset for the new season');
+  assert.ok(r.blocks.filter((b) => b.kind === 'home').length === 2 && r.blocks.filter((b) => b.kind === 'seawall').length === 10, 'what stood still stands');
+  assert.equal(r.fortify, 5, 'the wall that held still stands');
   assert.equal(r.hauled, 0);
   assert.ok(r.blocks.some((b) => b.kind === 'shelter') && r.blocks.some((b) => b.kind === 'vault'));
   assert.ok(c.blocks.every((b) => ['ruin', 'banner'].includes(b.kind)), 'the careless settlement is all ruins');
@@ -890,12 +903,15 @@ test('admins can practise storming the Priesthood without spending moves; everyo
   const id = newPlayer(db, 'tester@example.com', now);
   game.joinHouse(db, id, 'Tester', 'atlas', now);
   for (let i = 0; i < 4; i++) {
-    const r = raid.start(db, id, npc, now + i * 1000, { practice: true });
+    const r = raid.start(db, id, npc, now + i * 1000, { practice: true }); // free: no move, no supplies
     raid.finish(db, r.id, id, now + i * 1000);
   }
   assert.equal(game.playerView(db, id, now).movesLeft, 3, 'practice storms cost nothing');
   const other = db.prepare('SELECT id FROM players WHERE npc = 1 AND id != ?').get(npc).id;
+  assert.throws(() => raid.start(db, id, other, now + 9000), /Mounting a raid takes 15 timber and 10 food/);
+  db.prepare('UPDATE players SET timber = 40, food = 40 WHERE id = ?').run(id);
   const r = raid.start(db, id, other, now + 9000);
+  assert.equal(game.playerView(db, id, now + 9000).resources.timber, 25, 'a raid takes 15 timber');
   raid.finish(db, r.id, id, now + 9000);
   assert.equal(game.playerView(db, id, now).movesLeft, 2);
   assert.throws(() => raid.start(db, id, other, now + 10000), /already stormed/);
@@ -985,16 +1001,22 @@ test("goals show progress, and the later goals appear once the first week's are 
   assert.ok(g.some((x) => x.id === 'haul5' && x.later && x.need === 5));
 });
 
-test('the Flood preview scores like the real Flood and says how far to the next tier', () => {
+test('the Flood preview judges the settlement as it stands: wall, shelter, vault', () => {
   const db = openDb(':memory:');
   const pid = newPlayer(db, 'fp@example.com');
   game.joinHouse(db, pid, 'Flo', 'mneseus');
-  db.prepare('UPDATE players SET fortify = 10, hauled = 2, walls_moved = 0 WHERE id = ?').run(pid);
-  game.settle(db, pid); // the old counted wall becomes 10 blocks of sea wall
-  const f = game.floodPreview(db, pid);
-  assert.equal(f.parts.walls, 20); assert.equal(f.parts.hauling, 6);
-  assert.equal(f.tier.id, 'lost');
-  assert.equal(f.next.at, 120);
+  db.prepare('UPDATE players SET hauled = 2, stone = 500, timber = 100, ore = 5 WHERE id = ?').run(pid);
+  let f = game.floodPreview(db, pid);
+  assert.equal(f.wave, 6); assert.equal(f.thick, 3);
+  assert.equal(f.tier.id, 'lost'); assert.equal(f.parts.walls, 0); assert.equal(f.parts.hauling, 6);
+  game.placeBlock(db, pid, 5, 0, 'shelter');
+  assert.equal(game.floodPreview(db, pid).tier.id, 'scattered', 'a shelter alone: your people live');
+  for (let i = 0; i < 18; i++) game.fortify(db, pid);
+  f = game.floodPreview(db, pid);
+  assert.equal(f.wallHeld, true); assert.equal(f.tier.id, 'survived'); assert.equal(f.parts.walls, 60);
+  game.placeBlock(db, pid, 6, 0, 'vault');
+  f = game.floodPreview(db, pid);
+  assert.equal(f.tier.id, 'unbroken');
   assert.equal(f.score, Object.values(f.parts).reduce((a, b) => a + b, 0));
 });
 
@@ -1038,5 +1060,176 @@ test('expeditions fill in the season forecast', () => {
   db.prepare('INSERT INTO lore (player_id, key, at) VALUES (?, ?, ?)').run(pid, 'exp:scribes-cave', now);
   assert.ok(fc().every((d) => d.kind));
   db.prepare('INSERT INTO lore (player_id, key, at) VALUES (?, ?, ?)').run(pid, 'exp:watchers-hill', now);
-  assert.ok(fc().every((d) => d.houses && d.houses.length === 2));
+  assert.ok(fc().every((d) => d.houses && d.houses.length >= 1 && d.houses.length <= 2));
 });
+
+test('the Flood credits the House megalith alike to every member, whoever is reckoned first', () => {
+  const db = openDb(':memory:');
+  const now = Date.parse('2026-12-11T18:00:00Z');
+  const a = newPlayer(db, 'first@example.com', now), b = newPlayer(db, 'second@example.com', now);
+  game.joinHouse(db, a, 'First', 'atlas', now);
+  game.joinHouse(db, b, 'Second', 'atlas', now);
+  db.prepare('UPDATE players SET hauled = 30, disasters_seen = 11 WHERE id = ?').run(a); // the stone ring and more, all hauled by one of them
+  db.prepare('UPDATE players SET disasters_seen = 11 WHERE id = ?').run(b);
+  const after = Date.parse('2027-03-01T15:00:00Z');
+  game.playerView(db, a, after); // the hauler is reckoned first, and their count is cleared
+  game.playerView(db, b, after);
+  const ra = game.floodView(db, a), rb = game.floodView(db, b);
+  assert.ok(ra.parts.megalith > 0);
+  assert.equal(rb.parts.megalith, ra.parts.megalith, 'the second member gets the same megalith credit');
+  const waves = db.prepare(`SELECT text FROM events WHERE text LIKE 'The Great Flood came%'`).all().map((e) => /wave (\d)/.exec(e.text)[1]);
+  assert.deepEqual(waves, ['5', '5'], 'and the stone ring lowers the wave for both');
+});
+
+import { seaWallSpot, thickFor } from '../server/settlement.js';
+import { simulateStrike, levelOf } from '../server/strike.js';
+test('the sea wall the game asks for is the one that holds, for every wave', () => {
+  for (let wave = 1; wave <= 6; wave++) {
+    // Press the Sea wall button until it has built what that wave needs.
+    const cells = [{ bx: 10, by: 0, kind: 'banner' }, { bx: 5, by: 0, kind: 'home' }];
+    for (let k = 0; k < wave * thickFor(wave); k++) { const s = seaWallSpot(cells, 'left', wave); cells.push({ ...s, kind: 'seawall' }); }
+    const heights = [0, 1, 2].map((x) => cells.filter((c) => c.kind === 'seawall' && c.bx === x).length);
+    assert.deepEqual(heights, [0, 1, 2].map((i) => (i < thickFor(wave) ? wave : 0)), `wave ${wave}`);
+    for (const flood of [false, true]) {
+      const r = simulateStrike(levelOf(cells), { kind: 'surge', side: 'left', height: wave, flood }, 4242 + wave);
+      assert.equal(r.lost.length, 0, `wave ${wave}${flood ? ' (Flood)' : ''} takes nothing`);
+      assert.equal(r.flooded, 0);
+    }
+  }
+});
+
+test('villagers eat: with no food they stop work until the fields feed them', () => {
+  const db = openDb(':memory:');
+  const now = Date.parse('2026-12-11T18:00:00Z');
+  const pid = newPlayer(db, 'eat@example.com', now);
+  game.joinHouse(db, pid, 'Eater', 'atlas', now);
+  game.gatherResource(db, pid, 'stone', 3, now); // everyone in the quarry, nobody in the fields
+  const v0 = game.playerView(db, pid, now);
+  assert.equal(v0.eats, 3 / 24); assert.equal(v0.hungry, false);
+  // 20 food feeds three villagers for 160 hours; after that the quarry stands idle.
+  const later = now + 400 * HOUR;
+  const v = game.playerView(db, pid, later);
+  assert.equal(v.resources.food, 0);
+  assert.equal(v.hungry, true);
+  assert.equal(v.resources.stone, 150, 'the store filled before the food ran out');
+  db.prepare('UPDATE players SET stone = 0 WHERE id = ?').run(pid);
+  assert.equal(game.playerView(db, pid, later + 10 * HOUR).resources.stone, 0, 'hungry villagers gather nothing');
+  assert.ok(v.report.some((e) => /food ran out/.test(e.text)));
+  // Send one to the fields: the field brings in more than three eat, and work starts again.
+  game.gatherResource(db, pid, 'stone', 2, later + 10 * HOUR);
+  game.gatherResource(db, pid, 'food', 1, later + 10 * HOUR);
+  const fed = game.playerView(db, pid, later + 20 * HOUR);
+  assert.equal(fed.hungry, false);
+  assert.ok(fed.resources.stone >= 19, String(fed.resources.stone));
+});
+
+test('the market swaps 3 for 1, once a day', () => {
+  const db = openDb(':memory:');
+  const now = Date.parse('2026-12-11T18:00:00Z');
+  const pid = newPlayer(db, 'trade@example.com', now);
+  game.joinHouse(db, pid, 'Trader', 'atlas', now);
+  db.prepare('UPDATE players SET timber = 100, stone = 0 WHERE id = ?').run(pid);
+  assert.throws(() => game.trade(db, pid, 'timber', 'timber', 5, now), /one of the other two/);
+  assert.throws(() => game.trade(db, pid, 'timber', 'ore', 5, now), /one of the other two/);
+  assert.throws(() => game.trade(db, pid, 'timber', 'stone', 40, now), /between 1 and 30/);
+  game.trade(db, pid, 'timber', 'stone', 20, now);
+  const v = game.playerView(db, pid, now);
+  assert.equal(v.resources.stone, 20); assert.equal(v.resources.timber, 40); assert.equal(v.tradeReady, false);
+  assert.throws(() => game.trade(db, pid, 'timber', 'stone', 5, now), /already traded/);
+  game.trade(db, pid, 'timber', 'stone', 5, now + 86400000);
+});
+
+test('earthquakes spare what is squat, topple what is tall and thin, and orichalcum braces a wall', () => {
+  const lone = [0, 1, 2, 3].map((by) => ({ bx: 0, by, kind: 'seawall' }));
+  assert.deepEqual([...town.firmCells(lone)].sort(), [0, 1], 'one wide: firm two high, loose above');
+  const pair = [0, 1].flatMap((bx) => [0, 1, 2, 3, 4].map((by) => ({ bx, by, kind: 'seawall' })));
+  assert.equal(town.firmCells(pair).size, 8, 'two wide: firm four high');
+  assert.equal(town.looseWalls(pair).length, 2);
+  const three = [0, 1, 2].flatMap((bx) => [0, 1, 2, 3, 4, 5].map((by) => ({ bx, by, kind: 'seawall' })));
+  assert.equal(town.firmCells(three).size, 18, 'three wide: firm six high');
+  // In the game: a quake takes the top of a thin wall; braced, it stands.
+  const db = openDb(':memory:');
+  const now = Date.parse('2026-12-11T18:00:00Z');
+  const pid = newPlayer(db, 'brace@example.com', now);
+  game.joinHouse(db, pid, 'Bracer', 'atlas', now);
+  db.prepare('UPDATE players SET stone = 100, ore = 1 WHERE id = ?').run(pid);
+  for (let by = 0; by < 4; by++) game.placeBlock(db, pid, 0, by, 'seawall', now);
+  assert.equal(game.playerView(db, pid, now).looseWalls, 2);
+  const quake = { kind: 'quake', side: 'left', amp: season.strengthOf('quake', 9).amp };
+  const fall = (cells) => simulateStrike(levelOf(cells), quake, 99).lost.length;
+  assert.ok(fall(game.cellsOf(db, pid)) >= 1, 'unbraced, the top comes down');
+  assert.equal(game.brace(db, pid, now).braced, 1, 'one orichalcum braces the lowest loose block');
+  assert.throws(() => game.brace(db, pid, now), /takes 1 orichalcum/);
+  db.prepare('UPDATE players SET ore = 5 WHERE id = ?').run(pid);
+  assert.deepEqual(game.brace(db, pid, now), { braced: 1, left: 0 });
+  assert.equal(game.playerView(db, pid, now).resources.ore, 4);
+  assert.equal(fall(game.cellsOf(db, pid)), 0, 'braced, it rides out a great quake');
+  assert.throws(() => game.brace(db, pid, now), /already stands firm/);
+});
+
+test('what falls can be put back for timber', () => {
+  const db = openDb(':memory:');
+  const now = Date.parse('2026-12-11T18:00:00Z');
+  const { a, d } = twoRivals(db, now);
+  const t = now + 15 * 86400000;
+  const r = raid.start(db, a, d, t);
+  for (let i = 0; i < 5; i++) { const v = raid.shoot(db, r.id, a, 0.3, 0.55, t); if (v.status === 'done') break; }
+  raid.finish(db, r.id, a, t);
+  const before = game.playerView(db, d, t);
+  assert.ok(before.fallen.length >= 1, 'the defender sees what fell');
+  const timber = before.resources.timber, blocks = before.blocks.length;
+  const out = game.repair(db, d, t);
+  const after = game.playerView(db, d, t);
+  assert.equal(after.blocks.length, blocks + out.repaired);
+  assert.equal(after.resources.timber, timber - 3 * out.repaired);
+  assert.equal(after.fallen.length, out.left);
+  // Three days on, the chance is gone.
+  db.prepare('INSERT INTO fallen (player_id, bx, by, kind, at) VALUES (?, 9, 0, ?, ?)').run(d, 'home', t);
+  assert.throws(() => game.repair(db, d, t + 4 * 86400000), /Nothing is waiting/);
+});
+
+test('a wrecked catapult comes home with nothing and must be rebuilt; the bolt costs orichalcum', () => {
+  const db = openDb(':memory:');
+  const now = Date.parse('2026-12-11T18:00:00Z');
+  const { a, d } = twoRivals(db, now);
+  for (let x = 1; x < 8; x++) game.placeBlock(db, d, x, 1, 'tower', now); // seven towers: 7 a shot against a catapult of 12
+  const t = now + 15 * 86400000;
+  const stoneBefore = game.playerView(db, a, t).resources.stone;
+  const r = raid.start(db, a, d, t);
+  let v;
+  for (let i = 0; i < 5; i++) { v = raid.shoot(db, r.id, a, 1.2, 0.2, t); if (v.status === 'done') break; } // lobbed short on purpose
+  assert.equal(v.status, 'done'); assert.equal(v.catapultHp, 0);
+  assert.equal(v.result.wrecked, true);
+  assert.deepEqual(v.result.loot, { stone: 0, timber: 0, ore: 0, food: 0 });
+  assert.equal(game.playerView(db, a, t).resources.stone, stoneBefore);
+  // The next raid needs the catapult rebuilt: 30 timber more.
+  const priest = (priesthood.ensureStrongholds(db, t), db.prepare('SELECT id FROM players WHERE npc = 1').get().id);
+  db.prepare('UPDATE players SET timber = 40, food = 50, ore = 1 WHERE id = ?').run(a);
+  assert.throws(() => raid.start(db, a, priest, t + 1000), /rebuilding it takes 30 timber/);
+  db.prepare('UPDATE players SET timber = 50 WHERE id = ?').run(a);
+  const r2 = raid.start(db, a, priest, t + 1000);
+  assert.equal(game.playerView(db, a, t + 1000).resources.timber, 5, '15 to mount it and 30 to rebuild');
+  // Four shots, then the bolt: it costs 1 orichalcum, or can be swapped for a boulder.
+  for (let i = 0; i < 4; i++) { v = raid.shoot(db, r2.id, a, 1.2, 0.2, t + 1000); if (v.status === 'done') break; }
+  if (v.status !== 'done') {
+    raid.shoot(db, r2.id, a, 1.2, 0.2, t + 1000);
+    assert.equal(db.prepare('SELECT ore FROM players WHERE id = ?').get(a).ore, 0, 'the bolt took the orichalcum');
+    assert.equal(JSON.parse(db.prepare('SELECT shots FROM raids WHERE id = ?').get(r2.id).shots)[4].ammo, 'bolt');
+  }
+});
+
+test('computer players come in three strengths, and the strong outdo the easy', () => {
+  const db = openDb(':memory:');
+  const h = newPlayer(db, 'lv@example.com');
+  let real = Date.parse('2026-12-11T20:00:00Z');
+  let b = boards.create(db, h, 'live', real);
+  boards.join(db, h, b.id, 'atlas', 'Idle', real);
+  b = boards.start(db, b.id, real);
+  const levels = db.prepare('SELECT bot_level AS l, COUNT(*) AS n FROM players WHERE board_id = ? AND bot = 1 GROUP BY bot_level').all(b.id);
+  assert.equal(levels.length, 3, 'easy, steady and strong all sit at the table');
+  for (let d = 0; d < 28 && b.status === 'live'; d++) b = boards.tick(db, boards.get(db, b.id), b.starts_at + d * b.day_secs * 1000 + 500);
+  const hauled = (l) => db.prepare('SELECT AVG(hauled) AS a FROM players WHERE board_id = ? AND bot = 1 AND bot_level = ?').get(b.id, l).a;
+  assert.ok(hauled(2) > hauled(1) && hauled(1) > hauled(0), `${hauled(0)} < ${hauled(1)} < ${hauled(2)}`);
+});
+import * as town from '../server/settlement.js';
+import * as boards from '../server/boards.js';
