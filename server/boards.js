@@ -9,6 +9,7 @@ import * as priesthood from './priesthood.js';
 import * as bots from './bots.js';
 import { BOARD_START, boardCalendar } from './season.js';
 import * as season from './season.js';
+import * as tut from './tutorial.js';
 
 const DAY = 86400000;
 // The first dawn of every board, on its own clock: the moment BOARD_START's game day begins (6 AM Mountain time,
@@ -20,8 +21,8 @@ export const EPOCH = (() => {
 })();
 
 export const KINDS = {
-  live: { label: 'Live game', daySecs: Number(process.env.LIVE_DAY_SECS || 75), days: 28, every: 4, seats: 8, about: 'About 35 minutes. A day passes every 75 seconds.' },
-  slow: { label: 'Slow game', daySecs: 86400, days: 28, every: 4, seats: 8, about: 'Four weeks. A day passes every real day, at 6 AM Mountain time.' },
+  live: { label: 'Live game', daySecs: Number(process.env.LIVE_DAY_SECS || 75), days: 28, every: 3, seats: 8, about: 'About 35 minutes. A day passes every 75 seconds.' },
+  slow: { label: 'Slow game', daySecs: 86400, days: 28, every: 3, seats: 8, about: 'Four weeks. A day passes every real day, at 6 AM Mountain time.' },
 };
 // How long a live board waits for players before computer-run players fill the empty seats.
 export const LIVE_WAIT_MS = 90 * 1000;
@@ -56,14 +57,53 @@ export function nextDawnIn(b, real = Date.now()) {
 
 // ---------- joining ----------
 // Clear a player's seat, ready for a new game. Their name, rating and record stay.
+const SEAT_TABLES = ['crews', 'plot_blocks', 'myth_days', 'lore', 'expedition_runs', 'goal_claims', 'events', 'season_results', 'strikes', 'fallen'];
 export function resetSeat(db, playerId) {
-  for (const t of ['crews', 'plot_blocks', 'myth_days', 'lore', 'expedition_runs', 'goal_claims', 'events', 'season_results', 'strikes']) {
-    db.prepare(`DELETE FROM ${t} WHERE player_id = ?`).run(playerId);
-  }
+  for (const t of SEAT_TABLES) db.prepare(`DELETE FROM ${t} WHERE player_id = ?`).run(playerId);
   db.prepare('DELETE FROM raids WHERE attacker_id = ? OR defender_id = ?').run(playerId, playerId);
   db.prepare(`UPDATE players SET house = NULL, plot_x = NULL, plot_y = NULL, food = 30, stone = 20, timber = 15, ore = 0, villagers = 3,
     fortify = 0, moves_day = NULL, moves_used = 0, moves_banked = 3, hauled = 0, secrets = 0, disasters_seen = 0, floods_seen = 0,
-    party_day = NULL, streak = 0, streak_day = NULL, walls_moved = 1, peaceful = 0, board_id = NULL, bot_day = NULL WHERE id = ?`).run(playerId);
+    party_day = NULL, streak = 0, streak_day = NULL, walls_moved = 1, peaceful = 0, board_id = NULL, bot_day = NULL,
+    hungry = 0, trade_day = NULL, catapult_wrecked = 0 WHERE id = ?`).run(playerId);
+}
+
+// Your island settlement is yours to come back to: joining a game puts it away, whole, and leaving the game gives it
+// back. The island's clock kept running meanwhile, so your crews' work and any disasters are caught up when you return.
+const ISLAND_COLS = ['name', 'house', 'plot_x', 'plot_y', 'food', 'stone', 'timber', 'ore', 'villagers', 'fortify', 'moves_day', 'moves_used',
+  'settled_at', 'tutorial_step', 'peaceful', 'disasters_seen', 'secrets', 'hauled', 'floods_seen', 'party_day', 'streak', 'streak_day',
+  'walls_moved', 'moves_banked', 'hungry', 'trade_day', 'catapult_wrecked'];
+export function saveIsland(db, playerId, real = Date.now()) {
+  const p = game.getPlayer(db, playerId);
+  if (!p || p.board_id || !p.house) return false; // only a settlement on the island is put away
+  const data = { player: Object.fromEntries(ISLAND_COLS.map((c) => [c, p[c]])), rows: {} };
+  for (const t of SEAT_TABLES) data.rows[t] = db.prepare(`SELECT * FROM ${t} WHERE player_id = ?`).all(playerId);
+  data.rows.raids = db.prepare('SELECT * FROM raids WHERE attacker_id = ? OR defender_id = ?').all(playerId, playerId);
+  db.prepare('INSERT OR REPLACE INTO island_saves (player_id, saved_at, data) VALUES (?, ?, ?)').run(playerId, real, JSON.stringify(data));
+  return true;
+}
+export function islandSaved(db, playerId) {
+  const row = db.prepare('SELECT saved_at, data FROM island_saves WHERE player_id = ?').get(playerId);
+  if (!row) return null;
+  const { player, rows } = JSON.parse(row.data);
+  return { name: player.name, house: player.house, savedAt: row.saved_at, buildings: rows.plot_blocks.length };
+}
+export function restoreIsland(db, playerId) {
+  const row = db.prepare('SELECT data FROM island_saves WHERE player_id = ?').get(playerId);
+  if (!row) return false;
+  const { player, rows } = JSON.parse(row.data);
+  resetSeat(db, playerId);
+  // Someone may have settled on your spot while you were away: then you get the nearest free one in your House.
+  const taken = db.prepare('SELECT id FROM players WHERE board_id IS NULL AND plot_x = ? AND plot_y = ? AND id != ?').get(player.plot_x, player.plot_y, playerId);
+  if (taken) { const spot = game.findPlot(db, player.house, 0); if (spot) { player.plot_x = spot.x; player.plot_y = spot.y; } }
+  db.prepare(`UPDATE players SET ${ISLAND_COLS.map((c) => `${c} = ?`).join(', ')}, board_id = NULL WHERE id = ?`).run(...ISLAND_COLS.map((c) => player[c] ?? null), playerId);
+  for (const [t, list] of Object.entries(rows)) {
+    for (const r of list) {
+      const cols = Object.keys(r);
+      db.prepare(`INSERT OR IGNORE INTO ${t} (${cols.join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`).run(...cols.map((c) => r[c]));
+    }
+  }
+  db.prepare('DELETE FROM island_saves WHERE player_id = ?').run(playerId);
+  return true;
 }
 
 // What the lobby shows: games waiting for players, by kind, with who is in each House.
@@ -73,7 +113,7 @@ export function lobby(db, playerId, real = Date.now()) {
   const open = db.prepare(`SELECT * FROM boards WHERE status = 'open' ORDER BY id`).all().map((b) => boardSummary(db, b, real));
   const mine = me && me.board_id ? boardSummary(db, get(db, me.board_id), real) : null;
   return { kinds: KINDS, open, mine, rating: me ? me.rating : 1000, games: me ? me.games : 0, wins: me ? me.wins : 0,
-    onIsland: !!(me && me.house && !me.board_id) };
+    onIsland: !!(me && me.house && !me.board_id), islandSaved: me ? islandSaved(db, me.id) : null };
 }
 
 export function boardSummary(db, b, real = Date.now()) {
@@ -115,10 +155,15 @@ export function join(db, playerId, boardId, house, name, real = Date.now()) {
   if (me.board_id) { const cur = get(db, me.board_id); if (cur && cur.status === 'live') fail('Finish or leave your current game first.'); }
   const inHouse = db.prepare('SELECT COUNT(*) AS n FROM players WHERE board_id = ? AND house = ? AND npc = 0').get(b.id, house).n;
   if (inHouse >= seatsPerHouse(b)) fail('That House is full in this game. Pick another.');
+  saveIsland(db, playerId, real);
   resetSeat(db, playerId);
   db.prepare('UPDATE players SET board_id = ? WHERE id = ?').run(b.id, playerId);
   game.joinHouse(db, playerId, name || me.name, house, EPOCH);
   game.starterCrews(db, playerId, EPOCH);
+  // A newcomer in a live game gets the three short lessons, not the island's long prologue.
+  if (b.day_secs < 3600 && tut.lessonsOf(game.getPlayer(db, playerId).tutorial_step)) {
+    db.prepare('UPDATE players SET tutorial_step = ? WHERE id = ?').run(tut.LIVE_BASE, playerId);
+  }
   const full = db.prepare('SELECT COUNT(*) AS n FROM players WHERE board_id = ? AND npc = 0').get(b.id).n >= b.seats;
   if (full) start(db, b.id, real);
   return get(db, b.id);
@@ -145,6 +190,10 @@ export function leave(db, playerId, real = Date.now()) {
     db.prepare('UPDATE players SET games = games + 1 WHERE id = ?').run(playerId);
   }
   resetSeat(db, playerId);
+  // Someone who learned in a live game has played a whole one: the island won't teach them from the start again.
+  if (!restoreIsland(db, playerId) && game.getPlayer(db, playerId).tutorial_step >= tut.LIVE_BASE) {
+    db.prepare('UPDATE players SET tutorial_step = ? WHERE id = ?').run(tut.DONE, playerId);
+  }
   if (b && b.status === 'open' && !people(db, b.id).some((p) => !p.bot)) db.prepare('DELETE FROM boards WHERE id = ?').run(b.id);
   return null;
 }

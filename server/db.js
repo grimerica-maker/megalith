@@ -26,6 +26,13 @@ export function openDb(file = process.env.DB_FILE || 'megalith.db') {
       created_at INTEGER NOT NULL
     );
 
+    -- A player's island settlement, put away while they play a game and given back when they leave it.
+    CREATE TABLE IF NOT EXISTS island_saves (
+      player_id INTEGER PRIMARY KEY,
+      saved_at INTEGER NOT NULL,
+      data TEXT NOT NULL
+    );
+
     -- How many great stones each House had hauled when a Flood came, kept so every member is scored alike.
     CREATE TABLE IF NOT EXISTS house_floods (
       board_id INTEGER NOT NULL DEFAULT 0,

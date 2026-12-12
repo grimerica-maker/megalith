@@ -154,12 +154,13 @@ function fullView(pid, now = boards.nowFor(db, game.getPlayer(db, pid))) {
   } : null;
   const p = db.prepare('SELECT * FROM players WHERE id = ?').get(pid);
   const step = p.tutorial_step;
-  view.tutorial = step >= tut.DONE ? null : {
-    step: tut.STEPS[step].id,
-    index: step,
-    total: tut.DONE,
-    target: tut.STEPS[step].id === 'gather' ? tut.tutorialQuarry(p) : null,
-    tablet: tut.STEPS[step].id === 'decode'
+  const at = tut.lessonsOf(step);
+  view.tutorial = !at ? null : {
+    step: at.list[at.i].id,
+    index: at.i,
+    total: at.list.length,
+    target: at.list[at.i].id === 'gather' ? tut.tutorialQuarry(p) : null,
+    tablet: at.list[at.i].id === 'decode'
       ? { glyphs: tut.FIRST_TABLET.glyphs, lexicon: tut.FIRST_TABLET.lexicon } : null,
   };
   view.goals = p.house ? tut.goalsView(db, p) : [];
@@ -239,6 +240,7 @@ async function handleApi(req, res, url) {
   if (key === 'GET /api/leaderboard') return send(res, 200, { leaderboard: boards.leaderboard(db, 100) });
 
   if (key === 'GET /api/me') return send(res, 200, fullView(pid, now));
+  if (key === 'GET /api/raid/targets') return send(res, 200, { targets: raid.targets(db, pid, now) });
   if (key === 'GET /api/flood/preview') return send(res, 200, game.floodPreview(db, pid, now) || {});
   if (key === 'GET /api/house') {
     const house = me0.house;

@@ -38,10 +38,18 @@ export function seaSide(seasonNo, seed = 0) { return 'left'; } // eslint-disable
 // (84-day seasons, a disaster every 7th dawn). A board carries its own.
 // "Day" means the absolute day count since the calendar began (day 1). Season n runs from day L(n-1)+1 to day Ln
 // (L the season length); its Flood strikes at dawn on day Ln+1, which is also day 1 of season n+1.
-export function makeCalendar({ start, days = SEASON_DAYS, every = DISASTER_EVERY, seed = 0, id = null } = {}) {
+// A cataclysm strikes at each quarter of a season (days 7, 14 and 21 of a 28-day game; 21, 42 and 63 on the island)
+// and falls on every House at once, stronger than the disasters around it. The ordinary disasters keep their own
+// rhythm, except that none falls the day before or after a cataclysm.
+export const CATACLYSM_AT = [1 / 4, 2 / 4, 3 / 4];
+export function makeCalendar({ start, days = SEASON_DAYS, every = DISASTER_EVERY, seed = 0, id = null, cataclysms = true } = {}) {
   const startOf = typeof start === 'function' ? start : () => start;
-  const perSeason = Math.floor((days - 1) / every);
-  const cal = { id, days, every, seed, perSeason };
+  const big = cataclysms ? CATACLYSM_AT.map((q) => Math.round(days * q)) : [];
+  const regular = [];
+  for (let d = every + 1; d <= days; d += every) if (!big.some((c) => Math.abs(c - d) <= 1)) regular.push(d);
+  const schedule = [...regular.map((d) => ({ d, big: false })), ...big.map((d) => ({ d, big: true }))].sort((a, b) => a.d - b.d);
+  const perSeason = schedule.length;
+  const cal = { id, days, every, seed, perSeason, cataclysmDays: big };
   // The absolute day for a game-day string (a new day starts at 6 AM Mountain).
   cal.seasonDay = (gameDayString) => {
     const a = Date.parse(`${startOf()}T00:00:00Z`), b = Date.parse(`${gameDayString}T00:00:00Z`);
@@ -51,7 +59,7 @@ export function makeCalendar({ start, days = SEASON_DAYS, every = DISASTER_EVERY
   cal.dayInSeason = (day) => ((Math.max(1, day) - 1) % days) + 1;
   // Disasters are numbered across all seasons: k = 1, 2, 3 ... Disaster k is the j-th of season n.
   const partsOf = (k) => ({ n: Math.ceil(k / perSeason), j: ((k - 1) % perSeason) + 1 });
-  cal.disasterDay = (k) => { const { n, j } = partsOf(k); return days * (n - 1) + every * j + 1; };
+  cal.disasterDay = (k) => { const { n, j } = partsOf(k); return days * (n - 1) + schedule[j - 1].d; };
   cal.disastersBy = (day) => { let k = 0; while (cal.disasterDay(k + 1) <= day) k++; return k; };
   // What disaster k is: its kind, the two Houses it falls on, and how strong it is. A short season climbs the
   // same ladder of strengths in fewer steps.
@@ -61,8 +69,9 @@ export function makeCalendar({ start, days = SEASON_DAYS, every = DISASTER_EVERY
   const landings = (n) => {
     if (plans.has(n)) return plans.get(n);
     const r = rng(SEED + 555 + (seed ? seed * 104729 : 0) + n * 6151);
-    const max = Math.ceil(perSeason / 2), hit = Object.fromEntries(HOUSES.map((h) => [h.id, 0])), plan = [];
+    const max = Math.ceil(regular.length / 2), hit = Object.fromEntries(HOUSES.map((h) => [h.id, 0])), plan = [];
     for (let j = 1; j <= perSeason; j++) {
+      if (schedule[j - 1].big) { plan.push(HOUSES.map((h) => h.id)); continue; } // a cataclysm: everyone
       const open = HOUSES.map((h) => h.id).filter((h) => hit[h] < max).map((h) => [r(), h]).sort((a, b) => a[0] - b[0]).map((x) => x[1]);
       const houses = open.slice(0, r() < 1 / 3 ? 1 : 2);
       for (const h of houses) hit[h]++;
@@ -76,9 +85,11 @@ export function makeCalendar({ start, days = SEASON_DAYS, every = DISASTER_EVERY
     const kinds = Object.keys(KINDS);
     const kind = kinds[Math.floor(r() * kinds.length)];
     const { n, j } = partsOf(k);
-    const rung = Math.max(1, Math.round((j * 11) / perSeason));
+    const cataclysm = schedule[j - 1].big;
+    const rung = Math.min(11, Math.max(1, Math.round((j * 11) / perSeason)) + (cataclysm ? 2 : 0));
     const strength = strengthOf(kind, rung);
-    return { k, n, j, kind, label: KINDS[kind].label, houses: landings(n)[j - 1], strength, words: describe(kind, strength), day: cal.disasterDay(k) };
+    return { k, n, j, kind, cataclysm, label: cataclysm ? `Cataclysm: ${KINDS[kind].label.toLowerCase()}` : KINDS[kind].label,
+      houses: landings(n)[j - 1], strength, words: describe(kind, strength), day: cal.disasterDay(k) };
   };
   cal.floodDay = (n) => days * n + 1;
   cal.floodsBy = (day) => Math.max(0, Math.floor((day - 1) / days));
@@ -113,8 +124,8 @@ export function makeCalendar({ start, days = SEASON_DAYS, every = DISASTER_EVERY
       season: n, day: cal.dayInSeason(day), days, floodIn,
       side: cal.seaSide(n), floodHeight: FLOOD_HEIGHT,
       next: next.day < cal.floodDay(n) ? {
-        k: next.k, kind: next.kind, label: next.label, inDays: next.day - day, strength: next.strength, words: next.words,
-        defence: KINDS[next.kind].defence, houses: hasObservatory ? next.houses : null,
+        k: next.k, kind: next.kind, label: next.label, inDays: next.day - day, strength: next.strength, words: next.words, cataclysm: !!next.cataclysm,
+        defence: KINDS[next.kind].defence, houses: hasObservatory || next.cataclysm ? next.houses : null,
       } : null,
       last: done ? (({ kind, label, houses }) => ({ kind, label, houses }))(cal.disaster(done)) : null,
     };
@@ -177,6 +188,7 @@ const boardCals = new Map();
 export function boardCalendar(board) {
   if (!board) return ISLAND;
   let c = boardCals.get(board.id);
-  if (!c) { c = makeCalendar({ start: BOARD_START, days: board.days, every: board.every, seed: board.seed, id: board.id }); boardCals.set(board.id, c); }
+  if (!c) { c = makeCalendar({ start: BOARD_START, days: board.days, every: board.every, seed: board.seed, id: board.id, cataclysms: board.every !== 4 });
+    boardCals.set(board.id, c); } // (games begun before cataclysms came in, a disaster every 4 days, keep the calendar they started with)
   return c;
 }

@@ -211,12 +211,42 @@ function strikeSettlement(db, playerId, dis, now, cut = null) {
   const standing = cells.filter((c) => !town.BUILDINGS[c.kind].fixed && !town.BUILDINGS[c.kind].protected).length;
   const share = dis.kind === 'surge' ? res.flooded : standing ? lost.length / standing : 0;
   const resKind = season.KINDS[dis.kind].res;
-  const take = Math.max(0, Math.min(Math.floor(cur[resKind] * 0.3 * share), Math.floor(cur[resKind] - START_STOCK[resKind])));
-  if (take > 0) db.prepare(`UPDATE players SET ${resKind} = ${resKind} - ? WHERE id = ?`).run(take, playerId);
-  const result = { lost: lost.map((c) => c.kind), flooded: Math.round(res.flooded * 100) / 100, took: take ? { [resKind]: take } : {} };
+  const took = {};
+  let villagersLost = 0;
+  if (!dis.cataclysm) {
+    const take = Math.max(0, Math.min(Math.floor(cur[resKind] * 0.3 * share), Math.floor(cur[resKind] - START_STOCK[resKind])));
+    if (take > 0) took[resKind] = take;
+  } else {
+    // A cataclysm reaches every store: from a sixth to two fifths of each, by how hard it hit. Each granary still
+    // standing keeps 50 of each safe, and a seed vault keeps all the food.
+    const after = cellsOf(db, playerId);
+    const granaries = after.filter((c) => c.kind === 'granary').length, vault = after.some((c) => c.kind === 'vault');
+    for (const r of ['stone', 'timber', 'food']) {
+      if (r === 'food' && vault) continue;
+      const exposed = cur[r] - Math.max(50 * granaries, START_STOCK[r]);
+      const t = Math.floor(Math.max(0, exposed) * (0.15 + 0.25 * Math.min(1, share)));
+      if (t > 0) took[r] = t;
+    }
+    // And its people: whoever has no roof left over them when it is over. Homes still standing (2 each, and your
+    // hut) and a shelter (6 more) keep them safe. Never fewer than three.
+    const roof = town.housing(after) + (after.some((c) => c.kind === 'shelter') ? 6 : 0);
+    villagersLost = Math.max(0, Math.min(cur.villagers - 3, cur.villagers - roof));
+  }
+  for (const [r, n] of Object.entries(took)) db.prepare(`UPDATE players SET ${r} = ${r} - ? WHERE id = ?`).run(n, playerId);
+  if (villagersLost > 0) {
+    const left = cur.villagers - villagersLost;
+    db.prepare('UPDATE players SET villagers = ? WHERE id = ?').run(left, playerId);
+    let room = left;
+    for (const c of db.prepare('SELECT x, y, villagers FROM crews WHERE player_id = ? ORDER BY villagers DESC').all(playerId)) {
+      const keep = Math.min(c.villagers, room); room -= keep;
+      db.prepare('UPDATE crews SET villagers = ? WHERE player_id = ? AND x = ? AND y = ?').run(keep, playerId, c.x, c.y);
+    }
+  }
+  const take = took[resKind] || 0;
+  const result = { lost: lost.map((c) => c.kind), flooded: Math.round(res.flooded * 100) / 100, took, villagersLost };
   const id = db.prepare('INSERT INTO strikes (player_id, label, event, level, seed, result, at) VALUES (?, ?, ?, ?, ?, ?, ?)')
     .run(playerId, dis.label, JSON.stringify(ev), JSON.stringify({ cells: level.cells }), seed, JSON.stringify(result), now).lastInsertRowid;
-  return { id: Number(id), ev, lost, take, resKind, res, total: cells.filter(canFall).length };
+  return { id: Number(id), ev, lost, take, took, villagersLost, resKind, res, total: cells.filter(canFall).length };
 }
 
 function applyDisaster(db, playerId, k, now) {
@@ -229,10 +259,11 @@ function applyDisaster(db, playerId, k, now) {
   }
   const s = strikeSettlement(db, playerId, dis, now);
   const what = dis.kind === 'surge' ? `A wave ${s.ev.height} ${s.ev.height === 1 ? 'block' : 'blocks'} high came in from the sea.` : `It brought ${dis.words}.`;
-  const lostText = [...nameList(s.lost.map((c) => c.kind)), s.take ? `${s.take} ${RES_NAME(s.resKind)}` : ''].filter(Boolean);
+  const lostText = [...nameList(s.lost.map((c) => c.kind)), ...Object.entries(s.took).map(([r, n]) => `${n} ${RES_NAME(r)}`),
+    s.villagersLost ? `${s.villagersLost} ${s.villagersLost === 1 ? 'villager' : 'villagers'} with no roof over them` : ''].filter(Boolean);
   const outcome = !lostText.length ? (dis.kind === 'surge' ? 'Your sea wall held. Nothing was lost.' : 'Your settlement stood. Nothing was lost.')
     : `You lost ${lostText.length > 1 ? `${lostText.slice(0, -1).join(', ')} and ${lostText[lostText.length - 1]}` : lostText[0]}.`;
-  log(db, playerId, `${dis.label} struck the lands of the ${where}. ${what} ${outcome} [strike:${s.id}]`, now);
+  log(db, playerId, `${dis.label} struck ${dis.cataclysm ? 'every House' : `the lands of the ${where}`}. ${what} ${outcome} [strike:${s.id}]`, now);
 }
 
 // Players who raised the old counted sea wall get it as real stone on the sea side of their settlement.
@@ -346,7 +377,7 @@ export function floodSeen(db, playerId) {
   return getPlayer(db, playerId);
 }
 
-function findPlot(db, house, boardId = 0) {
+export function findPlot(db, house, boardId = 0) {
   const taken = new Set(
     db.prepare(`SELECT plot_x, plot_y FROM players WHERE plot_x IS NOT NULL AND ${SAME_BOARD}`).all(boardId)
       .map((r) => `${r.plot_x},${r.plot_y}`),
@@ -749,6 +780,16 @@ export function worldView(db, now = Date.now(), boardId = 0) {
     look.set(k.id, l);
   }
   for (const p of plots) p.look = look.get(p.id) || null;
+  // And the settlement itself, block by block, so the map can draw it as it really stands: three characters a block
+  // (column and row in base 36, then a letter for the kind).
+  const code = { wall_timber: 't', wall_stone: 's', seawall: 'S', home: 'h', granary: 'g', workshop: 'w', tower: 'T', temple: 'p',
+    observatory: 'o', shelter: 'H', vault: 'v', ruin: 'r', banner: 'b' };
+  const blocks = new Map();
+  for (const b of db.prepare(`SELECT b.player_id AS id, b.bx, b.by, b.kind FROM plot_blocks b JOIN players p ON p.id = b.player_id
+                               WHERE COALESCE(p.board_id, 0) = ? ORDER BY b.player_id, b.bx, b.by`).all(boardId)) {
+    blocks.set(b.id, (blocks.get(b.id) || '') + b.bx.toString(36) + b.by.toString(36) + (code[b.kind] || 'r'));
+  }
+  for (const p of plots) p.blocks = blocks.get(p.id) || '';
   // The most recent disaster, for a day after it strikes: the map shows its marks on the Houses it hit.
   const cal = season.boardCalendar(boardId ? db.prepare('SELECT * FROM boards WHERE id = ?').get(boardId) : null);
   const today = cal.seasonDay(gameDay(now));

@@ -7,6 +7,7 @@ import * as game from './game.js';
 import * as daily from './daily.js';
 import * as myths from './myths.js';
 import { rng } from './world.js';
+import * as raid from './raid.js';
 
 const NAMES = ['Evaimon', 'Mestor', 'Autochthon', 'Elasippus', 'Ampheres', 'Diaprepes', 'Leucippe', 'Cleito', 'Euenor', 'Amphisa',
   'Thera', 'Kyrene', 'Orestas', 'Nerin', 'Talos', 'Ilios', 'Pylas', 'Doria'];
@@ -24,6 +25,69 @@ export function seat(db, board, house, n, vnow) {
 }
 
 const tryDo = (f) => { try { f(); return true; } catch { return false; } };
+
+// ---------- raids ----------
+// The steady and the strong raid: back at whoever raided them, the Priesthood's stronghold now and then, and (the
+// strong) a rival with full stores every few days. Never the same human twice in a day from the whole table, and
+// only with supplies to spare. They aim like a person: at a building they can see, with an error by strength.
+const AIM_ERR = [null, { power: 0.035, deg: 5 }, { power: 0.012, deg: 2 }];
+function gauss(r) { return Math.sqrt(-2 * Math.log(r() || 1e-9)) * Math.cos(2 * Math.PI * r()); }
+export function raidOnce(db, botId, targetId, now, level, r) {
+  let started;
+  try { started = raid.start(db, botId, targetId, now); } catch { return null; }
+  const row = db.prepare('SELECT level, seed FROM raids WHERE id = ?').get(started.id);
+  const lv = JSON.parse(row.level), wind = raid.windOf(row.seed), err = AIM_ERR[level];
+  let v = null;
+  for (let k = 0; k < raid.SHOTS.length; k++) {
+    const gone = new Set(v ? v.destroyed : []);
+    const standing = lv.cells.filter((c) => !gone.has(c.id));
+    if (!standing.length) break;
+    const ammo = raid.SHOTS[k];
+    // What to throw at: the banner with the bolt, wood with the fire pot, otherwise the tallest stack's top.
+    const pick = (ammo === 'bolt' && standing.find((c) => c.kind === 'banner'))
+      || (ammo === 'firepot' && standing.find((c) => ['home', 'granary', 'workshop', 'wall_timber'].includes(c.kind)))
+      || standing.slice().sort((a, b) => b.by - a.by || a.bx - b.bx)[0];
+    const deg = 45 + (r() - 0.5) * 20 + gauss(r) * err.deg;
+    const angle = deg * Math.PI / 180;
+    const power = Math.min(1, Math.max(0.1, raid.powerFor(angle, pick.bx + 0.5, pick.by + 0.5, wind) + gauss(r) * err.power));
+    try { v = raid.shoot(db, started.id, botId, angle, power, now); } catch { break; }
+    if (v.status !== 'live') break;
+    if (v.catapultHp <= 4) break; // pull back with what they took while the catapult still stands
+  }
+  try { raid.finish(db, started.id, botId, now); } catch {}
+  return db.prepare('SELECT result FROM raids WHERE id = ?').get(started.id);
+}
+function raidsToday(db, botId, L, today, now, r, v) {
+  if (L === 0) return;
+  const me = game.getPlayer(db, botId);
+  const cost = raid.raidCostFor(me);
+  const spare = () => { const p = game.getPlayer(db, botId); const c = raid.raidCostFor(p); return p.timber >= c.timber + 25 && p.food >= c.food + 25 && game.movesLeft(p, now) > 0; };
+  const dayNo = Number(today.slice(-2));
+  const others = db.prepare(`SELECT id, house, npc, bot, peaceful, stone, timber, food FROM players WHERE COALESCE(board_id, 0) = COALESCE(?, 0) AND id != ? AND house IS NOT NULL`).all(me.board_id, botId);
+  const hitToday = (id) => db.prepare(`SELECT COUNT(*) AS n FROM raids r JOIN players a ON a.id = r.attacker_id WHERE r.defender_id = ? AND a.bot = 1 AND r.created_at > ?`).get(id, now - 86400000).n > 0;
+  // 1. Back at whoever raided them in the last two days.
+  // (One answer per raid: only raids made since they last hit that player.)
+  const raiders = db.prepare(`SELECT DISTINCT r.attacker_id AS id FROM raids r WHERE r.defender_id = ? AND r.created_at > ? AND r.status = 'done'
+    AND r.created_at > COALESCE((SELECT MAX(x.created_at) FROM raids x WHERE x.attacker_id = ? AND x.defender_id = r.attacker_id), 0)`).all(botId, now - 2 * 86400000, botId).map((x) => x.id);
+  for (const id of raiders) {
+    if (!spare()) return;
+    const t = others.find((o) => o.id === id && !o.npc);
+    if (t && !(t.bot === 0 && hitToday(t.id)) && !raid.raidCheck(db, game.getPlayer(db, botId), game.getPlayer(db, t.id), now)) raidOnce(db, botId, t.id, now, L, r);
+  }
+  // 2. Their own House's Priesthood stronghold: every third day for the steady, every other day for the strong.
+  if (dayNo % (L === 2 ? 2 : 3) === botId % (L === 2 ? 2 : 3) && spare()) {
+    const priest = others.find((o) => o.npc && o.house === me.house) || others.find((o) => o.npc);
+    if (priest && !raid.raidCheck(db, game.getPlayer(db, botId), game.getPlayer(db, priest.id), now)) raidOnce(db, botId, priest.id, now, L, r);
+  }
+  // 3. The strong: every third day, the rival with the fullest stores (one bot raid a day on any human).
+  if (L === 2 && dayNo % 3 === botId % 3 && spare()) {
+    const rivals = others.filter((o) => !o.npc && o.house !== me.house && !o.peaceful && !(o.bot === 0 && hitToday(o.id)))
+      .filter((o) => !raid.raidCheck(db, game.getPlayer(db, botId), game.getPlayer(db, o.id), now))
+      .sort((a, b) => (b.stone + b.timber + b.food) - (a.stone + a.timber + a.food));
+    if (rivals.length && rivals[0].stone + rivals[0].timber + rivals[0].food > 150) raidOnce(db, botId, rivals[0].id, now, L, r);
+  }
+  void cost; void v;
+}
 
 export function takeDay(db, p, now) {
   const today = game.gameDay(now);
@@ -78,6 +142,8 @@ export function takeDay(db, p, now) {
     if (want2 <= 0 || v.seaWall.cols.slice(0, want2 >= 6 ? 3 : want2 >= 4 ? 2 : 1).every((h) => h >= want2)) break;
     if (!tryDo(() => game.fortify(db, id, now))) break;
   }
+  // Raids first (they take a move each), then what is left goes to the megalith.
+  raidsToday(db, id, L, today, now, r, v);
   // Moves: haul to the megalith. One a day for the easy, two for the steady, everything for the strong.
   v = game.playerView(db, id, now);
   const hauls = [1, 2, 6][L];

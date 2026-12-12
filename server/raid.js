@@ -2,7 +2,7 @@
 // The client sends only aim and power. The server runs the physics, so results can't be faked,
 // and the same shots replayed give the same result, which is how replays work.
 import { planck, buildWorld, applyDamage, burn, recordFrame, savePoses, startHp, STEP, DMG_PER_IMPULSE } from './physics.js';
-import { BUILDINGS, PLOT_W, hpOf, protectedFood } from './settlement.js';
+import { BUILDINGS, PLOT_W, hpOf, protectedFood, storeCap } from './settlement.js';
 import { gameDay, cellsOf, GameError, movesLeft, useMove, MOVES_PER_DAY, settle, rememberFallen, dropFloating, REPAIR_TIMBER } from './game.js';
 import { rng } from './world.js';
 import { restore, SECRETS } from './priesthood.js';
@@ -26,7 +26,10 @@ export function costReason(attacker) {
   return `${attacker.catapult_wrecked ? `Your catapult was wrecked: rebuilding it takes ${CATAPULT_REBUILD} timber, on top of the ${RAID_COST.timber} timber and ${RAID_COST.food} food to mount a raid` : `Mounting a raid takes ${cost.timber} timber and ${cost.food} food`}. You have ${Math.floor(attacker.timber)} timber and ${Math.floor(attacker.food)} food.`;
 }
 export const TOWER_DAMAGE = 1;      // each standing tower's arrows, every shot
-export const ENGINE = { hit: 0.4, damage: 3 }; // the defenders' war engine lobs a stone back: sometimes it hits
+export const ENGINE = { hit: 0.5, damage: 4 }; // the defenders' war engine lobs a stone back: sometimes it hits
+// What one raid can bring home: what the raiders can carry, and never more than your stores have room for.
+export const CARRY = { stone: 30, timber: 30, food: 30, ore: 2 };
+export const LOOT_PER_BUILDING = 0.03, LOOT_MAX = 0.2, LOOT_BANNER = 0.05;
 const shieldDays = () => Number(process.env.NEW_PLAYER_SHIELD_DAYS ?? 14);
 const MAX_STEPS = 60 * 7;
 
@@ -42,6 +45,25 @@ function launchVelocity(angle, power) {
   return { a, p, vx: Math.cos(a) * speed, vy: Math.sin(a) * speed };
 }
 
+// The wind of a raid: the same every shot (the flag on the screen shows it).
+export const windOf = (seed) => (rng(seed)() - 0.5) * 6;
+// The power that drops a stone thrown at that angle onto a point, worked out the way a sharp-eyed player would:
+// from the arc alone (gravity 10, the wind pushing it along), not by trying shots in the physics.
+export function powerFor(angle, tx, ty, wind) {
+  const at = (p) => {
+    const { a, vx, vy } = launchVelocity(angle, p);
+    const disc = vy * vy + 20 * (CATAPULT.y - ty);
+    if (disc < 0) return -Infinity; // can't reach that height
+    const t = (vy + Math.sqrt(disc)) / 10;
+    return CATAPULT.x + vx * t + 0.5 * wind * t * t + 0 * a;
+  };
+  let lo = 0.1, hi = 1;
+  if (at(hi) < tx) return 1;
+  if (at(lo) > tx) return 0.1;
+  for (let i = 0; i < 30; i++) { const m = (lo + hi) / 2; if (at(m) < tx) lo = m; else hi = m; }
+  return (lo + hi) / 2;
+}
+
 // Fire one shot into the world and record what happens.
 function simulateShot(level, state, shot, wind, record) {
   const { world, bodies } = buildWorld(level, state.destroyed, state.poses);
@@ -54,7 +76,7 @@ function simulateShot(level, state, shot, wind, record) {
   proj.setLinearVelocity(planck.Vec2(vx, vy));
   if (!ammo.radius) proj.setAngle(Math.atan2(vy, vx));
   proj.setUserData({ kind: 'proj' });
-  let ignited = false;
+  let ignited = false, touched = null;
   const hits = [];
 
   world.on('post-solve', (contact, impulse) => {
@@ -74,6 +96,8 @@ function simulateShot(level, state, shot, wind, record) {
       hits.push([ud.id, total * DMG_PER_IMPULSE * mult]);
     }
     if (shot.ammo === 'firepot' && !ignited && (a === proj || b === proj)) ignited = true;
+    // Where the shot first came down (on the ground or on a building), before it rolled or bounced on.
+    if (!touched && (a === proj || b === proj)) { const p = proj.getPosition(); touched = [Math.round(p.x * 100) / 100, Math.round(p.y * 100) / 100]; }
   });
 
   let quietSteps = 0;
@@ -90,6 +114,7 @@ function simulateShot(level, state, shot, wind, record) {
         if (BUILDINGS[kind].flammable && planck.Vec2.distance(body.getPosition(), at) < 2.2) state.burning.add(id);
       }
     }
+    if (touched && record && !touched.sent) { record.events.push([step, 'land', touched[0], touched[1]]); touched.sent = true; }
     burn(ctx, hits);
     applyDamage(ctx, step, hits.splice(0));
     if (proj.getPosition().y < -3 || proj.getPosition().x > PLOT_W + 30) proj.setActive(false);
@@ -108,7 +133,7 @@ function simulateShot(level, state, shot, wind, record) {
 export function simulate(level, shots, seed, recordAll = false) {
   const hp = startHp(level);
   const state = { destroyed: new Set(), hp, hp0: { ...hp }, wear: {}, burning: new Set(), poses: new Map() };
-  const wind = (rng(seed)() - 0.5) * 6;
+  const wind = windOf(seed);
   const records = [];
   let catapultHp = CATAPULT.hp;
   const luck = rng(seed + 7);
@@ -152,7 +177,9 @@ export function raidCheck(db, attacker, defender, now = Date.now(), { practice =
   if (defender.house === attacker.house) return 'That settlement belongs to your own House.';
   if (attacker.peaceful) return 'You are in peaceful mode. Leave it to raid.';
   if (defender.peaceful) return 'That settlement is in peaceful mode.';
-  if (now - defender.created_at < shieldDays() * 86400000) return 'That settlement is still under its new-player shield.';
+  // The new-player shield is for the island everyone shares. In a game everyone starts together (and a game's clock
+  // runs behind real time, so a sign-up date there would always look like the future).
+  if (!defender.board_id && now - defender.created_at < shieldDays() * 86400000) return 'That settlement is still under its new-player shield.';
   const already = db.prepare(`SELECT created_at FROM raids WHERE attacker_id = ? AND defender_id = ? ORDER BY id DESC LIMIT 1`)
     .get(attacker.id, defender.id);
   if (already && gameDay(already.created_at) === gameDay(now)) return 'You already raided them today.';
@@ -253,16 +280,18 @@ export function finish(db, raidId, attackerId, now = Date.now()) {
   const bannerDown = lost.some((c) => c.kind === 'banner');
   const buildingsLost = lost.filter((c) => c.kind !== 'banner');
   const wrecked = sim.catapultHp <= 0; // the catapult was smashed: the raiders run home with nothing
-  const share = wrecked ? 0 : Math.min(0.4, 0.04 * buildingsLost.length) + (bannerDown ? 0.1 : 0);
-
   const defender = settle(db, raid.defender_id, now);
-  settle(db, attackerId, now);
+  const raider = settle(db, attackerId, now);
+  // The Priesthood's stores are restocked for every raider each day, so storming them pays half.
+  const share = wrecked ? 0 : (Math.min(LOOT_MAX, LOOT_PER_BUILDING * buildingsLost.length) + (bannerDown ? LOOT_BANNER : 0)) * (defender.npc ? 0.5 : 1);
   const safeFood = protectedFood(cellsOf(db, raid.defender_id));
+  const room = storeCap(cellsOf(db, attackerId));
+  const take = (r, have) => Math.max(0, Math.min(Math.floor(have * share), CARRY[r], Math.floor(room - raider[r])));
   const loot = {
-    stone: Math.floor(defender.stone * share),
-    timber: Math.floor(defender.timber * share),
-    ore: Math.floor(defender.ore * share),
-    food: Math.floor(Math.max(0, defender.food - safeFood) * share),
+    stone: take('stone', defender.stone),
+    timber: take('timber', defender.timber),
+    ore: take('ore', defender.ore),
+    food: take('food', Math.max(0, defender.food - safeFood)),
   };
   for (const [res, n] of Object.entries(loot)) {
     // The Priesthood's stores are restocked for every raider each day; only real players lose what is taken.
@@ -293,13 +322,41 @@ export function finish(db, raidId, attackerId, now = Date.now()) {
   const lootText = Object.entries(loot).filter(([, n]) => n > 0).map(([k, n]) => `${n} ${k === 'ore' ? 'orichalcum' : k}`).join(', ') || 'nothing';
   const result = { buildingsLost: buildingsLost.length, bannerDown, loot, catapultHp: sim.catapultHp, secret, wrecked };
   if (wrecked) db.prepare('UPDATE players SET catapult_wrecked = 1 WHERE id = ?').run(attackerId);
+  // A raid beaten off leaves its supplies behind: the defenders keep the timber and food the raiders brought.
+  if (wrecked && !defender.npc) db.prepare('UPDATE players SET timber = timber + ?, food = food + ? WHERE id = ?').run(RAID_COST.timber, RAID_COST.food, raid.defender_id);
   db.prepare(`UPDATE raids SET status = 'done', result = ? WHERE id = ?`).run(JSON.stringify(result), raid.id);
   const log = db.prepare('INSERT INTO events (player_id, at, text) VALUES (?, ?, ?)');
   log.run(attackerId, now, wrecked ? `You raided ${defender.name}: ${buildingsLost.length} buildings down${bannerDown ? ', banner toppled' : ''}, but your catapult was wrecked and your raiders ran home with nothing. Rebuilding it takes ${CATAPULT_REBUILD} timber before your next raid.`
     : `You raided ${defender.name}: ${buildingsLost.length} buildings down${bannerDown ? ', banner toppled' : ''}. Loot: ${lootText}.` +
     (secret ? ` In the inner room you found a sealed text: "${secret.title}". It is in your Codex, with 3 orichalcum.` : ''));
-  if (!defender.npc) log.run(raid.defender_id, now, `${attacker.name} raided your settlement: ${buildingsLost.length} buildings lost${bannerDown ? ', your banner fell and your villagers fled their work' : ''}. ${wrecked ? 'Your defenders wrecked their catapult and they took nothing' : `They took ${lootText}`}.${buildingsLost.length ? ` What fell can be put back for ${REPAIR_TIMBER} timber each in your Settlement.` : ''} [replay:${raid.id}]`);
+  if (!defender.npc) log.run(raid.defender_id, now, `${attacker.name} raided your settlement: ${buildingsLost.length} buildings lost${bannerDown ? ', your banner fell and your villagers fled their work' : ''}. ${wrecked ? `Your defenders wrecked their catapult: they took nothing and left behind ${RAID_COST.timber} timber and ${RAID_COST.food} food, now yours` : `They took ${lootText}`}.${buildingsLost.length ? ` What fell can be put back for ${REPAIR_TIMBER} timber each in your Settlement.` : ''} [replay:${raid.id}]`);
   return result;
+}
+
+// Everyone you might raid in your game (or on the island): the Priesthood's strongholds and the settlements of the
+// other Houses, nearest first, each with whether you can raid it now (and why not), and what a scout would see from
+// outside: towers, stone and timber buildings, whether the banner stands, and how full their stores look.
+export function targets(db, playerId, now = Date.now()) {
+  const me = settle(db, playerId, now);
+  if (!me.house) return [];
+  const others = db.prepare(`SELECT * FROM players WHERE house IS NOT NULL AND id != ? AND COALESCE(board_id, 0) = ? AND (npc = 1 OR house != ?)`)
+    .all(me.id, me.board_id || 0, me.house);
+  const cost = costReason(me);
+  return others.map((d) => {
+    const cells = cellsOf(db, d.id);
+    const count = (f) => cells.filter(f).length;
+    const stores = d.stone + d.timber + d.food;
+    return {
+      id: d.id, name: d.name, house: d.house, npc: !!d.npc, x: d.plot_x, y: d.plot_y, bot: !!d.bot,
+      why: raidCheck(db, me, d, now) || cost,
+      towers: count((c) => c.kind === 'tower'),
+      stone: count((c) => !BUILDINGS[c.kind]?.flammable && !BUILDINGS[c.kind]?.fixed && !BUILDINGS[c.kind]?.protected && c.kind !== 'tower'),
+      wood: count((c) => BUILDINGS[c.kind]?.flammable),
+      banner: cells.some((c) => c.kind === 'banner'),
+      stores: d.npc ? null : stores >= 400 ? 'rich' : stores >= 150 ? 'some' : 'poor',
+      dist: Math.hypot((d.plot_x ?? 0) - (me.plot_x ?? 0), (d.plot_y ?? 0) - (me.plot_y ?? 0)),
+    };
+  }).filter((t) => t.x != null).sort((a, b) => (!!a.why - !!b.why) || a.dist - b.dist);
 }
 
 export function setPeaceful(db, playerId, on) {

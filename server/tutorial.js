@@ -14,6 +14,18 @@ export const STEPS = [
   { id: 'farewell', kind: 'ack' },
 ];
 export const DONE = STEPS.length;
+// A live game moves too fast for the whole prologue (a day every 75 seconds), so a newcomer there gets three short
+// lessons instead, stored from LIVE_BASE up so the island's own prologue is untouched.
+export const LIVE_STEPS = [
+  { id: 'live', kind: 'ack' },
+  { id: 'build', kind: 'check' },
+  { id: 'live_end', kind: 'ack' },
+];
+export const LIVE_BASE = 100;
+export function lessonsOf(step) {
+  if (step >= LIVE_BASE) { const i = step - LIVE_BASE; return i >= LIVE_STEPS.length ? null : { list: LIVE_STEPS, i }; }
+  return step >= DONE ? null : { list: STEPS, i: step };
+}
 
 // The first glyph tablet. Glyphs on the left, the words they mean on the right.
 export const FIRST_TABLET = {
@@ -63,8 +75,9 @@ function done(db, p, step) {
 export function advance(db, playerId, answer, now = Date.now()) {
   const p = db.prepare('SELECT * FROM players WHERE id = ?').get(playerId);
   if (!p.house) throw new GameError('Join a House first.');
-  if (p.tutorial_step >= DONE) return p.tutorial_step;
-  const step = STEPS[p.tutorial_step];
+  const at = lessonsOf(p.tutorial_step);
+  if (!at) return p.tutorial_step;
+  const step = at.list[at.i];
   if (step.kind === 'check' && !done(db, p, step)) throw new GameError('Not yet. Follow the Keeper\'s words.');
   if (step.kind === 'answer') {
     const given = Array.isArray(answer) ? answer.map(String) : [];

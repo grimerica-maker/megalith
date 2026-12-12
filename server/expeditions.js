@@ -549,7 +549,9 @@ export function forecast(db, playerId, ahead, seesHouses) {
   const houses = seesHouses || done.has('watchers-hill');
   return ahead.map((d, i) => {
     const kind = i === 0 || knows(d.kind);
-    return { inDays: d.inDays, kind: kind ? d.kind : null, label: kind ? d.label : null, words: kind ? d.words : null, houses: houses ? d.houses : null };
+    // A cataclysm is no secret: everyone knows it is coming and that it falls on every House. Only its kind is hidden.
+    return { inDays: d.inDays, cataclysm: !!d.cataclysm, kind: kind ? d.kind : null, label: kind ? d.label : d.cataclysm ? 'Cataclysm' : null,
+      words: kind ? d.words : null, houses: houses || d.cataclysm ? d.houses : null };
   });
 }
 
