@@ -340,9 +340,20 @@ test('the season clock: a disaster every seventh dawn, on one or two Houses, nev
   // No House takes more than half of a season's disasters, in the long season or on a short board.
   for (const cal of [season.ISLAND, season.makeCalendar({ start: '2026-12-07', days: 28, every: 4, seed: 99 }), season.makeCalendar({ start: '2026-12-07', days: 28, every: 4, seed: 12345 })]) {
     const hits = {};
-    for (let k = 1; k <= cal.perSeason; k++) for (const h of cal.disaster(k).houses) hits[h] = (hits[h] || 0) + 1;
-    assert.ok(Math.max(...Object.values(hits)) <= Math.ceil(cal.perSeason / 2), JSON.stringify(hits));
+    let regular = 0;
+    for (let k = 1; k <= cal.perSeason; k++) {
+      const d = cal.disaster(k);
+      if (d.cataclysm) { assert.equal(d.houses.length, 4, 'a cataclysm falls on every House'); continue; }
+      regular++;
+      for (const h of d.houses) hits[h] = (hits[h] || 0) + 1;
+    }
+    assert.ok(Math.max(...Object.values(hits)) <= Math.ceil(regular / 2), JSON.stringify(hits));
+    assert.deepEqual(cal.cataclysmDays, [0.25, 0.5, 0.75].map((q) => Math.round(cal.days * q)));
+    const days = Array.from({ length: cal.perSeason }, (_, i) => cal.disaster(i + 1));
+    for (const c of days.filter((d) => d.cataclysm)) assert.ok(!days.some((d) => !d.cataclysm && Math.abs(d.day - c.day) <= 1), 'no disaster the day either side');
   }
+  const board = season.makeCalendar({ start: '2026-12-07', days: 28, every: 3, seed: 5 });
+  assert.deepEqual(Array.from({ length: board.perSeason }, (_, i) => board.disaster(i + 1)).filter((d) => d.cataclysm).map((d) => d.day), [7, 14, 21]);
   assert.deepEqual(d1.strength, { height: 1 }, 'the first wave of a season is small');
   assert.ok(season.disaster(10).strength.height > d1.strength.height, 'and they grow as the Dragon nears');
   assert.deepEqual(season.disaster(1), d1, 'the same for everyone');
@@ -1053,14 +1064,14 @@ test('expeditions fill in the season forecast', () => {
   const first = fc();
   assert.ok(first.length >= 3);
   assert.ok(first[0].kind, 'the next disaster is public');
-  assert.ok(first.slice(1).every((d) => d.kind === null && d.houses === null), 'the rest are hidden');
+  assert.ok(first.slice(1).every((d) => d.kind === null && (d.houses === null || d.cataclysm)), 'the rest are hidden (but a cataclysm is known to fall on everyone)');
   db.prepare('INSERT INTO lore (player_id, key, at) VALUES (?, ?, ?)').run(pid, 'exp:drowned-temple', now);
   const surges = fc().slice(1).filter((d) => d.kind);
   assert.ok(surges.every((d) => d.kind === 'surge' && /wave/.test(d.words)));
   db.prepare('INSERT INTO lore (player_id, key, at) VALUES (?, ?, ?)').run(pid, 'exp:scribes-cave', now);
   assert.ok(fc().every((d) => d.kind));
   db.prepare('INSERT INTO lore (player_id, key, at) VALUES (?, ?, ?)').run(pid, 'exp:watchers-hill', now);
-  assert.ok(fc().every((d) => d.houses && d.houses.length >= 1 && d.houses.length <= 2));
+  assert.ok(fc().every((d) => d.houses && d.houses.length >= 1 && (d.houses.length <= 2 || d.cataclysm)));
 });
 
 test('the Flood credits the House megalith alike to every member, whoever is reckoned first', () => {
@@ -1107,7 +1118,7 @@ test('villagers eat: with no food they stop work until the fields feed them', ()
   const v0 = game.playerView(db, pid, now);
   assert.equal(v0.eats, 3 / 24); assert.equal(v0.hungry, false);
   // 20 food feeds three villagers for 160 hours; after that the quarry stands idle.
-  const later = now + 400 * HOUR;
+  const later = now + 230 * HOUR; // before the first cataclysm (season day 21), which would take from the stores
   const v = game.playerView(db, pid, later);
   assert.equal(v.resources.food, 0);
   assert.equal(v.hungry, true);
@@ -1185,7 +1196,8 @@ test('what falls can be put back for timber', () => {
   assert.equal(after.fallen.length, out.left);
   // Three days on, the chance is gone.
   db.prepare('INSERT INTO fallen (player_id, bx, by, kind, at) VALUES (?, 9, 0, ?, ?)').run(d, 'home', t);
-  assert.throws(() => game.repair(db, d, t + 4 * 86400000), /Nothing is waiting/);
+  game.playerView(db, d, t + 2 * 86400000); // the day-21 cataclysm is seen (and anything it knocked down can be put back for 3 days from then)
+  assert.throws(() => game.repair(db, d, t + 6 * 86400000), /Nothing is waiting/);
 });
 
 test('a wrecked catapult comes home with nothing and must be rebuilt; the bolt costs orichalcum', () => {
@@ -1233,3 +1245,102 @@ test('computer players come in three strengths, and the strong outdo the easy', 
 });
 import * as town from '../server/settlement.js';
 import * as boards from '../server/boards.js';
+
+test('computer players raid back, storm the Priesthood, and never pile onto one human in a day', (t) => {
+  const was = process.env.NEW_PLAYER_SHIELD_DAYS; process.env.NEW_PLAYER_SHIELD_DAYS = '0'; // as on the live server
+  t.after(() => { if (was == null) delete process.env.NEW_PLAYER_SHIELD_DAYS; else process.env.NEW_PLAYER_SHIELD_DAYS = was; });
+  const db = openDb(':memory:');
+  const h = newPlayer(db, 'rb@example.com');
+  let real = Date.parse('2026-12-12T20:00:00Z');
+  let b = boards.create(db, h, 'live', real);
+  boards.join(db, h, b.id, 'atlas', 'Raider', real);
+  b = boards.start(db, b.id, real);
+  const day = (d) => b.starts_at + d * b.day_secs * 1000 + 500;
+  for (let d = 0; d < 3; d++) b = boards.tick(db, boards.get(db, b.id), day(d));
+  // Raid a steady or strong computer player of another House.
+  const target = db.prepare(`SELECT id FROM players WHERE board_id = ? AND bot = 1 AND bot_level >= 1 AND house != 'atlas' ORDER BY bot_level DESC LIMIT 1`).get(b.id).id;
+  const vnow = boards.virtualNow(boards.get(db, b.id), day(2) + 2000);
+  db.prepare('UPDATE players SET timber = 300, food = 300, stone = 300 WHERE id IN (?, ?)').run(h, target);
+  const r = raid.start(db, h, target, vnow);
+  for (let i = 0; i < 5; i++) { const v = raid.shoot(db, r.id, h, 0.8, 0.5, vnow); if (v.status !== 'live') break; }
+  raid.finish(db, r.id, h, vnow);
+  b = boards.tick(db, boards.get(db, b.id), day(3));
+  const back = db.prepare('SELECT COUNT(*) AS n FROM raids WHERE attacker_id = ? AND defender_id = ?').get(target, h).n;
+  assert.equal(back, 1, 'they answer a raid at the next dawn');
+  db.prepare('UPDATE players SET timber = 0, food = 0, stone = 0 WHERE id = ?').run(h); // nothing left worth taking
+  b = boards.tick(db, boards.get(db, b.id), day(4));
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM raids WHERE attacker_id = ? AND defender_id = ?').get(target, h).n, 1, 'and only once');
+  for (let d = 5; d < 20; d++) { db.prepare('UPDATE players SET timber = 300, food = 300, stone = 300 WHERE id = ?').run(h); b = boards.tick(db, boards.get(db, b.id), day(d)); }
+  assert.ok(db.prepare('SELECT COUNT(*) AS n FROM raids r JOIN players d ON d.id = r.defender_id WHERE d.npc = 1 AND d.board_id = ?').get(b.id).n >= 3, 'the Priesthood gets stormed');
+  // No two computer raids on the human within one game day.
+  const at = db.prepare('SELECT created_at FROM raids WHERE defender_id = ? ORDER BY created_at').all(h).map((x) => x.created_at);
+  for (let i = 1; i < at.length; i++) assert.ok(at[i] - at[i - 1] >= 86400000 - 1, `raids ${i - 1} and ${i} on the same day`);
+  // The easy ones never raid.
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM raids r JOIN players a ON a.id = r.attacker_id WHERE a.bot = 1 AND a.bot_level = 0 AND a.board_id = ?').get(b.id).n, 0);
+});
+
+test('a cataclysm falls on every House: stores and the unhoused are at risk; granaries, a seed vault and roofs keep them', () => {
+  const db = openDb(':memory:');
+  const now = Date.parse('2026-12-26T18:00:00Z'); // season day 20; the first cataclysm comes at dawn on day 21
+  assert.ok(season.disaster(3).cataclysm && season.disaster(3).day === 21);
+  const bare = newPlayer(db, 'bare@example.com', now), snug = newPlayer(db, 'snug@example.com', now);
+  game.joinHouse(db, bare, 'Bare', 'atlas', now);
+  game.joinHouse(db, snug, 'Snug', 'azaes', now);
+  for (const id of [bare, snug]) db.prepare('UPDATE players SET stone = 200, timber = 200, food = 140, ore = 5, villagers = 10, walls_moved = 1 WHERE id = ?').run(id);
+  for (const [x, kind] of [[3, 'granary'], [4, 'granary'], [5, 'home'], [6, 'home'], [7, 'vault'], [8, 'shelter']]) game.placeBlock(db, snug, x, 0, kind, now);
+  const b0 = game.playerView(db, bare, now).resources;
+  const after = Date.parse('2026-12-27T18:00:00Z');
+  const b = game.playerView(db, bare, after), s = game.playerView(db, snug, after);
+  for (const r of ['stone', 'timber', 'food']) assert.ok(b.resources[r] <= b0[r] - Math.floor((b0[r] - 20) * 0.15) + 3, `the bare settlement lost ${r}: ${b0[r]} → ${b.resources[r]}`);
+  const took = (id) => JSON.parse(db.prepare('SELECT result FROM strikes WHERE player_id = ? ORDER BY id DESC').get(id).result).took;
+  assert.equal(took(snug).food, undefined, 'the seed vault kept all the food');
+  assert.ok(took(bare).food > 0);
+  assert.ok(s.resources.stone >= 100, 'each standing granary kept 50 of each');
+  assert.equal(b.villagers, 4, 'only as many as the hut houses are left');
+  assert.equal(s.villagers, 10, 'homes and the shelter kept everyone');
+  assert.ok(b.report.some((e) => /Cataclysm.*struck every House/.test(e.text) && /villagers with no roof/.test(e.text)));
+});
+
+test('the raid list: strongholds and rival settlements, the ones you can raid first, with why not for the rest', () => {
+  const db = openDb(':memory:');
+  const now = Date.parse('2026-12-11T18:00:00Z');
+  const { a, d } = twoRivals(db, now);
+  priesthood.ensureStrongholds(db, now);
+  const t = now + 15 * 86400000;
+  const list = raid.targets(db, a, t);
+  assert.ok(list.some((x) => x.npc) && list.some((x) => x.id === d));
+  assert.ok(!list.some((x) => x.id === a));
+  const firstNo = list.findIndex((x) => x.why);
+  assert.ok(firstNo === -1 || list.slice(firstNo).every((x) => x.why), 'the raidable ones come first');
+  const rival = list.find((x) => x.id === d);
+  assert.equal(rival.banner, true); assert.ok(['rich', 'some', 'poor'].includes(rival.stores));
+  db.prepare('UPDATE players SET peaceful = 1 WHERE id = ?').run(d);
+  assert.match(raid.targets(db, a, t).find((x) => x.id === d).why, /peaceful/);
+});
+
+test('raid loot: a modest share, no more than the raiders can carry or your stores can hold; a beaten raid feeds the defender', () => {
+  const db = openDb(':memory:');
+  const now = Date.parse('2026-12-11T18:00:00Z');
+  const { a, d } = twoRivals(db, now);
+  const t = now + 15 * 86400000;
+  db.prepare('UPDATE players SET stone = 5000, timber = 5000, food = 5000 WHERE id = ?').run(d);
+  const r = raid.start(db, a, d, t);
+  let v;
+  for (let i = 0; i < 5; i++) { v = raid.shoot(db, r.id, a, 0.3, 0.55, t); if (v.status === 'done') break; }
+  const res = v.status === 'done' ? v.result : raid.finish(db, r.id, a, t);
+  for (const k of ['stone', 'timber', 'food']) assert.ok(res.loot[k] <= raid.CARRY[k], `${k} ${res.loot[k]}`);
+  assert.ok(res.loot.stone > 0 || res.wrecked || res.buildingsLost === 0);
+  assert.ok(game.playerView(db, a, t).resources.stone <= game.playerView(db, a, t).storeCap, 'never past the stores');
+  // Seven towers wreck the next raider's catapult: the defender keeps the 15 timber and 10 food they brought.
+  db.prepare(`DELETE FROM plot_blocks WHERE player_id = ? AND kind != 'banner'`).run(d);
+  db.prepare('UPDATE players SET stone = 500, timber = 500 WHERE id = ?').run(d);
+  const bannerX = db.prepare(`SELECT bx FROM plot_blocks WHERE player_id = ? AND kind = 'banner'`).get(d).bx;
+  for (let x = 0, n = 0; n < 7; x++) if (x !== bannerX) { game.placeBlock(db, d, x, 0, 'tower', t); n++; }
+  db.prepare('UPDATE players SET timber = 100, food = 100, catapult_wrecked = 0, moves_used = 0 WHERE id = ?').run(a);
+  const before = game.playerView(db, d, t + 86400000).resources;
+  const r2 = raid.start(db, a, d, t + 86400000);
+  for (let i = 0; i < 5; i++) { v = raid.shoot(db, r2.id, a, 1.2, 0.2, t + 86400000); if (v.status === 'done') break; }
+  assert.equal(v.result.wrecked, true);
+  const after = game.playerView(db, d, t + 86400000).resources;
+  assert.equal(after.timber - before.timber, 15); assert.equal(after.food - before.food, 10);
+});
