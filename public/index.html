@@ -65,7 +65,7 @@
       <div id="lobby-new">
         <h2>Play a game</h2>
         <p class="hint">Up to 8 players, two to each House, from the first dawn to the Great Flood. Computer-run players take any empty seats, so you can start alone.</p>
-        <p id="home-island-warn" class="hint warn hidden">Joining a game means leaving the island: the settlement you have there is given up.</p>
+        <p id="home-island-warn" class="hint warn hidden">Joining a game puts your island settlement away, just as it is. When the game is over, Back to the island on this page brings it back.</p>
         <label for="lobby-name">Your name</label>
         <input id="lobby-name" maxlength="24" placeholder="e.g. Ilun of the Shore">
         <p class="lobby-label">Your House</p>
@@ -116,7 +116,7 @@
       <div id="dawn" class="dawn hidden" title="When the next day begins"></div>
       <div class="moves" id="moves" title="Moves left today"></div>
       <button id="btn-home" class="icon" aria-label="Home page">☰</button>
-      <button id="btn-raid" class="icon" aria-label="Storm a stronghold">⚔</button>
+      <button id="btn-raid" class="icon" aria-label="Raid list">⚔</button>
       <button id="btn-myth" class="icon" aria-label="Today's myth">✶<i class="dot hidden" id="myth-dot"></i></button>
       <button id="btn-sound" class="icon" aria-label="Sound on or off">♪</button>
       <button id="btn-chat" class="icon" aria-label="House chat">❝<i class="dot hidden" id="chat-dot"></i></button>
@@ -227,6 +227,15 @@
   </section>
 
   <!-- Today: everything worth doing, with what's done ticked -->
+  <section id="raids" class="screen hidden">
+    <div class="card wide">
+      <h2>Raid</h2>
+      <p class="hint">Who you can raid today, nearest first. Tap one to see it on the map; the raid starts from there.</p>
+      <ul id="raids-list" class="today raids"></ul>
+      <button id="raids-close">Close</button>
+    </div>
+  </section>
+
   <section id="today" class="screen hidden">
     <div class="card wide">
       <h2>Today</h2>

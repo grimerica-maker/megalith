@@ -50,7 +50,8 @@ let puffs = [];           // little clouds where buildings fell
 let parts = [];           // debris, embers and trail smoke: {x, y, vx, vy, life, size, color, grav}
 let shake = 0;            // screen shake, in pixels, dying away
 let lastShot = null;      // the previous throw
-let lastLand = null;      // where it came down [x, y]
+let lastLand = null;      // where it came down [x, y]: the first touchdown, not where it rolled to
+let landAt = null;        // the first touchdown of the shot now in flight
 let engineStone = null;   // the defenders' answering stone in flight
 let fxTimer = null;
 let arrows = [];          // tower shots flying back at the catapult
@@ -141,14 +142,21 @@ function showSetting() {
   $('ang-last').textContent = lastShot ? `last ${Math.round(lastShot.angle * 180 / Math.PI)}°` : '';
   $('pow-last').textContent = lastShot ? `last ${Math.round(lastShot.power * 100)}%` : '';
 }
-// Where the last stone came down compared with their walls: short, long, or among them.
+// Where the last stone first came down compared with their walls: short, long, or among them. (A boulder can
+// roll on a long way after it lands; this is where it landed, which is what the next aim should correct.)
 function landingNote() {
   if (!lastLand || !raid) return '';
   const xs = raid.level.cells.map((c) => c.bx + 0.5), lo = Math.min(...xs) - 0.6, hi = Math.max(...xs) + 0.6;
   const x = lastLand[0];
-  if (x < lo) return `Short by about ${Math.max(1, Math.round(lo - x))} m. `;
-  if (x > hi) return `Over by about ${Math.max(1, Math.round(x - hi))} m. `;
-  return 'Right among their buildings. ';
+  if (x < lo) return `Landed ${Math.max(1, Math.round(lo - x))} m short. `;
+  if (x > hi) return `Landed ${Math.max(1, Math.round(x - hi))} m long. `;
+  return 'Landed right among their buildings. ';
+}
+function landingGap() {
+  if (!lastLand || !raid) return '';
+  const xs = raid.level.cells.map((c) => c.bx + 0.5), lo = Math.min(...xs) - 0.6, hi = Math.max(...xs) + 0.6;
+  const x = lastLand[0];
+  return x < lo ? `${Math.max(1, Math.round(lo - x))} m short` : x > hi ? `${Math.max(1, Math.round(x - hi))} m long` : '';
 }
 function aimShot() {
   if (!canAim()) return null;
@@ -293,6 +301,27 @@ function draw() {
   if (!raid) return;
   if (!isStrike()) drawSiege(g, scale, sx, sy);
   drawSettlement(g, w, h, scale, sx, sy, c, dpr);
+  if (!isStrike()) drawLanding(g, w, sx, sy);
+}
+
+// Where your last stone first came down: a small cross with a stake saying how far short or long it was.
+function drawLanding(g, w, sx, sy) {
+  if (lastLand && !proj) {
+    const off = sx(lastLand[0]) > w - 14; // came down beyond the edge of the view: an arrow at the edge says so
+    const lx = off ? w - 20 : sx(lastLand[0]), ly = sy(Math.max(0, off ? 0 : lastLand[1]));
+    g.strokeStyle = 'rgba(255,230,180,.85)'; g.lineWidth = 2; g.fillStyle = 'rgba(255,230,180,.85)';
+    if (off) { g.beginPath(); g.moveTo(lx + 12, ly - 6); g.lineTo(lx + 2, ly - 12); g.lineTo(lx + 2, ly); g.fill(); }
+    else { g.beginPath(); g.moveTo(lx - 5, ly - 5); g.lineTo(lx + 5, ly + 5); g.moveTo(lx + 5, ly - 5); g.lineTo(lx - 5, ly + 5); g.stroke(); }
+    // A little stake above the cross, with how far short or long it was.
+    const d = landingGap();
+    if (d) {
+      g.fillStyle = 'rgba(255,230,180,.85)'; g.fillRect(lx - 1, ly - 26, 2, 20);
+      g.font = 'bold 12px Georgia, serif'; g.textAlign = 'center';
+      g.fillStyle = 'rgba(20,12,8,.75)'; const tw = g.measureText(d).width + 8; const tx = Math.min(lx, w - tw / 2 - 4);
+      g.fillRect(tx - tw / 2, ly - 42, tw, 16);
+      g.fillStyle = '#f3e6cf'; g.fillText(d, tx, ly - 30);
+    }
+  }
 }
 
 // The attacker's side of a raid: the catapult, its health, the wind and where the aim points.
@@ -323,13 +352,8 @@ function drawSiege(g, scale, sx, sy) {
     for (let k = 1; k <= 5; k++) g.lineTo(wx + dir * len * k / 5, wy - scale * 2.6 + scale * 0.12 * k / 5 + Math.sin(tt * 6 - k) * 2 * (k / 5));
     g.lineTo(wx, wy - scale * 2.6 + scale * 0.45); g.fill();
   }
-  // Only the angle, no flight path: a pointer from the catapult, longer with more power. Where your last stone
-  // came down is marked with a small cross, so you can judge the next one yourself.
-  if (lastLand && !proj) {
-    const lx = sx(lastLand[0]), ly = sy(Math.max(0, lastLand[1]));
-    g.strokeStyle = 'rgba(255,230,180,.7)'; g.lineWidth = 2;
-    g.beginPath(); g.moveTo(lx - 5, ly - 5); g.lineTo(lx + 5, ly + 5); g.moveTo(lx + 5, ly - 5); g.lineTo(lx - 5, ly + 5); g.stroke();
-  }
+  // Only the angle, no flight path: a pointer from the catapult, longer with more power. (Where the last stone came
+  // down is marked by drawLanding, after the close-up, so the marker isn't copied into it.)
   if (arm) {
     const ox = sx(raid.catapult.x), oy = sy(raid.catapult.y + 0.6);
     const len = scale * (1.2 + 2.2 * arm.power);
@@ -710,8 +734,11 @@ function playRecord(rec) {
   return new Promise((resolve) => {
     const events = rec.events.slice();
     let i = 0;
+    landAt = null;
     const tick = () => {
       if (i >= rec.frames.length) {
+        // Mark where it first came down (older recordings without that: where it stopped).
+        if (landAt) lastLand = landAt; else if (proj) lastLand = [proj[0], proj[1]];
         proj = null; burning = new Set();
         settleFx();
         // hold on the wreckage a moment, ease back out, then the towers answer
@@ -726,7 +753,7 @@ function playRecord(rec) {
       }
       for (const ch of changes) {
         if (typeof ch[0] === 'string' && ch[0][0] === 's') { stones.set(ch[0], [ch[1], ch[2], ch[3]]); continue; }
-        if (ch[0] === 'p') { proj = [ch[1], ch[2], ch[3]]; lastLand = [ch[1], ch[2]]; if (proj[0] > (raid.catapult.x + fortressX()) / 2) { const cv = canvas(); camera.target = focusZoom(cv.clientWidth, cv.clientHeight); } }
+        if (ch[0] === 'p') { proj = [ch[1], ch[2], ch[3]]; if (proj[0] > (raid.catapult.x + fortressX()) / 2) { const cv = canvas(); camera.target = focusZoom(cv.clientWidth, cv.clientHeight); } }
         else poses.set(ch[0], [ch[1], ch[2], ch[3]]);
       }
       const newFire = burn.some((b) => !burning.has(b));
@@ -734,6 +761,7 @@ function playRecord(rec) {
       if (newFire) play('burn');
       while (events.length && events[0][0] <= step) {
         const [, type, id, lvl] = events.shift();
+        if (type === 'land') { landAt = [id, lvl]; continue; } // where the shot first came down
         if (type === 'crack') { // a hit that didn't bring it down: it cracks, and chips fly
           wear.set(id, lvl);
           const p = poses.get(id), kind = raid.level.cells.find((c) => c.id === id)?.kind;

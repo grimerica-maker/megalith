@@ -29,7 +29,8 @@ button { font-family: inherit; font-size: 15px; padding: 12px 14px; margin-top: 
   border: 1px solid #8a6a2a; background: #6b4f1f; color: var(--ink); cursor: pointer; width: 100%; }
 button:disabled { opacity: .45; cursor: default; }
 button.secondary { background: transparent; border-color: var(--line); }
-button small { display: block; color: var(--muted); font-size: 12px; }
+button small { display: block; color: #ecdcbc; font-size: 12px; } /* small text on a button: 5:1 against the brown */
+button.secondary small { color: var(--muted); }
 .msg { min-height: 1.2em; color: var(--muted); font-size: 14px; overflow-wrap: anywhere; }
 .msg.err { color: #f0a08c; }
 .hint { color: var(--muted); font-size: 14px; }
@@ -98,7 +99,7 @@ button.link { background: none; border: none; color: var(--muted); text-decorati
   background: #4a3f36; box-shadow: inset 0 0 12px rgba(0,0,0,.6); }
 .tablet-glyphs button { width: 56px; height: 64px; margin: 0; padding: 0; font-size: 28px; background: #6b5d50; border-color: #8a7b6c; }
 .tablet-glyphs button.active { border-color: var(--gold); border-width: 3px; }
-.tablet-glyphs button small { font-size: 9px; }
+.tablet-glyphs button small { font-size: 11px; }
 .lexicon { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
 .lexicon button { margin: 0; padding: 8px; font-size: 14px; text-align: left; }
 .lexicon b { font-size: 18px; margin-right: 6px; }
@@ -121,6 +122,7 @@ button.link { background: none; border: none; color: var(--muted); text-decorati
 .raid-top b { color: var(--gold); }
 .raid-bottom { position: absolute; left: 12px; right: 12px; bottom: calc(env(safe-area-inset-bottom) + 8px); }
 .raid-bottom p { margin: 4px 0; font-size: 14px; }
+#raid-ammo { display: flex; align-items: center; flex-wrap: wrap; gap: 2px 6px; min-height: 30px; margin-bottom: 8px; }
 .raid-bottom button { margin-top: 6px; }
 #report-list button { width: auto; margin: 4px 0 0; padding: 6px 10px; font-size: 13px; }
 
@@ -128,7 +130,7 @@ button.link { background: none; border: none; color: var(--muted); text-decorati
 .crews { margin-top: 8px; font-size: 14px; }
 .crews .hint { display: block; margin: 2px 0 6px; }
 .crew-link { display: block; width: 100%; text-align: left; margin: 4px 0; padding: 8px 10px; font-size: 14px; }
-.crew-link small { float: right; opacity: .8; }
+.crew-link small { float: right; }
 #res small { color: var(--muted); font-size: 11px; }
 
 /* The Dragon's countdown under the resources */
@@ -172,7 +174,7 @@ button.icon { position: relative; }
 .exp-bag { display: flex; gap: 8px; flex-wrap: wrap; }
 .exp-bag button { width: 78px; margin: 0; padding: 6px 4px; display: flex; flex-direction: column; align-items: center; gap: 2px; }
 .exp-bag button img { width: 40px; height: 40px; image-rendering: pixelated; }
-.exp-bag button small { font-size: 10px; line-height: 1.1; }
+.exp-bag button small { font-size: 11px; line-height: 1.15; }
 .exp-bag button.sel { border-color: var(--gold); border-width: 2px; background: #7a6326; }
 
 /* Gather sheet */
@@ -199,6 +201,9 @@ button.icon { position: relative; }
 .today li.done .tick { color: var(--gold); }
 .today li span.t { flex: 1; }
 .today li button { width: auto; margin: 0; padding: 6px 12px; font-size: 13px; }
+.raids li { align-items: flex-start; } .raids li .t b { color: var(--hc, var(--ink)); }
+.raids li .t small { display: block; color: var(--muted); font-size: 12px; margin-top: 2px; }
+.raids li.no .t small.why { color: #e6a07a; } .raids li.no { opacity: .85; }
 
 /* The Great Flood */
 .flood-card { overflow: hidden; }
@@ -207,7 +212,7 @@ button.icon { position: relative; }
   -webkit-mask: radial-gradient(14px 10px at 12px 0, transparent 98%, #000) 0 0 / 24px 48px repeat-x;
   mask: radial-gradient(14px 10px at 12px 0, transparent 98%, #000) 0 0 / 24px 48px repeat-x; }
 .tier { font-size: 26px; font-weight: bold; margin: 4px 0; }
-.tier.unbroken { color: #d9b24c; } .tier.survived { color: #9fc06a; } .tier.scattered { color: #d9884c; } .tier.lost { color: #c2553d; }
+.tier.unbroken { color: #d9b24c; } .tier.survived { color: #9fc06a; } .tier.scattered { color: #d9884c; } .tier.lost { color: #e8735c; }
 .parts { list-style: none; padding: 0; margin: 8px 0; }
 .parts li { display: flex; gap: 8px; align-items: baseline; padding: 5px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
 .parts li span { flex: 1; } .parts li small { color: var(--muted); font-size: 11px; }
@@ -253,7 +258,7 @@ button.icon { position: relative; }
 #panel.min .panel-min { float: none; display: block; margin: -4px 0 0 auto; transform: rotate(180deg); }
 @media (max-width: 430px) {
   #res span { font-size: 13px; margin-right: 8px; }
-  #res small.inc { font-size: 10px; }
+  #res small.inc { font-size: 11px; }
   button.icon { width: 38px; height: 38px; font-size: 18px; }
 }
 
@@ -337,7 +342,23 @@ button.dim { opacity: .6; }
     linear-gradient(#4a1d16, #6b3423 40%, #3a2a26 75%, #2a2220);
   border-bottom: 10px solid #4b3a2a; box-shadow: inset 0 -3px 0 #5e7a3f; }
 .plot-grid div { background: transparent; border-radius: 2px; }
-.plot-grid div.ground { background: rgba(255,240,210,.07); box-shadow: inset 0 0 0 1px rgba(255,240,210,.16); }
+.plot-grid div.ground { background: rgba(255,240,210,.05); box-shadow: none; outline: 1px dashed rgba(255,240,210,.32); outline-offset: -2px; }
+.plot-grid div[data-k] { position: relative; }
+.plot-grid div[data-k]::before { content: ''; position: absolute; inset: 0; border-radius: 2px; pointer-events: none;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.22), inset -1px 0 0 rgba(0,0,0,.18), inset 0 -2px 0 rgba(0,0,0,.22); }
+/* Villagers walking along the ground. */
+.plot-grid i.walker { position: absolute; bottom: -9px; left: 4%; width: 5px; height: 9px; pointer-events: none; z-index: 2;
+  background: linear-gradient(var(--skin) 0 3px, var(--cloth) 3px 7px, #3a2a20 7px);
+  border-radius: 2px 2px 0 0; animation: walk var(--dur) linear var(--delay) infinite, bob .5s steps(2) infinite; }
+@keyframes walk { 0% { left: 4%; transform: scaleX(1); } 49% { left: 94%; transform: scaleX(1); } 50% { left: 94%; transform: scaleX(-1); } 100% { left: 4%; transform: scaleX(-1); } }
+@keyframes bob { 50% { margin-bottom: 1px; } }
+/* Dust where a block has just gone down. */
+.plot-grid div.puff::after { content: ''; position: absolute; left: -40%; right: -40%; bottom: -30%; height: 60%; pointer-events: none;
+  background: radial-gradient(closest-side, rgba(230,210,170,.8), rgba(230,210,170,0)); animation: puff .7s ease-out forwards; }
+.plot-grid div.puff { position: relative; animation: drop .25s ease-in; }
+@keyframes puff { from { transform: scale(.4); opacity: 1; } to { transform: scale(1.6) translateY(-30%); opacity: 0; } }
+@keyframes drop { from { transform: translateY(-40%); } to { transform: none; } }
+@media (prefers-reduced-motion: reduce) { .plot-grid div.puff, .plot-grid div.puff::after { animation: none; } }
 .plot-grid div[data-k] { box-shadow: 0 2px 0 rgba(0,0,0,.35); }
 .options button.wrong { opacity: .55; border-color: #a3452e; background: #3a1c16; text-decoration: line-through; }
 .options button.right { border-color: #9fc06a; background: #3a4a22; opacity: 1; }
@@ -370,7 +391,7 @@ button.dim { opacity: .6; }
 .raid-controls .ctl { display: flex; align-items: center; gap: 4px; background: rgba(29,20,16,.85); border: 1px solid var(--line); border-radius: 10px; padding: 3px; }
 .raid-controls .ctl button { width: 44px; height: 44px; margin: 0; padding: 0; font-size: 18px; touch-action: none; user-select: none; -webkit-user-select: none; }
 .raid-controls .ctl span { min-width: 56px; text-align: center; line-height: 1.1; }
-.raid-controls .ctl small { display: block; font-size: 10px; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
+.raid-controls .ctl small { display: block; font-size: 11px; color: #d8c6a4; text-transform: uppercase; letter-spacing: .05em; }
 .raid-controls .ctl b { font-size: 17px; color: #ffd770; }
 .raid-controls .fire { flex: 1; margin: 0; font-size: 19px; font-weight: bold; background: #8a3a22; border-color: #e07a50; min-height: 52px; }
 .raid-controls .fire:active { transform: translateY(1px); background: #a84a2a; }
@@ -453,13 +474,57 @@ button.dim { opacity: .6; }
 .dragon { position: relative; overflow: hidden; }
 .dragon::after { content: ''; position: absolute; left: 0; bottom: 0; height: 2px; width: var(--season, 0%); background: linear-gradient(90deg, #ffcf7a, #ff7a4a); opacity: .8; }
 /* The settlement's sky follows the island clock. */
-.plot-grid.day { background: linear-gradient(#4f78a3, #9dbad0 55%, #d9c99a); }
+.plot-grid.day { background:
+    radial-gradient(circle at 82% 16%, #fff6d8 0 7px, rgba(255,240,190,.5) 8px, rgba(255,240,190,0) 40px),
+    radial-gradient(40px 10px at 22% 20%, rgba(255,255,255,.75), transparent 70%),
+    radial-gradient(56px 12px at 30% 23%, rgba(255,255,255,.55), transparent 70%),
+    radial-gradient(48px 9px at 62% 32%, rgba(255,255,255,.45), transparent 70%),
+    radial-gradient(130% 55% at 25% 100%, #6f8a5a 0 40%, transparent 41%),
+    radial-gradient(150% 62% at 88% 100%, #5d7a4c 0 42%, transparent 43%),
+    radial-gradient(160% 70% at 55% 100%, #8aa0b0 0 45%, transparent 46%),
+    linear-gradient(#4f78a3, #9dbad0 55%, #d9c99a); }
 .plot-grid.night { background: radial-gradient(1px 1px at 12% 18%, #fff8 50%, transparent), radial-gradient(1px 1px at 37% 9%, #fff6 50%, transparent),
   radial-gradient(1px 1px at 64% 22%, #fff8 50%, transparent), radial-gradient(1px 1px at 83% 12%, #fff6 50%, transparent),
-  radial-gradient(1.5px 1.5px at 52% 30%, #fffa 50%, transparent), linear-gradient(#05081a, #18213c 70%); }
-#raid-controls .last, .ctl .last { display: block; font-style: normal; font-size: 10px; color: #b9a98a; line-height: 1; min-height: 10px; }
+  radial-gradient(1.5px 1.5px at 52% 30%, #fffa 50%, transparent),
+  radial-gradient(circle at 80% 15%, #f4eedc 0 6px, rgba(220,225,255,.25) 7px, rgba(220,225,255,0) 34px),
+  radial-gradient(130% 55% at 25% 100%, #141a28 0 40%, transparent 41%), radial-gradient(150% 62% at 88% 100%, #10161f 0 42%, transparent 43%),
+  linear-gradient(#05081a, #18213c 70%); }
+#raid-controls .last, .ctl .last { display: block; font-style: normal; font-size: 11px; color: #d8c6a4; line-height: 1; min-height: 10px; }
 /* Text size (Codex → Text size): scales the panels and sheets, never the map. */
 #panel, #keeper, #toasts, section.screen > .card, #exp-msg, #exp-bag, #chat { zoom: var(--ui, 1); }
+
+/* ---- Room for the map ---- */
+:root { --panel: rgba(29, 20, 16, 0.985); }
+svg.ico { width: 15px; height: 15px; vertical-align: -2px; margin-right: 3px; color: #d8c39a; }
+.r-food svg.ico { color: #e8c35a; } .r-stone svg.ico { color: #c9d2d8; } .r-timber svg.ico { color: #d39a62; }
+.r-ore svg.ico { color: #f0c440; } .r-villagers svg.ico { color: #e7d3b0; } .r-walls svg.ico { color: #7fb6d9; }
+.res em.lbl { font-style: normal; }
+button.icon svg.bico { width: 22px; height: 22px; display: block; margin: auto; }
+#btn-sound.off svg.bico { opacity: .45; }
+@media (max-width: 799px) {
+  /* The top bar: one line of resources (icons, no words; tap one for its card), then the moves and buttons. */
+  #hud { gap: 4px 6px; padding-top: calc(env(safe-area-inset-top) + 6px); padding-bottom: 6px; }
+  .res { flex-wrap: nowrap; gap: 0; width: 100%; justify-content: space-between; }
+  .res span { margin-right: 0 !important; font-size: 14px !important; white-space: nowrap; }
+  .res em.lbl { display: none; }
+  .res span.calm small.inc, .res span small:not(.inc) { display: none; }
+  .res small.inc { margin-left: 1px; }
+  .hud-right { width: 100%; justify-content: space-between; }
+  .dragon { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 13px; padding: 6px 10px; }
+  .nextbar { margin-top: 2px; }
+  .nextbar .next-text { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  /* Folded panel: one row of the five main buttons and a handle to unfold it. */
+  #panel.min { padding-top: 6px; overflow: visible; }
+  #panel.min .panel-min { position: absolute; top: -30px; right: 10px; width: 54px; height: 28px; margin: 0; border-radius: 10px 10px 0 0;
+    background: var(--panel); border-bottom: none; }
+  #panel.min .panel-actions { display: grid; grid-template-columns: 1.25fr 1fr 1fr 1fr 1fr; gap: 5px; box-shadow: none; padding-top: 0; }
+  #panel.min .panel-actions .row { display: contents; }
+  #panel.min .panel-actions .msg { grid-column: 1 / -1; }
+  #panel.min .gather-btn, #panel.min .row button { margin: 0 !important; padding: 6px 3px !important; font-size: 13px !important; min-height: 46px; }
+  #panel.min .gather-btn small { font-size: 11px; }
+  #panel.min .long { display: none; }
+  #panel.min .row button small { font-size: 10.5px; }
+}
 #raid-result .tip { font-size: 13px; color: #cdbf9f; margin: 6px 0 10px; }
 .invite { margin: 14px 0 10px; padding: 10px 12px; border: 1px dashed #8a7440; border-radius: 10px; }
 .invite .hint { margin: 4px 0 8px; }
@@ -511,7 +576,7 @@ button.dim { opacity: .6; }
 .plot-threat { margin: 8px 0 2px; padding: 8px 10px; border-radius: 8px; background: rgba(60,90,110,.25); border: 1px solid rgba(120,170,200,.25); }
 .plot-threat p { margin: 0 0 6px; }
 .plot-threat button { width: 100%; }
-.plot-threat button small { display: block; opacity: .75; font-size: .78em; }
+.plot-threat button small { display: block; font-size: .82em; }
 .plot-grid div.seawall { background-color: #3a4048; }
 #moves i.saved { box-shadow: 0 0 0 1px rgba(255,215,112,.7); }
 
@@ -525,7 +590,7 @@ button.dim { opacity: .6; }
 .lobby-house button { border-left: 4px solid var(--hc); text-align: left; padding: 8px 10px; margin: 0; }
 .lobby-house button.sel { outline: 2px solid var(--gold); background: rgba(217,178,76,.18); }
 .lobby-kinds { display: grid; gap: 8px; margin-top: 12px; }
-.lobby-kinds button small, .lobby-list button small { display: block; font-size: 12px; opacity: .8; }
+.lobby-kinds button small, .lobby-list button small { display: block; font-size: 12px; }
 .lobby-list { list-style: none; padding: 0; margin: 6px 0 12px; }
 .lobby-list li { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 7px 0; border-bottom: 1px solid rgba(255,255,255,.07); font-size: 14px; }
 .lobby-list li small { color: #a99a80; }
@@ -561,9 +626,10 @@ button.dim { opacity: .6; }
 table.forecast { width: 100%; border-collapse: collapse; font-size: .9em; margin: 4px 0 8px; }
 table.forecast th { text-align: left; color: var(--gold); font-weight: normal; border-bottom: 1px solid rgba(217,178,76,.4); padding: 3px 4px; }
 table.forecast td { padding: 4px; border-bottom: 1px solid rgba(255,255,255,.07); vertical-align: top; }
-table.forecast .unknown { color: #8a7f70; font-style: italic; }
+table.forecast .unknown { color: #ab9f8c; font-style: italic; }
 table.forecast .you { color: #e8835f; }
 table.forecast tr.flood td { color: #f0c0a0; }
+table.forecast tr.cataclysm td { color: #f2a37a; }
 
 /* Repairs, bracing, hunger, the market */
 .plot-fix { display: grid; gap: 6px; margin: 6px 0; }
@@ -594,7 +660,7 @@ table.forecast tr.flood td { color: #f0c0a0; }
 .home-continue .tier { font-weight: bold; font-size: inherit; display: inline; margin: 0; }
 .home-continue .tier.unbroken { color: #b8e07a; } .home-continue .tier.survived { color: #e3d27a; } .home-continue .tier.scattered { color: #f0b050; } .home-continue .tier.lost { color: #ff9a7a; }
 #home-go { font-size: 18px; padding: 14px; }
-#home-new small { display: block; font-size: 12px; opacity: .8; }
+#home-new small { display: block; font-size: 12px; }
 .home-how ol { margin: 4px 0 10px; padding-left: 20px; font-size: 14px; display: grid; gap: 5px; }
 .home-how b { color: #eadfc4; }
 .home-foot { display: flex; gap: 16px; flex-wrap: wrap; justify-content: center; margin-top: 14px; padding-top: 10px; border-top: 1px solid rgba(255,255,255,.08); }
