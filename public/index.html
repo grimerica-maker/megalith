@@ -130,13 +130,14 @@
       <h2>Settlement &amp; defences</h2>
       <div class="plot-wrap"><div id="plot-sea" class="plot-sea" aria-hidden="true"></div><div id="plot-grid" class="plot-grid"></div></div>
       <div id="plot-threat" class="plot-threat"></div>
+      <div id="plot-fix" class="plot-fix"></div>
       <p id="build-info" class="hint"></p>
       <p id="plot-msg" class="msg"></p>
       <button id="plot-undo" class="hidden" type="button"></button>
       <div id="palette" class="palette"></div>
       <p id="town-defence" class="town-defence"></p>
       <p id="town-stats" class="hint"></p>
-      <p class="hint">Build up from the ground; it costs materials, never moves. Drag sideways along the ground to build a row. This is what raiders fire at, and what every disaster strikes: the sea wall on the sea side stops waves, stone stands up to fire, and low, wide buildings ride out a quake.</p>
+      <p class="hint">Build up from the ground; it costs materials, never moves. Drag sideways along the ground to build a row. This is what raiders fire at, and what every disaster strikes: the sea wall on the sea side stops waves, stone over wood stands up to fire, and in a quake a stack stands as long as it is at least half as wide as it is tall.</p>
       <button id="plot-close" class="secondary">Back to the island</button>
     </div>
   </section>
@@ -198,6 +199,7 @@
       <h2 id="flood-title"></h2>
       <p id="flood-tier" class="tier"></p>
       <p id="flood-text"></p>
+      <ul id="flood-facts" class="flood-facts"></ul>
       <ul id="flood-parts" class="parts"></ul>
       <h3>How the Houses fared</h3>
       <ul id="flood-houses" class="parts houses-rank"></ul>
@@ -223,7 +225,7 @@
   <section id="supplies" class="screen hidden">
     <div class="card wide">
       <h2>Gather supplies</h2>
-      <p class="hint">Each villager brings in 1 an hour, day and night, even while you're away. Starting a new kind of work costs 1 move. Adding or taking away villagers after that is free.</p>
+      <p class="hint">Each villager brings in about 6 a day, day and night, even while you're away, and eats 1 food a day. Starting a new kind of work costs 1 move. Adding or taking away villagers after that is free.</p>
       <div id="supplies-rows"></div>
       <p id="supplies-status" class="hint"></p>
       <p id="supplies-msg" class="msg"></p>

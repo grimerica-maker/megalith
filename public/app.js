@@ -10,7 +10,9 @@ import { Particles } from './particles.js';
   const tips = ['Building in your settlement never costs a move.', 'Fields beside a river give half as much food again.',
     'Use Test my defences in your Settlement to watch the next disaster before it comes.', 'Tap anything in the top bar to see what it is for.',
     'Your crews keep working while you sleep.', 'Topple a Priesthood banner to find what they are hiding.',
-    'A work party hauls a great stone without a move, once a day.', 'Every myth you read goes into your Fragments.'];
+    'A work party hauls a great stone without a move, once a day.', 'Every myth you read goes into your Fragments.',
+    'Every villager eats 1 food a day. Keep some of them on the fields.', 'The market swaps 3 of one supply for 1 of another, once a day.',
+    'A stack stands in a quake if it is at least half as wide as it is tall.', 'Retreat from a raid while your catapult still stands, and you keep the loot.'];
   const el = document.querySelector('#loading .loading-sub');
   if (el) el.insertAdjacentHTML('afterend', `<div class="loading-tip">${tips[Math.floor(Math.random() * tips.length)]}</div>`);
 }
@@ -1032,8 +1034,11 @@ function renderHud() {
   $('res').innerHTML = Object.entries(me.resources)
     .map(([k, v]) => {
       const full = me.storeCap && v >= me.storeCap;
-      const inc = full ? '<small class="inc full">full</small>' : me.income && me.income[k] ? `<small class="inc">+${me.income[k]}/hr</small>` : '';
-      return `<span data-tip="${k}"${full ? ' class="full"' : ''}>${RES_LABEL[k]} <b>${v}</b>${inc}${pop(k)}</span>`;
+      // What comes in a day; for food, after everyone has eaten.
+      const perDay = Math.round(((me.income && me.income[k]) || 0) * 24 - (k === 'food' ? (me.eats || 0) * 24 : 0));
+      const hungry = k === 'food' && me.hungry;
+      const inc = hungry ? '<small class="inc hungry">hungry</small>' : full ? '<small class="inc full">full</small>' : perDay ? `<small class="inc${perDay < 0 ? ' neg' : ''}">${perDay > 0 ? '+' : ''}${perDay}/day</small>` : '';
+      return `<span data-tip="${k}"${full ? ' class="full"' : hungry ? ' class="hungry"' : ''}>${RES_LABEL[k]} <b>${v}</b>${inc}${pop(k)}</span>`;
     }).join('') +
     `<span data-tip="villagers">Villagers <b>${me.villagers}</b>${me.idle ? ` <small>(${me.idle} free)</small>` : ''}${pop('villagers')}</span><span data-tip="walls">Sea wall <b>${me.seaWall ? me.seaWall.height : 0}</b>${me.seaWall && me.seaWall.thick > 1 ? `<small>×${me.seaWall.thick}</small>` : ''}${pop('walls')}</span>`;
   // Three dots for a day's moves; saved moves beyond that show as extra dots, up to six.
@@ -1060,12 +1065,12 @@ function renderHud() {
 
 // Tap anything in the top bar to learn what it is for and where it comes from.
 const RES_TIP = {
-  food: ['Food', 'Recruits villagers (each costs a bit more than the last) and feeds work parties.', 'Fields: the golden squares with furrows.', 'gather'],
-  stone: ['Stone', 'Almost everything: walls, homes, towers, the sea wall, and 20 per stone hauled to the megalith.', 'Quarries: light grey squares with rock piles.', 'gather'],
-  timber: ['Timber', 'Homes, granaries, workshops, timber walls, and 5 per stone hauled.', 'Forest squares.', 'gather'],
-  ore: ['Orichalcum', 'The rare metal for the temple, observatory and seed vault.', 'Orichalcum seams: rust-brown squares flecked with gold, high in the hills.', 'gather'],
-  villagers: ['Villagers', 'Each one works a crew and brings in supplies every hour. Free villagers bring in nothing.', 'Recruit with food. Each home makes room for 2 more.', 'gather'],
-  walls: ['Sea wall', 'Heavy stone on the sea side of your settlement. A wave no higher than your wall stops at it; a bigger one pours over. Waves of 4 or more need it 2 blocks thick (shown as ×2).', 'The Sea wall button raises it a block for 4 stone, no move. You can also build it in your Settlement.', 'fortify'],
+  food: ['Food', 'Every villager eats 1 a day: run out and they stop work. It also recruits villagers, and goes into every great stone hauled (10) and every raid (10).', 'Fields: the golden squares with furrows.', 'gather'],
+  stone: ['Stone', 'Walls, homes, towers, the sea wall, and 10 per great stone hauled to the megalith.', 'Quarries: light grey squares with rock piles.', 'gather'],
+  timber: ['Timber', 'Homes, granaries, workshops, 10 per great stone hauled, 15 to mount a raid, and 3 to put a fallen building back up.', 'Forest squares.', 'gather'],
+  ore: ['Orichalcum', 'The rare metal: the temple, observatory and seed vault, clamps that brace a wall block against earthquakes (1 each), and the bolt in a raid (1).', 'Orichalcum seams: rust-brown squares flecked with gold, high in the hills. Also from reading the day\'s myth, expeditions and storming the Priesthood.', 'gather'],
+  villagers: ['Villagers', 'Each one works a crew and brings in supplies day and night, and eats 1 food a day. Free villagers bring in nothing.', 'Recruit with food. Each home makes room for 2 more.', 'gather'],
+  walls: ['Sea wall', 'Heavy stone on the sea side of your settlement. A wave no higher than your wall stops at it; a bigger one pours over. Waves of 4 or 5 need it 2 blocks thick (shown as ×2), a wave of 6 needs 3.', 'The Sea wall button raises it a block for 4 stone, no move. You can also build it in your Settlement.', 'fortify'],
 };
 function showResTip(k, anchor) {
   let el = $('res-tip');
@@ -1117,16 +1122,20 @@ function nextThreat() {
     const n = d.next;
     const need = n.kind === 'surge' ? Math.max(1, n.strength.height - cut) : 0;
     return { ...n, words: n.kind === 'surge' ? `a wave ${need} ${need === 1 ? 'block' : 'blocks'} high` : n.words,
-      need, thick: need >= 4 ? 2 : 1, spared: !!(n.houses && !n.houses.includes(me.house)) };
+      need, thick: thickFor(need), spared: !!(n.houses && !n.houses.includes(me.house)) };
   }
   const need = Math.max(1, (d.floodHeight || 6) - cut);
-  return { kind: 'surge', flood: true, label: 'The Great Flood', inDays: d.floodIn, need, thick: 2, words: `a wave ${need} blocks high`,
-    defence: 'A sea wall as tall as the wave and 2 thick, a shelter for your people and a seed vault for next year.' };
+  return { kind: 'surge', flood: true, label: 'The Great Flood', inDays: d.floodIn, need, thick: thickFor(need), words: `a wave ${need} blocks high`,
+    defence: `A sea wall as tall as the wave and ${thickFor(need)} thick, a shelter for your people and a seed vault for next year.` };
 }
+// How thick the sea wall must be for a wave that high (the server's rule, measured against the physics).
+function thickFor(h) { return h >= 6 ? 3 : h >= 4 ? 2 : 1; }
 // Is the sea wall up to the next wave? null when the next thing isn't a wave.
 function wallReady(t) {
   if (!t || t.kind !== 'surge') return null;
   const w = me.seaWall || { height: 0, thick: 0 };
+  // Tall enough in as many columns as the wave needs (a taller front column doesn't make the wall thinner).
+  if (w.cols) return w.cols.slice(0, t.thick).every((h) => h >= t.need);
   return w.height >= t.need && w.thick >= t.thick;
 }
 let rehearsedK = null;
@@ -1137,6 +1146,9 @@ function todayList() {
   const items = [];
   const add = (text, done, go, can = true) => items.push({ text, done, go, can });
   const r = me.resources, moves = me.movesLeft;
+  if (me.hungry) add('Your villagers are hungry and have stopped work: put more of them on the fields', false, 'gather');
+  else if (me.eats && ((me.income && me.income.food) || 0) < me.eats && r.food / ((me.eats - ((me.income && me.income.food) || 0)) * 24) < 6) add(`Your fields bring in less than your villagers eat: ${Math.floor(r.food / ((me.eats - ((me.income && me.income.food) || 0)) * 24))} days of food left`, false, 'gather');
+  if ((me.fallen || []).length) add(`Put ${me.fallen.length} fallen ${me.fallen.length === 1 ? 'building' : 'buildings'} back up (${me.repairCost} timber each)`, false, 'settlement', r.timber >= me.repairCost);
   add(me.idle > 0 ? `Put your ${me.idle} idle ${me.idle === 1 ? 'villager' : 'villagers'} to work` : 'Every villager is working', me.idle === 0, 'gather');
   if (!me.crews.some((c) => c.res === 'stone' && c.villagers > 0)) add('Start a stone crew: nearly everything needs stone', false, 'gather');
   if (me.myth) add(me.myth.done ? 'Today\'s myth read' : 'Read today\'s myth (✶ at the top)', me.myth.done, 'myth');
@@ -1148,7 +1160,7 @@ function todayList() {
     const ready = wallReady(t), w = me.seaWall || { height: 0, thick: 0 };
     const cost = me.seawallCost || 4;
     if (ready === true) add(`Sea wall ready for ${t.flood ? 'the Great Flood' : `the ${t.label.toLowerCase()}`} (${t.words}; yours stands ${w.height}${w.thick > 1 ? ` ×${w.thick}` : ''})`, true, 'fortify');
-    else if (ready === false && r.stone >= cost) add(`Raise your sea wall: ${t.flood ? 'the Great Flood' : `the ${t.label.toLowerCase()}`} ${when} is ${t.words}${t.thick > 1 ? ', 2 thick' : ''}; yours stands ${w.height}`, false, 'fortify');
+    else if (ready === false && r.stone >= cost) add(`Raise your sea wall: ${t.flood ? 'the Great Flood' : `the ${t.label.toLowerCase()}`} ${when} is ${t.words}${t.thick > 1 ? `, ${t.thick} thick` : ''}; yours stands ${w.height}`, false, 'fortify');
     else if (ready === false) add(`Gather stone for your sea wall: ${t.words} ${when}`, false, 'gather');
     const tried = rehearsedK === String(t.k || 'flood');
     add(`Test your defences against the ${t.flood ? 'Great Flood' : t.label.toLowerCase()} ${when}`, tried, 'rehearse');
@@ -1163,7 +1175,7 @@ function todayList() {
   const built = (me.blocks || []).filter((b) => b.kind !== 'banner').length;
   if (built < 4) add(built ? 'Build more in your settlement' : 'Build your first walls and homes', false, 'settlement', r.timber >= 2 || r.stone >= 3);
   if (me.housing > me.villagers && r.food >= me.nextRecruitCost) add(`Recruit a villager (${me.nextRecruitCost} food)`, false, 'recruit');
-  if (me.work && me.haulCost && r.stone >= me.haulCost.stone && r.timber >= me.haulCost.timber) add('Haul a great stone to your megalith', false, 'haul', moves > 0);
+  if (me.work && me.haulCost && Object.entries(me.haulCost).every(([k, n]) => r[k] >= n)) add('Haul a great stone to your megalith', false, 'haul', moves > 0);
   if (me.work && me.partyReady && me.partyCost && r.stone >= me.partyCost.stone && r.timber >= me.partyCost.timber && r.food >= me.partyCost.food) add('Send a work party to the megalith (no move)', false, 'haul', true);
   const ex = (me.expeditions || []).find((e) => e.status === 'active') || (me.expeditions || []).find((e) => e.status === 'new');
   if (ex) add(`${ex.status === 'active' ? 'Finish' : 'Explore'} ${ex.title}`, false, `exp:${ex.id}`, ex.status === 'active' || moves > 0);
@@ -1243,7 +1255,7 @@ function openToday() {
 $('next-text').onclick = openToday;
 
 // ---------- the Great Flood: how you came through, and the next season ----------
-const PART_LABEL = { walls: 'Walls', megalith: 'House megalith', shelter: 'Shelter', vault: 'Seed vault', hauling: 'Great stones hauled', fragments: 'Fragments found', secrets: 'Priesthood secrets' };
+const PART_LABEL = { walls: 'Sea wall held', megalith: 'House megalith', shelter: 'Shelter', vault: 'Seed vault', hauling: 'Great stones hauled', fragments: 'Fragments found', secrets: 'Priesthood secrets' };
 function showFlood() {
   const f = me.flood;
   if (!f) return;
@@ -1251,12 +1263,20 @@ function showFlood() {
   $('flood-tier').textContent = f.tier.label;
   $('flood-tier').className = `tier ${f.tier.id}`;
   $('flood-text').textContent = f.tier.text;
-  $('flood-parts').innerHTML = Object.entries(f.parts).map(([k, v]) => `<li><span>${PART_LABEL[k] || k}</span><b>${v}</b></li>`).join('') +
+  // What decided it: the facts of the wave. Points only rank those who came through alike.
+  const sv = f.survival;
+  $('flood-facts').innerHTML = sv ? [
+    [sv.wallHeld, sv.wallHeld ? `Your sea wall kept out a wave ${sv.wave} high` : `The wave, ${sv.wave} high, got past your sea wall`],
+    [sv.shelter, sv.shelter ? 'Your people had a shelter' : 'Your people had no shelter'],
+    [sv.vault, sv.vault ? 'The seed was safe in the vault' : 'No seed vault'],
+    [!sv.lost, sv.total ? (sv.lost ? `${sv.total - sv.lost} of ${sv.total} buildings still stand` : `All ${sv.total} buildings still stand`) : 'Nothing was built to lose'],
+  ].map(([ok, t]) => `<li class="${ok ? '' : 'no'}">${t}</li>`).join('') : '';
+  $('flood-parts').innerHTML = '<li class="total"><span>Points, for the rankings</span><b></b></li>' + Object.entries(f.parts).map(([k, v]) => `<li><span>${PART_LABEL[k] || k}</span><b>${v}</b></li>`).join('') +
     `<li class="total"><span>Score</span><b>${f.score}</b></li>`;
   $('flood-houses').innerHTML = f.houses.map((h, i) => `<li><span>${i + 1}. ${escapeHtml(h.name)}</span><small>${h.players} ${h.players === 1 ? 'player' : 'players'} · megalith stage ${h.stage}</small><b>${h.avg}</b></li>`).join('');
-  $('flood-carry').textContent = `You keep ${Math.round(f.tier.keep * 100)}% of your stores. Your shelter and seed vault stand. ` +
-    (f.tier.id === 'unbroken' ? 'Your buildings stand too.' : 'What the water broke is ruins now: clear them in your settlement for stone.') +
-    ' Walls and the megalith start again from nothing. Your fragments, expeditions and House stay with you.';
+  $('flood-carry').textContent = `You keep ${Math.round(f.tier.keep * 100)}% of your stores. What stood still stands. ` +
+    (sv && sv.lost ? 'What the water broke on the ground is ruins now: clear them in your settlement for stone. ' : '') +
+    'The megalith starts again from nothing. Your fragments, expeditions and House stay with you.';
   $('flood-go').textContent = `Begin season ${f.season + 1}`;
   $('flood').classList.remove('hidden');
   play('flood');
@@ -1286,7 +1306,7 @@ function renderDragon() {
   if (t.flood) {
     const ok = wallReady(t);
     el.innerHTML = `☄ <b>Day ${d.day}${small ? '/' : ' of '}${d.days}</b> · <b>The Great Flood</b> ${d.floodIn === 1 ? 'at dawn' : `in ${d.floodIn}${small ? 'd' : ' days'}`}: ${t.words}` +
-      ` · your wall <b>${wallText}</b>${ok ? ' ✓' : ''}`;
+      ` · your wall <b>${wallText}</b>${ok ? ' ✓' : w.height >= t.need ? ` (needs ${t.thick} thick)` : ''}`;
     el.classList.add('near');
     el.classList.toggle('urgent', d.floodIn <= 1 && !ok);
     return;
@@ -1302,7 +1322,7 @@ function renderDragon() {
   }
   const ready = wallReady(t);
   const tail = ready === null ? (small ? ' · <u>test</u>' : ' · <u>test your defences</u>')
-    : ready ? ` · your wall <b>${wallText}</b> ✓` : ` · your wall <b>${wallText}</b>${t.thick > 1 && w.height >= t.need ? ' (needs 2 thick)' : ''}`;
+    : ready ? ` · your wall <b>${wallText}</b> ✓` : ` · your wall <b>${wallText}</b>${t.thick > 1 && w.height >= t.need ? ` (needs ${t.thick} thick)` : ''}`;
   el.innerHTML = `☄ <b>Day ${d.day}${small ? '/' : ' of '}${d.days}</b> · ${t.label} ${when}${where}: ${t.words}${tail}`;
   el.classList.toggle('near', t.inDays <= 2 && ready !== true);
   // The day before a wave, with the wall short: the bar pulses and a tap goes straight to raising the wall.
@@ -1364,9 +1384,11 @@ function renderPanel() {
     api('/api/raid/check', { target: plotHere.id }).then((r) => {
       if (!$('raid-check')) return;
       if (!r.ok) { $('raid-check').textContent = r.reason; return; }
-      acts.innerHTML = plotHere.npc
-        ? `<button id="raid-go">Storm the stronghold <small>${r.practice ? 'practice: free and unlimited for admins' : '1 move · 5 shots'}</small></button>`
-        : `<button id="raid-go">Raid ${escapeHtml(plotHere.name)}'s settlement <small>1 move · 5 shots</small></button>`;
+      const price = r.cost ? `1 move · ${r.cost.timber} timber · ${r.cost.food} food · 5 shots` : '1 move · 5 shots';
+      acts.innerHTML = (plotHere.npc
+        ? `<button id="raid-go">Storm the stronghold <small>${r.practice ? 'practice: free and unlimited for admins' : price}</small></button>`
+        : `<button id="raid-go">Raid ${escapeHtml(plotHere.name)}'s settlement <small>${price}</small></button>`) +
+        (r.practice ? '' : `<p class="hint">${r.rebuild ? 'That includes 30 timber to rebuild your wrecked catapult. ' : ''}If their defenders wreck your catapult you come home with nothing: retreat in time and you keep what you took.</p>`);
       $('raid-go').onclick = async () => {
         try { await raidUI.startRaid(plotHere.id, icons()); me = await api('/api/me'); renderHud(); }
         catch (e) { say($('panel-msg'), e.message, true); }
@@ -1481,7 +1503,7 @@ function renderWorkPanel(wk) {
     `<li class="${i < w.stage ? 'done' : i === w.stage ? 'now' : ''}"><b>${st.name}</b> <small>(${st.at})</small><br>${st.gives}</li>`).join('') + '</ul>';
   let html = '';
   if (mine) {
-    html += `<button id="haul">Haul a great stone <small>1 move · ${me.haulCost.stone} stone · ${me.haulCost.timber} timber</small></button>`;
+    html += `<button id="haul">Haul a great stone <small>1 move · ${Object.entries(me.haulCost).map(([k, n]) => `${n} ${RES_LABEL[k].toLowerCase()}`).join(' · ')}</small></button>`;
     const pc = me.partyCost;
     html += `<button id="party" class="secondary">${me.partyReady ? 'Send a work party' : 'Work party is out until dawn'} <small>no move · once a day · ${pc.stone} stone · ${pc.timber} timber · ${pc.food} food</small></button>`;
     if (me.work.top.length) html += '<p class="hint">Most stones: ' + me.work.top.map((t) => `${escapeHtml(t.name)} ${t.hauled}`).join(' · ') + `. You: ${me.hauled}.</p>`;
@@ -1491,7 +1513,7 @@ function renderWorkPanel(wk) {
   }
   acts.innerHTML = html;
   if (mine) {
-    $('haul').disabled = me.movesLeft < 1 || me.resources.stone < me.haulCost.stone || me.resources.timber < me.haulCost.timber;
+    $('haul').disabled = me.movesLeft < 1 || Object.entries(me.haulCost).some(([k, n]) => me.resources[k] < n);
     $('haul').onclick = async () => {
       await act('/api/haul', {}, 'Your villagers drag the stone on rollers to the site. The House is a step closer.');
       await refreshWorld();
@@ -1682,7 +1704,7 @@ function floatText(x, y, text, color) {
 $('btn-fortify').onclick = async () => {
   await act('/api/fortify', {}, null);
   const w = me.seaWall || { height: 0, thick: 0 }, t = nextThreat();
-  const need = t && t.kind === 'surge' ? ` The ${t.flood ? 'Great Flood' : 'next wave'} is ${t.words}${t.thick > 1 ? ' and needs it 2 thick' : ''}.` : '';
+  const need = t && t.kind === 'surge' ? ` The ${t.flood ? 'Great Flood' : 'next wave'} is ${t.words}${t.thick > 1 ? ` and needs it ${t.thick} thick` : ''}.` : '';
   if (!$('panel-msg').classList.contains('err')) say($('panel-msg'), `Your sea wall stands ${w.height} high${w.thick > 1 ? `, ${w.thick} thick` : ''}, on the sea side of your settlement.${need}`);
 };
 $('btn-recruit').onclick = () => {
@@ -1745,6 +1767,18 @@ function renderPlot() {
       `<p class="hint">${t.defence || ''}</p><button id="plot-test" type="button">Test my defences <small>free · changes nothing</small></button>`;
     $('plot-test').onclick = () => rehearse(!!t.flood);
   } else $('plot-threat').innerHTML = '';
+  // Putting back what fell (timber), and bracing the wall blocks a quake could topple (orichalcum).
+  {
+    const fallen = me.fallen || [], loose = me.looseWalls || 0, r = me.resources;
+    const canFix = Math.min(fallen.length, Math.floor(r.timber / (me.repairCost || 3))), canBrace = Math.min(loose, Math.floor(r.ore / (me.braceCost || 1)));
+    $('plot-fix').innerHTML =
+      (fallen.length ? `<button id="plot-repair" type="button"${canFix ? '' : ' disabled'}>Put back ${canFix || fallen.length} fallen ${(canFix || fallen.length) === 1 ? 'building' : 'buildings'} <small>${(canFix || fallen.length) * (me.repairCost || 3)} timber${canFix && canFix < fallen.length ? ` · ${fallen.length - canFix} more wait for timber` : canFix ? '' : ` · you have ${Math.floor(r.timber)}`} · shown faded above</small></button>` : '') +
+      (loose ? `<button id="plot-brace" type="button" class="secondary"${canBrace ? '' : ' disabled'}>Brace ${canBrace || loose} wall ${(canBrace || loose) === 1 ? 'block' : 'blocks'} against earthquakes <small>${(canBrace || loose) * (me.braceCost || 1)} orichalcum${canBrace ? '' : ` · you have ${Math.floor(r.ore)}`} · ${loose} could topple</small></button>` : '');
+    if ($('plot-repair')) $('plot-repair').onclick = () => act('/api/repair', {}, 'Your villagers put the fallen buildings back up.');
+    if ($('plot-brace')) $('plot-brace').onclick = () => act('/api/brace', {}, 'Orichalcum clamps hold those blocks fast. No earthquake will bring them down.');
+  }
+  const braced = new Set(me.blocks.filter((b) => b.braced).map((b) => `${b.bx},${b.by}`));
+  const fell = Object.fromEntries((me.fallen || []).map((b) => [`${b.bx},${b.by}`, b.kind]));
   const teach = me.tutorial && me.tutorial.step === 'build';
   if (teach && plotTool === 'wall_stone') $('build-info').innerHTML = '<b class="keeper-inline">Ena:</b> Tap a glowing square on the bottom row to raise your stone wall.';
   const at = Object.fromEntries(me.blocks.map((b) => [`${b.bx},${b.by}`, b.kind]));
@@ -1760,7 +1794,10 @@ function renderPlot() {
       d.className = k || (open ? 'ground' : '');
       if (open && teach && by === 0) d.classList.add('beckon-cell');
       if (k) { d.dataset.k = k; d.style.backgroundImage = `url(/assets/${k}.png)`; }
-      d.title = k ? world.buildings[k].label : 'Empty';
+      if (k && braced.has(`${bx},${by}`)) d.classList.add('braced');
+      const f = !k && fell[`${bx},${by}`];
+      if (f) { d.classList.add('fell'); d.style.backgroundImage = `url(/assets/${f}.png)`; }
+      d.title = k ? world.buildings[k].label + (braced.has(`${bx},${by}`) ? ' (braced)' : '') : f ? `${world.buildings[f].label}: fell. Put it back for ${me.repairCost || 3} timber.` : 'Empty';
       d.dataset.cell = `${bx},${by}`;
       d.onclick = () => {
         if (k && plotTool !== 'clear') { say($('plot-msg'), `${world.buildings[k].label}: ${world.buildings[k].job}`); return; }
@@ -1949,7 +1986,7 @@ async function refreshLobby() {
 function seatsHtml(b) {
   return `<div class="lobby-seats">${HOUSE_LIST().map((h) => {
     const here = b.players.filter((p) => p.house === h.id);
-    const names = here.map((p) => `${escapeHtml(p.name)}${p.bot ? ' <i>(computer)</i>' : ''}`);
+    const names = here.map((p) => `${escapeHtml(p.name)}${p.bot ? ` <i>(computer${p.level ? `, ${p.level}` : ''})</i>` : ''}`);
     while (names.length < b.perHouse) names.push('<i>open seat</i>');
     return `<div style="--hc:${h.color}"><b>${escapeHtml(h.name.replace('House of ', ''))}</b><br>${names.join('<br>')}</div>`;
   }).join('')}</div>`;
@@ -2032,10 +2069,11 @@ function showResults(b) {
   $('results-card').innerHTML = `<h2>The Flood has come · ${escapeHtml(b.name)}</h2>` +
     `<ol class="results-list">${r.players.map((p) => {
       const d = (p.after ?? p.rating) - p.rating;
-      return `<li class="${p.id === me.id ? 'me' : ''}"><span class="pl">${p.place}</span><span>${escapeHtml(p.name)}${p.bot ? ' <i>(computer)</i>' : ''}` +
+      return `<li class="${p.id === me.id ? 'me' : ''}"><span class="pl">${p.place}</span><span>${escapeHtml(p.name)}${p.bot ? ` <i>(computer${p.level ? `, ${p.level}` : ''})</i>` : ''}` +
         `<small>${escapeHtml((HOUSE_LIST().find((h) => h.id === p.house) || {}).name || '')} · ${TIER_LABEL[p.tier] || p.tier}</small></span>` +
         `<span><b>${p.score}</b>${p.bot ? '' : `<span class="rt ${d >= 0 ? 'up' : 'down'}"><br>${d >= 0 ? '+' : ''}${d}</span>`}</span></li>`;
     }).join('')}</ol>` +
+    '<p class="hint">Placed by how each came through the Flood, then by points.</p>' +
     `<p class="hint">Houses: ${r.houses.map((h, i) => `${i + 1}. ${escapeHtml(h.name.replace('House of ', ''))} (${h.avg})`).join(' · ')}</p>` +
     '<button id="results-again">Play again</button><button id="results-look" class="secondary">Look around the island</button>';
   $('results').classList.remove('hidden');
@@ -2082,12 +2120,13 @@ async function refreshWorld() {
 }
 
 // "New on the island": once per update, a short card of what changed, for players who were here before.
-const NEWS_VERSION = '2026-12-12';
-const NEWS = ['Expeditions now say what you are going for: each one reads part of the season ahead. See The season ahead on the first page of the Codex (the ? button).',
-  'Raids: blocks crack as they take hits and break into rubble, and a close-up of the stronghold hangs in the sky while you aim.',
-  'Supplies come in more slowly, so every stone counts. On a game board, each House\'s megalith is sized to the House.',
-  'Glyph tablets: you start knowing five marks. Each tablet you finish teaches you the rest of its marks.',
-  'Games: play a live game (about 35 minutes) or a slow one (four weeks) with up to 7 others. Find it in Goals.'];
+const NEWS_VERSION = '2026-12-12b';
+const NEWS = ['The Great Flood: how you come through now follows what the wave does to your settlement. A sea wall that holds, a shelter and a seed vault, and nothing lost, is Unbroken. Goals shows where you stand.',
+  'Hauling a great stone now costs 10 each of stone, timber and food. Your villagers eat 1 food a day each: keep some on the fields, or they stop work.',
+  'New: a market in Gather supplies (3 for 1, once a day), and Put back in your Settlement (3 timber rebuilds what a disaster or raid knocked down).',
+  'Earthquakes spare anything at least half as wide as it is tall. Orichalcum clamps brace taller wall blocks (Settlement).',
+  'Raids cost 15 timber and 10 food. If your catapult is wrecked you bring home nothing, so retreat in time. The bolt costs 1 orichalcum.',
+  'Computer players now come in three strengths, and expeditions tell you the season ahead (Codex, first page).'];
 function showNews() {
   let seen = null; try { seen = localStorage.getItem('megalithNews'); } catch {}
   if (seen !== NEWS_VERSION && me && !me.tutorial && (!$('report').classList.contains('hidden') || !$('flood').classList.contains('hidden'))) {
@@ -2308,7 +2347,7 @@ const KEEPER = {
     button: 'I see it',
   },
   gather: {
-    text: 'Your three villagers are already at work: two in the quarry for stone, one in the fields for food, by a river if there is one nearby. Each brings in one an hour (fields by a river, half as much again), even while you sleep. Tap Gather supplies at the bottom whenever you want to change who does what.',
+    text: 'Your three villagers are already at work: one in the quarry, one in the forest and one in the fields, by a river if there is one nearby. Each brings in about 6 a day (fields by a river, half as much again), even while you sleep, and each eats 1 food a day. Tap Gather supplies at the bottom whenever you want to change who does what.',
     button: 'Good',
   },
   moves: {
@@ -2445,18 +2484,19 @@ const CODEX = [
   ['Moves', 'You get 3 new moves every morning at 6 AM Mountain time, the same moment for everyone. Unused moves are saved, up to 6, so missing a day costs you nothing. Moves change the shared island: starting a work crew, hauling great stones, setting out on an expedition and raiding. Decoding, reading and building on your own plot (the sea wall included) never cost a move.'],
   ['Gathering', 'Everything comes from your villagers. <b>The easy way: tap Gather supplies</b> at the bottom, pick food, timber, stone or orichalcum, and set how many villagers work on it. The game picks the nearest right land for you. (You can also tap a patch of your House\'s land on the map and start a crew there.)<br><br>' +
     '<b>Fields</b> give food · <b>Forest</b> gives timber · <b>Quarry</b> gives stone · <b>Orichalcum seams</b> (rare, flecked with gold) give orichalcum. Meadow, beach and high ground give nothing.<br><br>' +
-    'Each villager brings in 1 an hour, day and night, while you are away. You can run several crews at once, say 2 on the fields and 1 in the quarry.<br><br>' +
+    'Each villager brings in about 6 a day, day and night, while you are away, and <b>eats 1 food a day</b>. If the food runs out they stop work until the fields bring in more than they eat, so keep some of them on the fields. You can run several crews at once, say 2 on the fields and 1 in the quarry.<br><br>' +
     '<b>Starting a crew costs 1 move.</b> Adding or removing villagers from a crew you already have is free, and so is calling a crew home. Tap your hut (the one with the white ring) to see all your crews.<br><br>' +
     '<b>Stores:</b> you can keep 150 of each resource. Each granary holds 100 more. When a store is full, that crew\'s work is wasted, so spend it or build.<br><br><b>More, faster:</b> recruit villagers with food (each costs more than the last, and they need homes). Workshops in your settlement add 10% to everything gathered, 15% beside a granary, up to 60%.<br><br>' +
-    '<b>Other ways:</b> decoding tablets and finishing goals pay out, and raiding a rival takes a share of their stockpile.'],
+    '<b>The market</b> (at the bottom of Gather supplies): once a day, swap 3 of one supply for 1 of another, up to 30 at a time.<br><br><b>Other ways:</b> decoding tablets and finishing goals pay out, and raiding a rival takes a share of their stockpile.'],
   ['Your settlement', 'Press Settlement to build, from the ground up: walls, homes (room for 2 more villagers each), granaries (each holds 100 more of every resource and keeps food safe from raiders), workshops (faster gathering, more beside a granary), towers (shoot at raiders), a temple (sturdier neighbours), an observatory, a shelter and a seed vault. Building costs materials but never moves. Your settlement is also the level raiders attack, so plan it well. The shelter and seed vault can never be damaged.'],
-  ['The Great Flood', 'On the dawn after day 84 the Dragon strikes and the sea comes over the land. How you come through is a score:<br><br>' +
-    'Walls ×2 · each finished megalith stage 25 · a shelter 40 · a seed vault 25 · each great stone you hauled 3 · each fragment found 4 · each Priesthood secret 8.<br><br>' +
-    '<b>800 or more: Unbroken.</b> You keep half your stores and all your buildings.<br><b>400: Survived.</b> 30% of stores, half your buildings become ruins.<br><b>120: Scattered.</b> 15% of stores, everything but shelter and vault is ruins.<br><b>Under 120: Washed away.</b> Almost nothing left.<br><br>' +
-    'Then season 2 begins on the same island. Ruins can be cleared for stone. Walls and megaliths start again; your fragments, expeditions and House carry on. Houses are ranked by how their people fared.'],
+  ['The Great Flood', 'On the dawn after the last day the Dragon strikes and the sea comes over the land: a wave 6 blocks high, or 5 if your House\'s megalith has its stone ring. You watch it hit your settlement, and <b>how you come through follows what it does</b>:<br><br>' +
+    '<b>Unbroken:</b> your sea wall kept the water out, nothing fell, and you have a shelter and a seed vault. You keep half your stores.<br><b>Survived:</b> the wall kept the water out; or the water got in but your people had a shelter and at least half of what you built still stands. 30% of stores.<br><b>Scattered:</b> the water got in, and you had either a shelter or half your buildings left. 15% of stores.<br><b>Washed away:</b> the water got in, no shelter, and most of it fell.<br><br>' +
+    'The wall the Flood needs: as tall as the wave, 2 thick for a wave of 5, 3 thick for a wave of 6. Goals shows where you stand, and Test my defences in your Settlement runs the wave itself.<br><br>' +
+    '<b>Points</b> rank players who came through alike: a sea wall that holds 60 · each finished megalith stage 25 · a shelter 40 · a seed vault 25 · each great stone you hauled 3 · each fragment found 2 · each Priesthood secret 8.<br><br>' +
+    'Then the next season begins on the same island. What stood still stands; what the water broke on the ground is left as ruins to clear for stone. The megalith starts again; your fragments, expeditions and House carry on.'],
   ['Megaliths', 'Each House has a site near the middle of the island where it raises its megalith. Tap it on the map (or tap your hut and follow the link).<br><br>' +
-    '<b>Haul a great stone</b>: 1 move, 20 stone and 5 timber. Everyone in your House adds to the same monument, and you can raise it alone if you have to.<br><br>' +
-    '<b>Send a work party</b>: once a day, without a move, a party fed and equipped from your stores hauls a stone for you: 60 stone, 20 timber and 30 food. It is the best use for full stores.<br><br>' +
+    '<b>Haul a great stone</b>: 1 move, and 10 each of stone, timber and food (rollers, ropes and a fed crew). Everyone in your House adds to the same monument, and you can raise it alone if you have to.<br><br>' +
+    '<b>Send a work party</b>: once a day, without a move, a party fed and equipped from your stores hauls a stone for you: 25 each of stone, timber and food.<br><br>' +
     'Goals shows the race of the Houses: whose megalith stands highest.<br><br>' +
     '<b>Each finished stage helps the whole House, for the rest of the season:</b><br>' +
     '8 stones, the foundation: gathering +5%.<br>20, the stone ring: every wave on your House\'s lands comes in a block lower, the Flood\'s too.<br>36, the pillars: everyone sees where the next disaster lands.<br>56, the lintels: gathering +10% more.<br>80, the sky stone: counts the most when the Flood comes.'],
@@ -2464,12 +2504,12 @@ const CODEX = [
     'Setting out costs 1 move. After that, come and go as you like until you finish. Tap things in a room to look at them, take them or go through them. Tap something in your bag, then tap something in the room to use it there, or tap another thing in your bag to put the two together. Everything you need is in the rooms.<br><br>' +
     'Each expedition pays out once, and brings back a fragment of the hidden story. Stuck? Press <b>Ask Ena</b> at the top for a nudge toward the next step.'],
   ['Disasters and the sea wall', 'Every seventh dawn a disaster strikes two of the four Houses, and it strikes your real settlement, block by block, the same as a raid. You can watch it afterwards from the report (Watch what happened), and before it comes with <b>Test my defences</b> in your Settlement: a free rehearsal that changes nothing.<br><br>' +
-    '<b>Storm surge:</b> a wave comes in from the sea side (the water strip beside your settlement). A sea wall at least as tall as the wave stops it; a lower one only slows it. Waves of 4 or more need the wall 2 blocks thick. The Sea wall button raises it a block for 4 stone, no move.<br>' +
-    '<b>Earthquake:</b> the ground shakes. Tall, thin stacks topple first; low, wide buildings ride it out.<br>' +
+    '<b>Storm surge:</b> a wave comes in from the sea side (the water strip beside your settlement). A sea wall at least as tall as the wave stops it; a lower one only slows it. Waves of 4 or 5 need the wall 2 blocks thick, and a wave of 6 needs 3: the Great Flood is 6 high unless your House\'s megalith has its stone ring, which makes it 5. The Sea wall button raises it a block for 4 stone, no move.<br>' +
+    '<b>Earthquake:</b> the ground shakes. A stack stands as long as it is at least half as wide as it is tall: anything one or two high stands, three or four high needs two side by side, five or six high needs three. Taller, thinner stacks topple. Wall blocks can be braced with orichalcum clamps (1 each, in your Settlement) and then no quake moves them.<br>' +
     '<b>Fire rain:</b> burning stones fall. Wood catches and fire spreads to wood touching it; stone doesn\'t burn. Roof wooden buildings with stone and keep gaps between them.<br><br>' +
-    'They grow stronger as the Dragon nears, and the Great Flood at the end of the season is the biggest wave of all. What falls is gone, with some of your stores, though never below what you started with.'],
+    'They grow stronger as the Dragon nears, and the Great Flood at the end of the season is the biggest wave of all. No House is struck by more than half of a season\'s disasters. What falls takes some of your stores with it, though never below what you started with, and for three days it can be put back for 3 timber a building (Put back, in your Settlement).'],
   ['Houses', 'There are four Houses, named for the kings of Atlantis: Atlas, Gadeirus, Mneseus and Azaes. Each holds a quarter of the island, and every quarter has the same land. Work with your House; compete with the others.'],
-  ['Raids', 'Tap a rival House\'s hut on the island to raid it. A raid costs one of your 3 moves and gives you 5 catapult shots at their real settlement: boulders smash timber, fire pots burn wooden buildings, and the orichalcum bolt pierces stone. Set the angle with ▲▼ and the power with − +, then Fire (on a keyboard: arrow keys and Space). Only the angle is shown, not the flight path: a small cross marks where your last stone landed. They fight back: arrows from every standing tower, and a stone from their war engine while their banner stands. Every building you knock down adds to your loot, and toppling their banner sends their villagers running. Shelters and seed vaults can never be damaged, new players are shielded for two weeks, and peaceful mode means no raiding and no being raided.<br><br>' +
+  ['Raids', 'Tap a rival House\'s hut on the island to raid it. A raid costs a move, 15 timber and 10 food, and gives you 5 catapult shots at their real settlement: boulders smash timber, fire pots burn wooden buildings, and the last shot can be an orichalcum bolt that pierces stone (1 orichalcum, or fire a boulder and keep it). Set the angle with ▲▼ and the power with − +, then Fire (on a keyboard: arrow keys and Space). Only the angle is shown, not the flight path: a small cross marks where your last stone landed. They fight back: arrows from every standing tower, and a stone from their war engine while their banner stands. Every building you knock down adds to your loot, and toppling their banner sends their villagers running. <b>If they wreck your catapult you come home with nothing</b>, and it takes 30 timber to rebuild before your next raid: Retreat while it still stands and you keep what you took. What a raid knocks down, the defender can put back for 3 timber a building. Shelters and seed vaults can never be damaged, new players are shielded for two weeks, and peaceful mode means no raiding and no being raided.<br><br>' +
     '<b>The Priesthood</b> holds a dark-towered stronghold in each House\'s lands. Anyone can storm them, even in peaceful mode, once a day each. They are rebuilt and restocked every dawn and grow stronger as the weeks pass. Topple a stronghold\'s banner and you find one of the secrets the priests keep, plus a little orichalcum.'],
   ['Decoding', 'The texts and carvings of the old peoples hold the warning: when the Dragon comes, from where, and what to build.<br><br>' +
     '<b>Every dawn there is a new myth</b>, the same one for everyone. Tap the ✶ at the top (it glows when today\'s is waiting). Some are glyph tablets to read with the Keeper\'s list, some are old stories with a question. Everything you need is on the screen. You get three tries; the first is worth the most. Each one you read goes into your Fragments.'],
@@ -2567,9 +2607,12 @@ function openGoals() {
   api('/api/flood/preview').then((f) => {
     if (f.score == null) return;
     const parts = Object.entries(f.parts).filter(([, n]) => n > 0).map(([k, n]) => `${PART_LABEL[k] || k} ${n}`).join(' · ') || 'nothing yet';
-    $('flood-preview').innerHTML = `<b>If the Flood came today:</b> ${f.score} points, <span class="tier ${f.tier.id}">${f.tier.label}</span>` +
-      (f.next ? ` · ${f.next.at - f.score} more for <i>${f.next.label}</i>` : '') + `<small>${parts}</small>` +
-      '<small>Each block of sea wall 2 · each megalith stage 25 · shelter 40 · seed vault 25 · each great stone 3 · each fragment 4 · each secret 8</small>';
+    const tick = (ok, t) => `<span class="${ok ? 'yes' : 'no'}">${ok ? '✓' : '✗'} ${t}</span>`;
+    const need = [!f.wallHeld && `a sea wall ${f.wave} high${f.thick > 1 ? ` and ${f.thick} thick` : ''}`, !f.shelter && 'a shelter', !f.vault && 'a seed vault'].filter(Boolean);
+    $('flood-preview').innerHTML = `<b>If the Flood came today</b> (a wave ${f.wave} high): <span class="tier ${f.tier.id}">${f.tier.label}</span>` +
+      `<small>${tick(f.wallHeld, 'sea wall')} · ${tick(f.shelter, 'shelter')} · ${tick(f.vault, 'seed vault')}${need.length ? ` · for <i>Unbroken</i> you still need ${need.join(', ')}` : ''}</small>` +
+      `<small>How you come through follows what the wave does to your settlement. Points only rank players who came through alike: ${f.score} so far (${parts}).</small>` +
+      '<small>Sea wall holding 60 · each megalith stage 25 · shelter 40 · seed vault 25 · each great stone 3 · each fragment 2 · each secret 8</small>';
   }).catch(() => {});
   // Who else is in your House: stones hauled, roughly when they were last here, and a dot if they're on now.
   api('/api/house').then((r) => {
@@ -2621,10 +2664,10 @@ try {
 
 // ---------- Gather sheet: the easy way to get supplies ----------
 const SUPPLIES = [
-  { res: 'food', from: 'Fields (half as much again beside a river)', use: 'Recruits villagers' },
-  { res: 'timber', from: 'Forest', use: 'Homes, granaries, timber walls' },
-  { res: 'stone', from: 'Quarries', use: 'Walls, towers, Fortify, the megalith' },
-  { res: 'ore', from: 'Rare gold-flecked seams', use: 'Temples and the finest work' },
+  { res: 'food', from: 'Fields (half as much again beside a river)', use: 'Feeds your villagers, recruits, hauling, raids' },
+  { res: 'timber', from: 'Forest', use: 'Buildings, hauling, raids, repairs' },
+  { res: 'stone', from: 'Quarries', use: 'Walls, towers, the sea wall, hauling' },
+  { res: 'ore', from: 'Rare gold-flecked seams, myths, expeditions, the Priesthood', use: 'Temple, observatory, seed vault, bracing walls against quakes, the bolt in a raid' },
 ];
 function renderSupplies() {
   const rows = SUPPLIES.map((s) => {
@@ -2638,7 +2681,9 @@ function renderSupplies() {
     } else {
       ctl = `<span class="n">0</span><button class="start" data-r="${s.res}" data-n="1" ${me.idle < 1 || me.movesLeft < 1 ? 'disabled' : ''}>Start <small>1 move</small></button>`;
     }
-    const rate = crew ? (n ? `+${me.income[s.res] ?? n} ${label.toLowerCase()} an hour` : 'Site kept, nobody working. Adding people is free.') : '';
+    const day = Math.round((me.income[s.res] || 0) * 24), eat = Math.round((me.eats || 0) * 24);
+    const rate = crew ? (n ? `+${day} ${label.toLowerCase()} a day${s.res === 'food' ? `, and your ${me.villagers} villagers eat ${eat}: ${day - eat >= 0 ? `${day - eat} to spare` : `${eat - day} short`}` : ''}` : 'Site kept, nobody working. Adding people is free.')
+      : s.res === 'food' ? `Nobody in the fields: your ${me.villagers} villagers eat ${eat} a day from the stores.` : '';
     return `<div class="supply"><div><b>${label}</b> <small>· you have ${Math.floor(me.resources[s.res])}</small><br><span class="from">From: ${s.from} · For: ${s.use}</span></div>` +
       `<div class="ctl">${ctl}</div>${rate ? `<div class="rate">${rate}</div>` : ''}</div>`;
   }).join('');
@@ -2654,10 +2699,30 @@ function renderSupplies() {
       quick = `<button id="supply-quick" class="gather-btn" data-r="${has.res}" data-n="${has.villagers + me.idle}">Put ${me.idle} idle ${me.idle === 1 ? 'villager' : 'villagers'} on ${RES_LABEL[has.res].toLowerCase()} <small>free · no move</small></button>`;
     }
   }
-  $('supplies-rows').innerHTML = quick + rows;
+  // The market: once a day, 3 of one supply for 1 of another.
+  const opt = (sel) => ['food', 'timber', 'stone'].map((k) => `<option value="${k}"${k === sel ? ' selected' : ''}>${RES_LABEL[k]}</option>`).join('');
+  const rich = ['food', 'timber', 'stone'].sort((a, b) => me.resources[b] - me.resources[a])[0], poor = ['food', 'timber', 'stone'].sort((a, b) => me.resources[a] - me.resources[b])[0];
+  const market = `<div class="supply market"><div><b>Market</b> <small>· once a day</small><br><span class="from">Swap ${me.tradeRate || 3} of one supply for 1 of another, up to ${me.tradeMax || 30} at a time.</span></div>` +
+    (me.tradeReady === false ? '<div class="rate">The market has traded with you today. Come back after dawn.</div>'
+      : `<div class="trade">Give <select id="trade-give">${opt(rich)}</select> for <input id="trade-n" type="number" min="1" max="${me.tradeMax || 30}" value="10" inputmode="numeric" aria-label="How many to get"> <select id="trade-get">${opt(poor === rich ? 'stone' : poor)}</select> <button id="trade-go" type="button">Swap</button></div><div class="rate" id="trade-note"></div>`) + '</div>';
+  $('supplies-rows').innerHTML = (me.hungry ? '<p class="msg err">Your food has run out and your villagers have stopped work. Put more of them on the fields, or swap for food at the market below.</p>' : '') + quick + rows + market;
   $('supplies-status').innerHTML = `<b>${me.idle}</b> of ${me.villagers} villagers free · <b>${me.movesLeft}</b> ${me.movesLeft === 1 ? 'move' : 'moves'} left today.` +
     (me.idle < 1 ? ' Need more hands? Recruit villagers with food.' : '');
-  $('supplies-rows').querySelectorAll('button').forEach((b) => {
+  if ($('trade-go')) {
+    const note = () => {
+      const n = Math.max(1, Math.min(me.tradeMax || 30, Math.floor(Number($('trade-n').value) || 0))), give = $('trade-give').value, get = $('trade-get').value, cost = n * (me.tradeRate || 3);
+      $('trade-note').textContent = give === get ? 'Pick two different supplies.' : `${cost} ${RES_LABEL[give].toLowerCase()} for ${n} ${RES_LABEL[get].toLowerCase()}. You have ${Math.floor(me.resources[give])} ${RES_LABEL[give].toLowerCase()}.`;
+      $('trade-go').disabled = give === get || me.resources[give] < cost;
+      return { give, get, amount: n };
+    };
+    for (const id of ['trade-give', 'trade-get', 'trade-n']) $(id).oninput = note;
+    note();
+    $('trade-go').onclick = async () => {
+      try { me = await api('/api/trade', note()); play('ui'); say($('supplies-msg'), 'Swapped at the market.'); renderSupplies(); renderHud(); }
+      catch (e) { say($('supplies-msg'), e.message, true); }
+    };
+  }
+  $('supplies-rows').querySelectorAll('.supply:not(.market) button, #supply-quick').forEach((b) => {
     b.onclick = async () => {
       try {
         me = await api('/api/gather/resource', { res: b.dataset.r, villagers: Number(b.dataset.n) });

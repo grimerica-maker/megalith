@@ -28,6 +28,7 @@ for (const k of ['crack1', 'crack2', 'debrisstone1', 'debrisstone2', 'debrisston
 const WOODEN = new Set(['wall_timber', 'workshop', 'granary', 'home']);
 const chunkOf = (kind, n) => `debris${WOODEN.has(kind) ? 'wood' : 'stone'}${1 + (n % 3)}`;
 let wear = new Map();      // id -> 1 cracked, 2 badly broken
+let plainBolt = false;     // fire the last shot as a boulder and keep the orichalcum
 const RAID_VIEW = { x0: -19.5, x1: 13.5 }; // world metres shown across the screen in a raid
 const STRIKE_VIEW = { x0: -6.5, x1: 18.5 };  // and when a disaster strikes a settlement: the sea, the plot, and beyond
 const STRIKE_VIEW_TALL = { x0: -3, x1: 15 };   // on an upright phone, closer in
@@ -576,16 +577,27 @@ function renderHud() {
   // The five shots in order, as little icons: spent ones faded, the loaded one lit up, with what it is good for.
   const ICON = { boulder: '●', firepot: '✹', bolt: '➶' };
   const strip = (raid.order || []).map((a, i) => `<i class="ammo ${a}${i < raid.shotsFired ? ' spent' : i === raid.shotsFired && raid.status === 'live' ? ' next' : ''}" title="${raid.ammo[a].label}">${ICON[a] || '●'}</i>`).join('');
+  // The last shot is the orichalcum bolt, if you have the orichalcum and want to spend it. Otherwise a boulder.
+  const boltNext = raid.status === 'live' && raid.nextAmmo === 'bolt';
+  if (boltNext && (raid.ore || 0) < (raid.boltOre || 1)) plainBolt = true;
+  const loaded = boltNext && plainBolt ? 'boulder' : raid.nextAmmo;
   $('raid-ammo').innerHTML = `<span class="ammo-strip">${strip}</span> ` + (raid.status === 'live' && raid.nextAmmo
-    ? `<b>${raid.ammo[raid.nextAmmo].label}</b>: ${raid.ammo[raid.nextAmmo].note}`
+    ? `<b>${raid.ammo[loaded].label}</b>: ${raid.ammo[loaded].note}` +
+      (boltNext ? ((raid.ore || 0) >= (raid.boltOre || 1)
+        ? ` <button id="bolt-toggle" class="link" type="button">${plainBolt ? `Use the bolt instead (${raid.boltOre || 1} orichalcum, you have ${raid.ore})` : `Costs ${raid.boltOre || 1} orichalcum (you have ${raid.ore}). Use a boulder instead`}</button>`
+        : ' <small>(no orichalcum for the bolt)</small>') : '')
     : raid.status === 'live' ? `${left} shots left` : raid.catapultHp <= 0 ? 'Your catapult was wrecked by their towers.' : left > 0 ? 'You pulled back with what you had taken.' : 'All shots fired.');
+  if ($('bolt-toggle')) $('bolt-toggle').onclick = () => { plainBolt = !plainBolt; renderHud(); };
+  // Retreating keeps the loot; a wrecked catapult loses it all. Say how close that is.
+  $('raid-retreat').textContent = raid.catapultHp <= 5 ? 'Retreat and take the loot (your catapult is nearly wrecked)' : 'Retreat and take the loot';
   $('raid-retreat').classList.toggle('hidden', replayMode || raid.status !== 'live');
   $('raid-controls').classList.toggle('hidden', replayMode || raid.status !== 'live');
   $('raid-close').classList.toggle('hidden', !replayMode && raid.status === 'live');
   if (raid.status === 'done' && raid.result && !replayMode) {
     const r = raid.result;
     const loot = Object.entries(r.loot).filter(([, n]) => n > 0).map(([k, n]) => `${n} ${k === 'ore' ? 'orichalcum' : k}`).join(', ') || 'nothing';
-    $('raid-msg').textContent = `Raid over. ${r.buildingsLost} buildings down${r.bannerDown ? ', banner toppled' : ''}. Loot: ${loot}.` +
+    $('raid-msg').textContent = r.wrecked ? `Raid over. ${r.buildingsLost} buildings down, but your catapult was wrecked: your raiders ran home with nothing.`
+      : `Raid over. ${r.buildingsLost} buildings down${r.bannerDown ? ', banner toppled' : ''}. Loot: ${loot}.` +
       (r.secret ? ` In the inner room: a sealed text, "${r.secret.title}". It is in your Codex under Fragments.` : '');
     showResult(r);
   } else $('raid-result').classList.add('hidden');
@@ -594,15 +606,15 @@ function renderHud() {
 // The end of a raid, as a card: how it went, what you carried off.
 function showResult(r) {
   const el = $('raid-result');
-  play(r.bannerDown ? 'success' : Object.values(r.loot || {}).some((n) => n > 0) ? 'loot' : 'fail');
-  const grade = r.bannerDown ? ['Banner toppled!', 'win'] : r.buildingsLost >= 6 ? ['A heavy blow', 'good'] : r.buildingsLost >= 1 ? ['Some damage', 'ok'] : ['They held', 'bad'];
+  play(r.wrecked ? 'fail' : r.bannerDown ? 'success' : Object.values(r.loot || {}).some((n) => n > 0) ? 'loot' : 'fail');
+  const grade = r.wrecked ? ['Catapult wrecked', 'bad'] : r.bannerDown ? ['Banner toppled!', 'win'] : r.buildingsLost >= 6 ? ['A heavy blow', 'good'] : r.buildingsLost >= 1 ? ['Some damage', 'ok'] : ['They held', 'bad'];
   const RES = { stone: 'Stone', timber: 'Timber', food: 'Food', ore: 'Orichalcum' };
   const items = Object.entries(r.loot).filter(([, n]) => n > 0).map(([k, n]) => `<span class="loot"><b>+${n}</b> ${RES[k] || k}</span>`).join('') || '<span class="loot">nothing</span>';
   el.innerHTML = `<div class="grade ${grade[1]}">${grade[0]}</div>` +
-    `<p>${r.buildingsLost} ${r.buildingsLost === 1 ? 'building' : 'buildings'} down${r.catapultHp <= 0 ? ' before their towers wrecked your catapult' : ''}.</p>` +
-    `<div class="loots">${items}</div>` +
+    `<p>${r.buildingsLost} ${r.buildingsLost === 1 ? 'building' : 'buildings'} down${r.catapultHp <= 0 ? ' before their defenders wrecked your catapult' : ''}.</p>` +
+    (r.wrecked ? '<p class="tip">Your raiders ran home with nothing, and the catapult has to be rebuilt: 30 timber more on your next raid. Retreat while it still stands and you keep what you took.</p>' : `<div class="loots">${items}</div>`) +
     (r.secret ? `<p class="secret">In the inner room you found a sealed text: <b>${r.secret.title}</b>. Read it in the Codex, under Fragments.</p>` : '') +
-    (r.bannerDown ? '' : `<p class="tip">${r.buildingsLost ? 'Tip: their banner stands at the back. A higher angle drops stones behind the walls.'
+    (r.bannerDown || r.wrecked ? '' : `<p class="tip">${r.buildingsLost ? 'Tip: their banner stands at the back. A higher angle drops stones behind the walls.'
       : 'Tip: watch the cross where each stone lands and the note under it ("short", "over"), then nudge the power a few points at a time.'}</p>`) +
     `<button id="raid-done">Back to the island</button>` +
     '<button id="raid-next" class="secondary">Find another stronghold</button>';
@@ -814,6 +826,7 @@ function show(r, replay) {
   raid.icons = raid.icons || {};
   replayMode = replay;
   gone = new Set(replay ? [] : r.destroyed);
+  plainBolt = false;
   wear = new Map(replay ? [] : Object.entries(r.wear || {}).map(([k, v]) => [Number(k), v]));
   setPoses(replay ? {} : r.poses);
   burning = new Set(); proj = null; puffs = []; arrows = []; aim = null; parts = []; shake = 0; lastShot = null; lastLand = null; engineStone = null; camera.z = 1; camera.target = 1; showSetting();
@@ -881,12 +894,13 @@ async function fire() {
   lastShot = shot;
   busy = true;
   try {
-    raid.currentAmmo = raid.nextAmmo;
+    const plain = raid.nextAmmo === 'bolt' && plainBolt;
+    raid.currentAmmo = plain ? 'boulder' : raid.nextAmmo;
     play('fire');
     kickAt = performance.now(); shake = calm ? 0 : Math.max(shake, 3);
     for (let k = 0; k < 8; k++) parts.push({ x: raid.catapult.x + (Math.random() - 0.5) * 1.6, y: 0.15, vx: (Math.random() - 0.5) * 2.5, vy: 0.3 + Math.random() * 0.8, life: 1, size: 0.35 + Math.random() * 0.3, color: 'dust', grav: 0 });
     settleFx();
-    const r = await api('/api/raid/shoot', { id: raid.id, angle: shot.angle, power: shot.power });
+    const r = await api('/api/raid/shoot', { id: raid.id, angle: shot.angle, power: shot.power, plain });
     const before = gone.size;
     await playRecord(r.shot);
     if (r.destroyed.length > before) play('hit'); else play('knock');

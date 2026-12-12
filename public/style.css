@@ -564,3 +564,19 @@ table.forecast td { padding: 4px; border-bottom: 1px solid rgba(255,255,255,.07)
 table.forecast .unknown { color: #8a7f70; font-style: italic; }
 table.forecast .you { color: #e8835f; }
 table.forecast tr.flood td { color: #f0c0a0; }
+
+/* Repairs, bracing, hunger, the market */
+.plot-fix { display: grid; gap: 6px; margin: 6px 0; }
+.plot-fix:empty { display: none; }
+.plot-grid > div.braced { position: relative; box-shadow: inset 0 0 0 2px #d9b24c, inset 0 0 0 3px rgba(60,35,10,.8); }
+.plot-grid > div.braced::after { content: '⛓'; position: absolute; right: 1px; bottom: -1px; font-size: 9px; color: #f0d27a; text-shadow: 0 0 2px #000; }
+.plot-grid > div.fell { background-size: cover; opacity: .32; filter: grayscale(.7); outline: 1px dashed rgba(240,210,122,.7); outline-offset: -2px; }
+#res span.hungry b { color: #ff8a6a; }
+#res small.inc.hungry { color: #ff8a6a; font-weight: bold; }
+#res small.inc.neg { color: #f0b08a; }
+.supply.market .trade { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 6px; grid-column: 1 / -1; }
+.supply.market select, .supply.market input { background: #2a211b; color: inherit; border: 1px solid rgba(217,178,76,.5); border-radius: 6px; padding: 6px; font: inherit; }
+.supply.market input { width: 4.2em; }
+.flood-facts { list-style: none; padding: 0; margin: 6px 0 10px; display: grid; gap: 3px; }
+.flood-facts li::before { content: '✓ '; color: #8fd08a; }
+.flood-facts li.no::before { content: '✗ '; color: #e8835f; }
