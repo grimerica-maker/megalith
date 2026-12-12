@@ -646,3 +646,24 @@ Replay of the ten styles under these rules: scholar 1st Unbroken 504, guided new
 raider 3rd Survived, sharp raider 3rd Survived, turtle 6th Unbroken, megalith zealot 6th Survived (no vault),
 stone rusher 8th Survived (no vault: never reads a myth), town builder 8th Survived, least effort 8th Survived,
 casual 8th Scattered (wall one column short). Stores at the limit: 0 days for the hauling styles.
+
+# Round 5: the known gameplay problems, biggest first (Dec 13)
+- Raid aiming: the cross (now with a stake and "N m short/long") marks where the stone first hit the ground, not where it
+  rolled to; past the edge of the view an arrow at the edge says so. The close-up no longer copies the marker.
+- Computer players raid: back at whoever raided them (once per raid, within 2 days), the Priesthood (steady every 3rd
+  day, strong every other day), and strong ones the richest rival House every 3rd day. No human is hit twice by
+  computer players in one day. Fix: humans in a game could never be raided (the new-player shield read the game clock).
+- Cataclysms at each quarter of the season (days 7, 14, 21 of a game; 21, 42, 63 on the island) fall on every House,
+  two rungs stronger. They take a sixth to two fifths of every store above what granaries keep (50 each per standing
+  granary; a seed vault keeps all food), and villagers with no roof (hut 4, home 2, shelter 6; never below 3).
+  Games now have a disaster every 3 days, none the day either side of a cataclysm. Games begun before keep their calendar.
+- Joining a game puts the island settlement away whole; leaving the game (or Back to the island on the home page)
+  restores it, and the island's clock catches up.
+- A newcomer in a live game gets three short Keeper lessons (what a 75-second day means, build, go) instead of the
+  island's seven. Crew income is shown per day everywhere.
+- Small fixes: pinch-zoom keeps the point between the fingers under them and doesn't jump when a finger lifts; small text
+  on buttons is 5:1 contrast; ⚔ opens a raid list (strongholds and rival settlements, the ones you can raid first,
+  with towers, buildings, banner and how full their stores look, or why not).
+- Replayed the 10 styles: scholar 1st Unbroken 504, guided newcomer 2nd Unbroken 449, sharp raider 2nd/5th, raider 5th,
+  turtle 6th Unbroken, zealot 6th, stone rusher 7th, casual 7th, town builder 8th, least effort 8th Scattered.
+  Last place in 2 of 10 (was 4). Still open: raid loot has no carry limit.
