@@ -240,6 +240,18 @@ def next_free_time(account_id, kind, after):
     return after + 86400
 
 
+def youtube_by_hand():
+    """Until YouTube's API audit passes, its uploads would be locked private, so YouTube clips wait for an upload by hand."""
+    return not store.get("youtube_auto", False)
+
+
+def hold_youtube():
+    """Turn any YouTube post that is waiting to go out into one for upload by hand."""
+    if youtube_by_hand():
+        store.run("UPDATE posts SET status = 'manual', result = '' WHERE status = 'scheduled' AND account_id IN "
+                  "(SELECT id FROM accounts WHERE platform = 'youtube')")
+
+
 def schedule_clip(clip_id, account_ids):
     clip = store.one("SELECT * FROM clips WHERE id = ?", clip_id)
     for aid in account_ids:
@@ -247,6 +259,7 @@ def schedule_clip(clip_id, account_ids):
             continue
         due = next_free_time(aid, clip["kind"], store.now())
         store.run("INSERT INTO posts (clip_id, account_id, due_at) VALUES (?, ?, ?)", clip_id, aid, due)
+    hold_youtube()
     store.run("UPDATE clips SET status = 'approved' WHERE id = ?", clip_id)
 
 
@@ -254,6 +267,7 @@ def schedule_clip(clip_id, account_ids):
 def poster(public_url_for):
     while True:
         try:
+            hold_youtube()
             due = store.q("SELECT * FROM posts WHERE status = 'scheduled' AND due_at <= ? ORDER BY due_at LIMIT 5", store.now())
             for post in due:
                 post_one(post, public_url_for)
@@ -268,6 +282,9 @@ def post_one(post, public_url_for):
     acc = store.one("SELECT * FROM accounts WHERE id = ?", post["account_id"])
     if not clip or not acc or not Path(clip["file"]).exists():
         store.run("UPDATE posts SET status = 'failed', result = ? WHERE id = ?", "The clip or the account is gone.", post["id"])
+        return
+    if acc["platform"] == "youtube" and youtube_by_hand():
+        store.run("UPDATE posts SET status = 'manual' WHERE id = ?", post["id"])
         return
     store.run("UPDATE posts SET status = 'posting', tries = tries + 1 WHERE id = ?", post["id"])
     try:
@@ -297,7 +314,7 @@ def cleanup():
     for c in store.q("""SELECT c.* FROM clips c WHERE c.file != '' AND (
                           (c.status = 'skipped' AND c.created_at < ?) OR
                           (c.status = 'approved' AND NOT EXISTS (SELECT 1 FROM posts p WHERE p.clip_id = c.id AND
-                             (p.status IN ('scheduled', 'posting') OR p.posted_at > ?))))""", old, old):
+                             (p.status IN ('scheduled', 'posting', 'manual') OR p.posted_at > ?))))""", old, old):
         try:
             Path(c["file"]).unlink()
         except FileNotFoundError:

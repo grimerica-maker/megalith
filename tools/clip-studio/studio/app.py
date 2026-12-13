@@ -95,8 +95,9 @@ table{width:100%;border-collapse:collapse;font-size:14px}td,th{border-bottom:1px
 
 def page(title, body, on=""):
     nav = "".join(f'<a href="{u}" class="{"on" if on == k else ""}">{t}</a>' for k, u, t in
-                  [("home", "/", "Episodes"), ("upload", "/upload", "Upload"), ("schedule", "/schedule", "Schedule"),
-                   ("setup", "/setup", "Setup")])
+                  [("home", "/", "Episodes"), ("upload", "/upload", "Upload"), ("schedule", "/schedule", "Schedule")]
+                  + ([("youtube", "/youtube", "YouTube uploads")] if pipeline.youtube_by_hand() else [])
+                  + [("setup", "/setup", "Setup")])
     return HTMLResponse(f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{E(title)} · Clip Studio</title><style>{CSS}</style></head><body><header><b>Clip Studio</b>{nav}</header><main>{body}</main></body></html>""")
 
@@ -212,6 +213,13 @@ Anthropic's Claude API only to choose clip times.</p>
 <h2>Removing access</h2><p>Access can be removed at any time from Google Account permissions
 (myaccount.google.com/permissions) or Facebook's Business Integrations settings; the stored tokens then stop working.
 To ask for any stored data to be deleted, email <a style="color:var(--gold)" href="mailto:{CONTACT}">{CONTACT}</a>.</p>
+<h2>YouTube API Services</h2><p>Clip Studio uses YouTube API Services to upload videos to the owner's YouTube channels.
+By connecting a YouTube channel you agree to be bound by the
+<a style="color:var(--gold)" href="https://www.youtube.com/t/terms">YouTube Terms of Service</a>, and Google's handling of data is
+described in the <a style="color:var(--gold)" href="https://policies.google.com/privacy">Google Privacy Policy</a>.
+Clip Studio stores only the channel's ID, name and access token; it does not store or share any other YouTube data.
+You can revoke Clip Studio's access at any time at
+<a style="color:var(--gold)" href="https://security.google.com/settings/security/permissions">Google's security settings page</a>.</p>
 <p>Clip Studio's use of information received from Google APIs adheres to the Google API Services User Data Policy,
 including the Limited Use requirements.</p></div>""")
 
@@ -220,7 +228,7 @@ including the Limited Use requirements.</p></div>""")
 def terms():
     return public("Terms", f"""<h1>Terms</h1><div class="card">
 <p>Clip Studio is a private tool for Grimerica's own accounts and is provided as is, with no service offered to others.
-Use of YouTube through it is also subject to the YouTube Terms of Service (youtube.com/t/terms).
+Use of YouTube through it is also subject to the <a style="color:var(--gold)" href="https://www.youtube.com/t/terms">YouTube Terms of Service</a>.
 Questions: <a style="color:var(--gold)" href="mailto:{CONTACT}">{CONTACT}</a>.</p></div>""")
 
 
@@ -264,6 +272,13 @@ def setup(msg: str = "", err: str = ""):
 
     note = (f'<div class="card ok">{E(msg)}</div>' if msg else "") + (f'<div class="card bad">{E(err)}</div>' if err else "")
     s = store.get("slots", {"short": ["09:00", "13:00", "18:00"], "long": ["11:00"]})
+    auto_on = bool(store.get("youtube_auto", False))
+    youtube_mode = (
+        '<form method="post" action="/setup/youtube-mode"><label>YouTube uploads</label><select name="auto">'
+        f'<option value="0" {"" if auto_on else "selected"}>By hand, from the YouTube uploads page (until the audit passes)</option>'
+        f'<option value="1" {"selected" if auto_on else ""}>Automatic: YouTube says the audit passed</option></select>'
+        "<p class=\"muted\">Videos uploaded by an app that hasn't passed YouTube's API audit are locked private with no appeal, "
+        'so leave this on "By hand" until YouTube emails that the audit passed.</p><button class="ghost">Save</button></form>')
     body = f"""<h1>Setup</h1>{note}
 <p class="muted">Work down the steps once. Everything is saved on this server only. You can come back any time to add a channel or a Page.</p>
 {step(1, have_claude, "Claude picks the clips", f'''
@@ -286,7 +301,8 @@ you'll just see a "Google hasn't verified this app" notice when connecting: clic
 <form method="post" action="/setup/google"><label>Client ID</label><input name="client_id" value="{E(g.get("client_id", ""))}">
 <label>Client secret {"(saved)" if g.get("client_secret") else ""}</label><input name="client_secret" type="password" autocomplete="off">
 <button>Save Google key</button></form></details>
-{'<a class="btn" href="/connect/google">Connect a YouTube channel</a><p class="muted">Do this once per channel (Grimerica, Outlawed, Eh List). When Google asks, pick the channel, not just the account.</p>' if g.get("client_id") else ""}''')}
+{'<a class="btn" href="/connect/google">Connect a YouTube channel</a><p class="muted">Do this once per channel (Grimerica, Outlawed, Eh List). When Google asks, pick the channel, not just the account.</p>' if g.get("client_id") else ""}
+{youtube_mode}''')}
 {step(3, bool(fb), "Facebook Pages and Instagram", f'''
 <p>Facebook: {acct_list(fb)}<br>Instagram: {acct_list(ig)}</p>
 <details {"open" if not m.get("app_id") else ""}><summary><b>First time only: make a Meta app</b></summary><ol>
@@ -297,8 +313,10 @@ Name it "Clip Studio". When asked for a use case, pick <b>Manage everything on y
 <b>Manage messaging and content on Instagram</b> if it offers it. Connect it to your business portfolio if asked.</li>
 <li>In the app, under <b>Facebook Login for Business → Settings</b>, add this to <b>Valid OAuth Redirect URIs</b>:
 <span class="copy">{E(meta_redirect)}</span> and save.</li>
-<li>Under <b>App settings → Basic</b>, copy the <b>App ID</b> and <b>App secret</b> into the boxes below. Leave the app in
-Development mode: that's enough for your own Pages, with no review.</li></ol>
+<li>Under <b>App settings → Basic</b>, set the Privacy policy and Terms of Service links to
+<span class="copy">{E(BASE_URL)}/privacy</span> and <span class="copy">{E(BASE_URL)}/terms</span>, pick a category and save.
+Copy the <b>App ID</b> and <b>App secret</b> into the boxes below.</li>
+<li>Click <b>Publish</b> in the app's menu and publish it. While it is in Development mode, its posts are seen only by you.</li></ol>
 <form method="post" action="/setup/meta"><label>App ID</label><input name="app_id" value="{E(m.get("app_id", ""))}">
 <label>App secret {"(saved)" if m.get("app_secret") else ""}</label><input name="app_secret" type="password" autocomplete="off">
 <button>Save Meta app</button></form></details>
@@ -610,11 +628,19 @@ def _maybe_done(eid):
         store.set_episode(eid, status="done", note="Every clip is approved or skipped.")
 
 
+def safe_name(title, n=None):
+    keep = "".join(ch if ch.isalnum() or ch in " -_" else " " for ch in title)
+    keep = " ".join(keep.split())[:80] or "clip"
+    return f"{n:02d} {keep}" if n is not None else keep
+
+
 @app.get("/clip/{cid}.mp4")
-def clip_file(cid: int):
-    c = store.one("SELECT file FROM clips WHERE id = ?", cid)
+def clip_file(cid: int, dl: int = 0):
+    c = store.one("SELECT file, title FROM clips WHERE id = ?", cid)
     if not c or not c["file"] or not Path(c["file"]).exists():
         return PlainTextResponse("gone", 404)
+    if dl:
+        return FileResponse(c["file"], media_type="video/mp4", filename=safe_name(c["title"]) + ".mp4")
     return FileResponse(c["file"], media_type="video/mp4")
 
 
@@ -636,11 +662,12 @@ def media(cid: int, exp: int, sig: str):
 def schedule():
     rows = store.q("""SELECT p.*, c.title, c.kind, a.name AS acc, a.platform FROM posts p JOIN clips c ON c.id = p.clip_id
                       JOIN accounts a ON a.id = p.account_id ORDER BY CASE p.status WHEN 'failed' THEN 0 WHEN 'posting' THEN 1
-                      WHEN 'scheduled' THEN 2 ELSE 3 END, p.due_at LIMIT 300""")
+                      WHEN 'manual' THEN 2 WHEN 'scheduled' THEN 2 ELSE 3 END, p.due_at LIMIT 300""")
 
     def row(p):
         st = {"scheduled": "Scheduled", "posting": "Posting now", "posted": "<span class=ok>Posted</span>",
-              "failed": "<span class=bad>Failed</span>"}[p["status"]]
+              "failed": "<span class=bad>Failed</span>",
+              "manual": '<a href="/youtube">Upload by hand</a>'}[p["status"]]
         extra = ""
         if p["status"] == "failed":
             extra = f'<form method="post" action="/post/{p["id"]}/retry" style="display:inline"><button class="ghost">Retry</button></form>'
@@ -662,8 +689,81 @@ def post_action(pid: int, action: str):
     elif action == "now":
         store.run("UPDATE posts SET due_at = ? WHERE id = ? AND status = 'scheduled'", store.now(), pid)
     elif action == "cancel":
-        store.run("DELETE FROM posts WHERE id = ? AND status = 'scheduled'", pid)
+        store.run("DELETE FROM posts WHERE id = ? AND status IN ('scheduled', 'manual')", pid)
+    elif action == "uploaded":
+        store.run("UPDATE posts SET status = 'posted', result = 'Uploaded by hand', posted_at = ? WHERE id = ? AND status = 'manual'",
+                  store.now(), pid)
+        return go("/youtube")
+    elif action == "auto" and not pipeline.youtube_by_hand():
+        store.run("UPDATE posts SET status = 'scheduled', due_at = ? WHERE id = ? AND status = 'manual'", store.now(), pid)
     return go("/schedule")
+
+
+# ------------------------------------------------------------------ YouTube by hand (until YouTube's API audit passes)
+def _manual(aid=None):
+    sql = """SELECT p.*, c.title, c.description, c.kind, c.file, a.name AS acc FROM posts p JOIN clips c ON c.id = p.clip_id
+             JOIN accounts a ON a.id = p.account_id WHERE p.status = 'manual' AND a.platform = 'youtube'"""
+    return store.q(sql + (" AND a.id = ?" if aid else "") + " ORDER BY a.name, p.due_at", *([aid] if aid else []))
+
+
+def _manual_item(i, p):
+    dl = (f'<a class="btn ghost" href="/clip/{p["clip_id"]}.mp4?dl=1">Download</a>' if p["file"]
+          else '<span class="muted">File already deleted.</span>')
+    return (f'<div class="card" style="background:#1b140f"><b>{i}. {E(p["title"])}</b> '
+            f'<span class="pill">{"Short" if p["kind"] == "short" else "Long"}</span>'
+            f'<span class="pill">Suggested: {when(p["due_at"])}</span>'
+            f'<label>Title</label><input readonly value="{E(p["title"])}" onclick="this.select()">'
+            f'<label>Description</label><textarea readonly onclick="this.select()">{E(p["description"])}</textarea>{dl}'
+            f'<form method="post" action="/post/{p["id"]}/uploaded" style="display:inline"><button>Mark uploaded</button></form>'
+            f'<form method="post" action="/post/{p["id"]}/cancel" style="display:inline"><button class="ghost">Don\'t post</button></form></div>')
+
+
+@app.get("/youtube")
+def youtube_page():
+    groups = {}
+    for p in _manual():
+        groups.setdefault((p["account_id"], p["acc"]), []).append(p)
+    cards = []
+    for (aid, name), posts in groups.items():
+        items = "".join(_manual_item(i, p) for i, p in enumerate(posts, 1))
+        cards.append(f'<div class="card"><h2>{E(name)}: {len(posts)} to upload</h2>'
+                     f'<a class="btn" href="/youtube/{aid}.zip">Download all {len(posts)} (zip, with titles.txt)</a>{items}</div>')
+    intro = ('<div class="card"><p>YouTube locks videos uploaded by new, unaudited apps to private, so until Clip Studio passes '
+             "YouTube's audit, its YouTube clips wait here for you. Download them, drag them into "
+             '<a href="https://studio.youtube.com" target="_blank">YouTube Studio</a>, paste the titles and descriptions, and '
+             'schedule them for the suggested times. Then click <b>Mark uploaded</b>. Facebook and Instagram still post on their own.</p>'
+             '<p class="muted">When the audit passes, switch on automatic uploads at the bottom of Setup step 2.</p></div>')
+    empty = '<div class="card muted">Nothing waiting. New YouTube clips show up here once you approve them.</div>'
+    return page("YouTube uploads", f"<h1>YouTube uploads</h1>{intro}{''.join(cards) or empty}", "youtube")
+
+
+@app.get("/youtube/{aid}.zip")
+def youtube_zip(aid: int):
+    import tempfile
+    import zipfile
+    from starlette.background import BackgroundTask
+    posts = [p for p in _manual(aid) if p["file"] and Path(p["file"]).exists()]
+    if not posts:
+        return go("/youtube")
+    tmp = tempfile.NamedTemporaryFile(suffix=".zip", delete=False, dir=str(store.DATA))
+    tmp.close()
+    notes = []
+    with zipfile.ZipFile(tmp.name, "w", zipfile.ZIP_STORED) as z:
+        for i, p in enumerate(posts, 1):
+            name = safe_name(p["title"], i) + ".mp4"
+            z.write(p["file"], name)
+            notes.append(f"{name}\nSuggested time: {when(p['due_at'])}\nTitle: {p['title']}\nDescription:\n{p['description']}\n")
+        z.writestr("titles.txt", ("\n" + "-" * 40 + "\n").join(notes))
+    return FileResponse(tmp.name, media_type="application/zip", filename=safe_name(posts[0]["acc"]) + " uploads.zip",
+                        background=BackgroundTask(os.unlink, tmp.name))
+
+
+@app.post("/setup/youtube-mode")
+def setup_youtube_mode(auto: str = Form("")):
+    store.put("youtube_auto", auto == "1")
+    pipeline.hold_youtube()
+    return go("/setup?msg=" + quote_plus("YouTube clips now upload automatically." if auto == "1" else
+                                          "YouTube clips now wait on the YouTube uploads page."))
 
 
 # ------------------------------------------------------------------ start the background threads
