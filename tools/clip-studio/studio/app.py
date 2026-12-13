@@ -64,7 +64,7 @@ def _pw_ok(pw):
 
 @app.middleware("http")
 async def guard(req: Request, call_next):
-    open_paths = ("/login", "/first", "/media/", "/robots.txt", "/health", "/oauth/")
+    open_paths = ("/login", "/first", "/media/", "/robots.txt", "/health", "/oauth/", "/about", "/privacy", "/terms")
     if not any(req.url.path.startswith(p) for p in open_paths) and not signed_in(req):
         return RedirectResponse("/first" if not store.get("password") else "/login", 303)
     return await call_next(req)
@@ -171,7 +171,57 @@ def health():
 @app.get("/robots.txt")
 def robots():
     # Facebook's fetcher must be allowed to read the clip files it is given.
-    return PlainTextResponse("User-agent: facebookexternalhit\nAllow: /media/\n\nUser-agent: *\nDisallow: /\n")
+    return PlainTextResponse("User-agent: facebookexternalhit\nAllow: /media/\n\n"
+                             "User-agent: *\nAllow: /about\nAllow: /privacy\nAllow: /terms\nDisallow: /\n")
+
+
+# ------------------------------------------------------------------ public pages (Google and Meta ask for these)
+def public(title, body):
+    return HTMLResponse(f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{E(title)} · Clip Studio</title><style>{CSS}</style></head><body><header><b>Clip Studio</b>
+<a href="/about">About</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a></header><main>{body}</main></body></html>""")
+
+
+CONTACT = "darren@grimerica.ca"
+
+
+@app.get("/about")
+def about():
+    return public("About", f"""<h1>Clip Studio</h1><div class="card">
+<p>Clip Studio is a private tool run by Grimerica (Darren Grimes, Alberta, Canada). It turns full episodes of
+The Grimerica Show and Grimerica Outlawed into short clips and posts them to Grimerica's own YouTube channels,
+Facebook Pages and Instagram accounts on a schedule.</p>
+<p>It is not offered to the public. Only Grimerica's own accounts are connected to it.</p>
+<p>Contact: <a style="color:var(--gold)" href="mailto:{CONTACT}">{CONTACT}</a></p></div>""")
+
+
+@app.get("/privacy")
+def privacy():
+    return public("Privacy policy", f"""<h1>Privacy policy</h1><div class="card">
+<p>Last updated December 13, 2026.</p>
+<h2>Who runs it</h2><p>Clip Studio is a private tool run by Grimerica (Darren Grimes) for posting Grimerica's own videos.
+It is used only by its owner.</p>
+<h2>What it uses from Google, Facebook and Instagram</h2>
+<p>When the owner connects an account, Clip Studio receives an access token from that service. It uses it only to:
+upload videos to the owner's YouTube channels (YouTube Data API, youtube.upload scope) and read the channel's name;
+publish videos to the owner's Facebook Pages and to the Instagram accounts linked to them, and read their names.</p>
+<p>It does not read, store or share anyone's personal information, subscribers, viewers, comments or messages.</p>
+<h2>What it keeps</h2><p>Tokens, video files and posting history are stored on the owner's own server only. Video files are deleted
+after 14 days. Nothing is sold, shared with third parties or used for advertising. Episode transcripts and a few still frames are sent to
+Anthropic's Claude API only to choose clip times.</p>
+<h2>Removing access</h2><p>Access can be removed at any time from Google Account permissions
+(myaccount.google.com/permissions) or Facebook's Business Integrations settings; the stored tokens then stop working.
+To ask for any stored data to be deleted, email <a style="color:var(--gold)" href="mailto:{CONTACT}">{CONTACT}</a>.</p>
+<p>Clip Studio's use of information received from Google APIs adheres to the Google API Services User Data Policy,
+including the Limited Use requirements.</p></div>""")
+
+
+@app.get("/terms")
+def terms():
+    return public("Terms", f"""<h1>Terms</h1><div class="card">
+<p>Clip Studio is a private tool for Grimerica's own accounts and is provided as is, with no service offered to others.
+Use of YouTube through it is also subject to the YouTube Terms of Service (youtube.com/t/terms).
+Questions: <a style="color:var(--gold)" href="mailto:{CONTACT}">{CONTACT}</a>.</p></div>""")
 
 
 # ------------------------------------------------------------------ setup: linking accounts
