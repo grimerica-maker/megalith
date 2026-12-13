@@ -1,0 +1,22 @@
+[Unit]
+Description=Clip Studio: episodes into Shorts, posted to YouTube, Facebook and Instagram
+After=network.target
+
+[Service]
+Type=simple
+User=clipstudio
+WorkingDirectory=/opt/clip-studio
+EnvironmentFile=/etc/clip-studio.env
+ExecStart=/opt/clip-studio/venv/bin/uvicorn studio.app:app --host 127.0.0.1 --port 8090 --proxy-headers --forwarded-allow-ips 127.0.0.1
+Restart=always
+RestartSec=5
+# The game on this server comes first: Clip Studio gets the processor only when the game isn't using it.
+Nice=15
+CPUWeight=20
+IOSchedulingClass=idle
+NoNewPrivileges=true
+ProtectSystem=full
+ReadWritePaths=/var/lib/clip-studio
+
+[Install]
+WantedBy=multi-user.target

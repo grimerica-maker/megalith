@@ -1,0 +1,6 @@
+[Unit]
+Description=Update Clip Studio from the game's copy of the repository
+
+[Service]
+Type=oneshot
+ExecStart=/bin/bash /opt/clip-studio/deploy/update.sh
