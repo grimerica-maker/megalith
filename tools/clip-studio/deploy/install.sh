@@ -3,6 +3,7 @@
 #   sudo bash /opt/megalith/tools/clip-studio/deploy/install.sh
 # Safe to run again: it updates the code and keeps your settings, linked accounts and clips.
 set -euo pipefail
+trap 'echo; echo "Clip Studio install stopped at line $LINENO. Paste the lines above to Claude."' ERR
 SRC="$(cd "$(dirname "$0")/.." && pwd)"
 APP=/opt/clip-studio
 DATA=/var/lib/clip-studio
@@ -37,7 +38,7 @@ echo "== Installing Python packages (a few minutes the first time)"
 IP=$(curl -fsS https://api.ipify.org || hostname -I | awk '{print $1}')
 HOST="studio-${IP//./-}.sslip.io"
 if [ ! -f "$ENVF" ]; then
-  CODE=$(tr -dc 'A-HJ-NP-Z2-9' </dev/urandom | head -c 8)
+  CODE=$(python3 -c "import secrets; print(''.join(secrets.choice('ABCDEFGHJKLMNPQRSTUVWXYZ23456789') for _ in range(8)))")
   cat > "$ENVF" <<EOF
 STUDIO_URL=https://$HOST
 STUDIO_SETUP_CODE=$CODE
