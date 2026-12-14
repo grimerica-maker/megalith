@@ -275,10 +275,10 @@ def setup(msg: str = "", err: str = ""):
     auto_on = bool(store.get("youtube_auto", False))
     youtube_mode = (
         '<form method="post" action="/setup/youtube-mode"><label>YouTube uploads</label><select name="auto">'
-        f'<option value="0" {"" if auto_on else "selected"}>By hand, from the YouTube uploads page (until the audit passes)</option>'
-        f'<option value="1" {"selected" if auto_on else ""}>Automatic: YouTube says the audit passed</option></select>'
-        "<p class=\"muted\">Videos uploaded by an app that hasn't passed YouTube's API audit are locked private with no appeal, "
-        'so leave this on "By hand" until YouTube emails that the audit passed.</p><button class="ghost">Save</button></form>')
+        f'<option value="1" {"selected" if auto_on else ""}>Automatic: Clip Studio uploads at the scheduled times</option>'
+        f'<option value="0" {"" if auto_on else "selected"}>By hand: clips wait on the YouTube uploads page</option></select>'
+        '<p class="muted">Switching to Automatic also puts clips that were waiting for a hand upload back on the schedule; '
+        'any that are overdue go up within a minute.</p><button class="ghost">Save</button></form>')
     body = f"""<h1>Setup</h1>{note}
 <p class="muted">Work down the steps once. Everything is saved on this server only. You can come back any time to add a channel or a Page.</p>
 {step(1, have_claude, "Claude picks the clips", f'''
@@ -728,11 +728,11 @@ def youtube_page():
         items = "".join(_manual_item(i, p) for i, p in enumerate(posts, 1))
         cards.append(f'<div class="card"><h2>{E(name)}: {len(posts)} to upload</h2>'
                      f'<a class="btn" href="/youtube/{aid}.zip">Download all {len(posts)} (zip, with titles.txt)</a>{items}</div>')
-    intro = ('<div class="card"><p>YouTube locks videos uploaded by new, unaudited apps to private, so until Clip Studio passes '
-             "YouTube's audit, its YouTube clips wait here for you. Download them, drag them into "
+    intro = ('<div class="card"><p>YouTube uploads are set to "By hand" in Setup step 2, so YouTube clips wait here for you. '
+             "Download them, drag them into "
              '<a href="https://studio.youtube.com" target="_blank">YouTube Studio</a>, paste the titles and descriptions, and '
              'schedule them for the suggested times. Then click <b>Mark uploaded</b>. Facebook and Instagram still post on their own.</p>'
-             '<p class="muted">When the audit passes, switch on automatic uploads at the bottom of Setup step 2.</p></div>')
+             '<p class="muted">To have Clip Studio upload them itself, switch YouTube uploads to Automatic in Setup step 2.</p></div>')
     empty = '<div class="card muted">Nothing waiting. New YouTube clips show up here once you approve them.</div>'
     return page("YouTube uploads", f"<h1>YouTube uploads</h1>{intro}{''.join(cards) or empty}", "youtube")
 
@@ -761,8 +761,11 @@ def youtube_zip(aid: int):
 @app.post("/setup/youtube-mode")
 def setup_youtube_mode(auto: str = Form("")):
     store.put("youtube_auto", auto == "1")
+    if auto == "1":   # clips waiting for a hand upload go back on the schedule (overdue ones post within a minute)
+        store.run("UPDATE posts SET status = 'scheduled' WHERE status = 'manual' AND account_id IN "
+                  "(SELECT id FROM accounts WHERE platform = 'youtube')")
     pipeline.hold_youtube()
-    return go("/setup?msg=" + quote_plus("YouTube clips now upload automatically." if auto == "1" else
+    return go("/setup?msg=" + quote_plus("YouTube clips now upload automatically, including the ones that were waiting." if auto == "1" else
                                           "YouTube clips now wait on the YouTube uploads page."))
 
 
