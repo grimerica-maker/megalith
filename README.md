@@ -1,3 +1,5 @@
+> **ZIP release 0.5.0-alpha.3 · Keeper raids** Read [DEPLOY.md](DEPLOY.md) first. The old GitHub installer below installs a different build.
+
 # Megalith: Before the Flood
 
 A shared-island browser game. A comet called the Dragon returns every 13,000 years; players decode
