@@ -1,0 +1,31 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {chart,travel} from '../public/routes.js';
+import {openDb} from '../server/db.js';
+import * as game from '../server/game.js';
+import * as civ from '../server/civilization.js';
+const path='UURRRRRUDDDDDRRRDRLUUUUURRRRDD';
+test('Two separate shards and a visit to the inner chamber unlock the heirloom',()=>{
+ const at=p=>travel(chart(false,1),p);
+ assert.ok(at(path).won&&at(path).chamber);
+ assert.equal(at('UURRRRRUDU').bonus,1);
+ assert.equal(at('UURRRRRUDDDDDRRRUU').chamber,false);
+});
+for(const legacy of ['tools','plans'])test('Server validates and pays a single '+legacy+' inheritance',t=>{
+ const db=openDb(':memory:');t.after(()=>db.close());
+ const now=Date.parse('2026-12-11T18:00Z');
+ const id=db.prepare('INSERT INTO players(email,created_at,settled_at) VALUES (?,?,?)').run('dig@example.test',now,now).lastInsertRowid;
+ game.joinHouse(db,id,'Ena','atlas',now);
+ db.prepare('UPDATE players SET timber=80,stone=80 WHERE id=?').run(id);
+ for(const x of [0,1])game.placeBlock(db,id,x,0,'home',now);
+ const me=()=>game.getPlayer(db,id);
+ civ.preserve(db,{...me(),board_id:701},1,'Survived',183,[]);
+ const act=p=>civ.act(db,id,{op:'dig',id:1,path:p,legacy},now);
+ assert.throws(()=>act('UURRRRDDDDRRRRUUUURRRRDD'),/chamber/);
+ const before=me();
+ act(path);
+ assert.equal(me().stone-before.stone,legacy==='tools'?12:0);
+ assert.equal(me().ore-before.ore,legacy==='plans'?4:3);
+ assert.equal(civ.view(db,me(),now).collection.length,2);
+ assert.throws(()=>act(path),/excavation/);
+});
