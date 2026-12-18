@@ -50,16 +50,16 @@ export function preserve(db,p,n,tier,score,cells){
 }
 function ruins(db,p,bid,season){
  // Private games only export their owner's history to that player.
- return db.prepare(`SELECT m.id,m.pid,m.data FROM monuments m WHERE
+ return db.prepare(`SELECT m.id,m.pid,m.season,m.data FROM monuments m WHERE
    NOT (m.board=? AND m.season>=?) AND (m.pid=? OR NOT EXISTS(SELECT 1 FROM rooms WHERE board=m.board))
-   ORDER BY (m.pid=?) DESC,m.id DESC LIMIT 12`).all(bid,season,p.id,p.id).map(r=>({id:r.id,own:r.pid===p.id,...JSON.parse(r.data)}));
+   ORDER BY (m.pid=?) DESC,m.id DESC LIMIT 12`).all(bid,season,p.id,p.id).map(r=>({id:r.id,season:r.season,own:r.pid===p.id,...JSON.parse(r.data)}));
 }
 export function view(db,p,now){
  const {s,bid,season,year,climate}=local(db,p,now);
  const peers=db.prepare('SELECT id,name,house FROM players WHERE COALESCE(board_id,0)=? AND house IS NOT NULL AND npc=0 AND bot=0 AND id<>? ORDER BY id').all(bid,p.id);
  const offers=db.prepare('SELECT * FROM diplomacy WHERE board=? AND season=? AND (sender=? OR receiver=?)').all(bid,season,p.id,p.id);
  const collection=db.prepare('SELECT item FROM artifacts WHERE pid=? ORDER BY rowid DESC').all(p.id).map(x=>x.item);
- return {...s,stageName:stages[s.stage-1],stages,tree,peers,offers,collection,ruins:ruins(db,p,bid,season).map(m=>s.dug.includes(m.id)?m:{id:m.id,name:m.name,house:m.house,own:m.own,buildings:m.buildings}),climate,year,day:gameDay(now)};
+ return {...s,stageName:stages[s.stage-1],stages,tree,peers,offers,collection,ruins:ruins(db,p,bid,season).map(m=>s.dug.includes(m.id)?m:{id:m.id,name:m.name,house:m.house,own:m.own,season:m.season,buildings:m.buildings}),climate,year,day:gameDay(now)};
 }
 function pay(db,p,stone,timber,ore){
  if(p.stone<stone||p.timber<timber||p.ore<ore)fail('Gather the required supplies first.');
@@ -105,19 +105,35 @@ export function act(db,id,b,now){
      useMove(db,p,now);s.visited.push(b.key);
      if(!s.survey.includes(b.key))s.survey.push(b.key);
      const item=site.relic+' · '+climate[0];relic(db,p,item);
-     note='Recovered '+item+' and '+give(db,p,climate[1],climate[2]+trip.bonus)+' '+climate[1]+'.';
+     const requested=climate[2]+trip.bonus,received=give(db,p,climate[1],requested);
+     note='Recovered '+item+' and '+received+' '+climate[1]+'.'
+       +(trip.victories?' Defeated '+trip.victories+(trip.victories===1?' corsair.':' corsairs.'):'')
+       +(received<requested?' Storage limit reached.':'');
    }
  }else if(b.op==='dig'){
    const m=ruins(db,p,bid,season).find(x=>x.id===b.id);
    if(!m||s.dug.includes(m.id)||s.dug.length>=3)fail('No more excavation here this season.');
    const trip=travel(chart(false,m.id,m.buildings),b.path);
    if(!trip?.won)fail('Find all three seals and reach the archive.');
+   if(b.legacy!=null&&(!trip.chamber||!['plans','tools'].includes(b.legacy)))fail('Unlock the inner chamber first.');
    useMove(db,p,now);s.dug.push(m.id);
-   const item=m.name+' · '+m.house+' tablet #'+m.id;
+   const item=m.name+' · '+m.house+' tablet #'+m.id+' · '+m.tier+' · '+m.score+' points · '+stages[m.stage-1];
    relic(db,p,item); note='Unearthed '+item+'.';
-   const inherited=m.tech.filter(k=>tree[k]&&!has(k)&&s.stage>=tree[k][0]&&(!tree[k][1]||has(tree[k][1]))).slice(0,m.archive?2:1);
+   const plans=trip.chamber&&b.legacy!=='tools';
+   const inherited=[];
+   for(let i=0;i<(m.archive?2:1)+Number(plans);i++){
+     const next=m.tech.find(k=>Object.hasOwn(tree,k)&&!has(k)&&!inherited.includes(k)&&s.stage>=tree[k][0]&&(!tree[k][1]||has(tree[k][1])||inherited.includes(tree[k][1])));
+     if(!next)break;
+     inherited.push(next);
+   }
+   if(trip.chamber){
+     const heirloom=(plans?'Architect’s scroll':'Mason’s hammer')+' · '+m.name+' #'+m.id;
+     relic(db,p,heirloom);
+     note+=' '+heirloom+'.';
+     if(!plans)note+=' +'+give(db,p,'stone',12)+' stone.';
+   }
    if(inherited.length){s.tech.push(...inherited);note+=' Recovered '+inherited.map(k=>tree[k][5]).join(' and ')+'.';}
-   if(!inherited.length||trip.bonus)note+=' Recovered '+give(db,p,'ore',trip.bonus+(inherited.length?0:1))+' ore.';
+   if(!inherited.length||trip.bonus)note+=' Recovered '+give(db,p,'ore',trip.bonus+(inherited.length?0:1)+(plans&&inherited.length<=(m.archive?2:1)?1:0))+' ore.';
  }else {
    const peer=db.prepare('SELECT * FROM players WHERE id=? AND COALESCE(board_id,0)=? AND npc=0 AND bot=0 AND house IS NOT NULL').get(Number(b.peer),bid);
    if(!peer||peer.id===id)fail('Choose another player in this game.');
