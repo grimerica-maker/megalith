@@ -878,12 +878,12 @@ function drawWeather(w, h) {
 }
 
 // A gentle animation tick: about 15 frames a second, only while the map is what you're looking at.
-const COVERS = ['exp', 'chat', 'raid', 'myth', 'supplies', 'today', 'codex', 'flood', 'plot', 'goals', 'tablet', 'report'];
+const COVERS = ['deluge', 'exp', 'chat', 'raid', 'myth', 'supplies', 'today', 'codex', 'flood', 'plot', 'goals', 'tablet', 'report'];
 // After a minute with no touch, the island idles at half the frame rate to spare the battery.
 let lastInput = performance.now(), idleTick = 0;
 for (const ev of ['pointerdown', 'keydown', 'wheel']) window.addEventListener(ev, () => { lastInput = performance.now(); }, { passive: true });
 setInterval(() => {
-  if (document.hidden || !world || !islandImage) return;
+  if (document.hidden || document.getElementById('field')?.open || !world || !islandImage) return;
   if (performance.now() - lastInput > 60000 && (idleTick++ % 2)) return;
   if (COVERS.some((id) => { const el = document.getElementById(id); return el && !el.classList.contains('hidden'); })) return;
   requestAnimationFrame(draw);
@@ -3134,7 +3134,7 @@ if (location.hostname === 'localhost') {
 // Keyboard, for players at a computer: Esc closes whatever sheet is open; letters open the main screens.
 //   G gather · S settlement · W sea wall · M myth · R raid list · T today · H home · N minimap · ? Codex · + − zoom · arrows pan
 window.addEventListener('keydown', (e) => {
-  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  if (document.querySelector('dialog[open]') || e.ctrlKey || e.metaKey || e.altKey) return;
   if (e.target.matches('input, textarea')) { if (e.key !== 'Escape') return; e.target.blur(); } // Esc still closes the sheet you're typing in
   if (!$('raid').classList.contains('hidden') || !$('exp').classList.contains('hidden')) {
     if (e.key === 'Escape' && !$('exp').classList.contains('hidden')) $('exp-leave').click();
@@ -3146,6 +3146,7 @@ window.addEventListener('keydown', (e) => {
     return;
   }
   if (!me || !me.house || [...document.querySelectorAll('section.screen')].some((s) => !s.classList.contains('hidden'))) return;
+  if(e.key==='/'&&!$('hud').classList.contains('hidden')){e.preventDefault();$('wayfinder').click();return;}
   const keys = { g: 'btn-gather', s: 'btn-plot', w: 'btn-fortify', m: 'btn-myth', r: 'btn-raid', h: 'go-home', n: 'btn-mini', '?': 'btn-help', '+': 'zoom-in', '=': 'zoom-in', '-': 'zoom-out', t: 'next-text' };
   const pan = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
   if (pan) { e.preventDefault(); cam.x += pan[0] * 80 / cam.zoom; cam.y += pan[1] * 60 / cam.zoom; requestAnimationFrame(draw); return; }
@@ -3165,17 +3166,19 @@ async function guest() {
 $('guest').onclick=guest;
 $('learn').onclick=()=>lesson(1);
 $('skip').onclick=()=>$('lesson').close();
+const dawnTrials=new Map();
 function lesson(step) {
   const modal=$('lesson'), area=$('lesson-step');
   if (!modal.open) modal.showModal();
   area.innerHTML='<small>FIRST DAWN &nbsp; / &nbsp; '+step+' OF 3</small>';
+  area.insertAdjacentHTML('beforeend','<progress max="3" value="'+step+'" aria-label="Lesson progress"></progress>');
   const add=(label,fn)=>{
     const btn=document.createElement('button');
     btn.textContent=label; btn.onclick=fn; area.append(btn);
   };
   if (step===1) {
     area.innerHTML+='<h2>Read the warning</h2><p>On a cracked stone, the Keeper finds three marks.</p><div class="marks">≈ ≈ ≈</div><p>Each ≈ means one block of rising water. How high will the wave be?</p>';
-    add('One block',e=>e.target.textContent='Count all three marks. Try again.');
+    add('One block',e=>{e.target.textContent='Count each mark once. Try again.';e.target.disabled=true;});
     add('Three blocks',()=>lesson(2));
   } else if (step===2) {
     area.innerHTML+='<h2>The shore is exposed</h2><p>You have enough stone for three blocks. Choose a defence and watch the wave hit this practice settlement.</p>';
@@ -3184,12 +3187,16 @@ function lesson(step) {
       try {
         const d=await api('/api/dawn?wall='+Number(wall));
         if (!modal.open || !area.querySelector('button:disabled')) return;
-        modal.close(); demoActive=true;
+        dawnTrials.set(wall,d.lost.length);modal.close(); demoActive=true;
         await raidUI.playStrike(d,icons());
       } catch(e) { demoActive=false; lesson(2); area.append(e.message); }
     });
   } else {
     area.innerHTML+='<h2>Remember the tide</h2><p>A three-block sea wall stops this wave. Taller waves need thicker walls too. In your game, test your defences for free in Settlement.</p>';
+    for(const [wall,n] of dawnTrials){
+      const result=document.createElement('div');result.className='trial-result';
+      result.textContent=(wall?'Coastal wall':'Inland tower')+' · '+n+(n===1?' block lost':' blocks lost');area.append(result);
+    }
     add('Play free',()=>{ modal.close();guest(); });
     add('Try another defence',()=>lesson(2));
   }
@@ -3223,7 +3230,7 @@ function story(el,s,tier,score,title) {
     const b=e.currentTarget;b.disabled=true;
     try {
       const d=await api('/api/strike/'+s.strikeId);
-      d.history=lines;d.saved=s.saved;
+      d.history=lines;d.saved=s.saved;d.survival=s;d.house=me.house;
       returnScreen=el.closest('.screen').id; $(returnScreen).classList.add('hidden');
       await raidUI.playStrike(d,icons());
     } catch { if(returnScreen) $(returnScreen).classList.remove('hidden');returnScreen=null;b.textContent='Replay unavailable'; }
@@ -3256,7 +3263,7 @@ $('council-open').onclick=()=>openCouncil(0);
 $('council-x').onclick=()=>council.close();
 function openCouncil(i){
  if(!me.civ)return;
- tab=i;renderCouncil();council.showModal();
+ tab=i;renderCouncil();council.showModal();council.scrollTop=0;
 }
 function renderCouncil(note=''){
  const c=me.civ, knows=k=>c.tech.includes(k), e=escapeHtml;
@@ -3296,13 +3303,13 @@ function renderCouncil(note=''){
     action(r,knows(key)?'Learned':parent&&!knows(parent)?'Requires '+c.tree[parent][5]:s+' stone · '+t+' timber'+(o?' · '+o+' ore':''),'learn',{key},knows(key)||stage>c.stage||!!parent&&!knows(parent));
    }
  }else if(tab===1){
-   const r=row('<b>Fishing fleet</b> · Sailing opens at stage II. Scout by land or sail to recover a relic and chart the region.<br>');
+   const r=row('<b>Fishing fleet</b> · Sailing opens at stage II. Scout for a full chart or sail through mist. Landing costs one move and earns a relic plus supplies.<br>');
    action(r,c.fished===c.day?'Returns at dawn':'Fish','fish',{},!knows('sail')||c.fished===c.day);
    for(const s of world.shores){
      const r=row('<b>'+s.name+'</b> · '+s.house+'<br>');
      const mapped=c.survey.includes(s.house)||me.house===s.house, visited=c.visited.includes(s.house);
      action(r,mapped?'Charted':'Scout · 1 move','survey',{key:s.house},mapped);
-     button(r,visited?s.relic:'Set sail',()=>explore(chart(true,c.year+world.shores.indexOf(s)),s.name,{op:'sail',key:s.house},claim),visited||!knows('sail'));
+     button(r,visited?s.relic:'Set sail',()=>explore(chart(true,c.year+world.shores.indexOf(s)),s.name,{op:'sail',key:s.house},claim,{house:me.house,mapped,player:me.id,resource:c.climate[1],base:c.climate[2]}),visited||!knows('sail'));
    }
  }else if(tab===2){
    button(row('Alliances prevent raids. Villages exchange 10 for 10 on acceptance. '),'Refresh',()=>send());
@@ -3328,12 +3335,12 @@ function renderCouncil(note=''){
    if(!c.ruins.length)row('After the Flood, records of earlier settlements appear here.');
    for(const m of c.ruins){
      const dug=c.dug.includes(m.id);
-     const r=row('<b>'+e(m.name)+'</b> · '+e(m.house)+(m.own?' · Your dynasty':'')+'<br>');
-     if(!dug)button(r,'Explore ruins',()=>explore(chart(false,m.id,m.buildings),m.name+' · '+m.house,{op:'dig',id:m.id},claim),c.dug.length>=3);
+     const r=row('<b>'+e(m.name)+'</b> · '+e(m.house)+' · Season '+m.season+(m.own?' · Your dynasty':' · Foreign monument')+'<br>');
+     if(!dug)button(r,'Explore ruins',()=>explore(chart(false,m.id,m.buildings),m.name+' · '+m.house,{op:'dig',id:m.id},claim,{house:m.house,buildings:m.buildings,season:m.season,year:c.year,player:me.id}),c.dug.length>=3);
      else{
        r.append(ranks[m.stage]+' · '+m.score+' points · '+m.tier+(m.archive?' · Underground archive':'')+' · '+m.tech.map(k=>c.tree[k][5]).join(', '));
        const ruins=document.createElement('div');ruins.className='remains';
-       for(const [x,y,k] of m.buildings){const img=new Image();img.src='/assets/city/'+k+'.svg';img.style.gridArea=(world.plotH-y)+' / '+(x+1);ruins.append(img);}
+       for(const [x,y,k] of m.buildings){const img=new Image();img.src=cityAsset(m.house,m.stage,k);img.style.gridArea=(world.plotH-y)+' / '+(x+1);ruins.append(img);}
        r.append(ruins);
      }
    }
@@ -3393,3 +3400,50 @@ function drawCoasts(time){
  }
  g.restore();
 }
+
+// Launch existing game actions so costs and prerequisites stay in one place.
+const destinations=[
+ ['Gather','Assign workers and exchange supplies','btn-gather'],
+ ['Settlement','Build and rehearse the Flood','btn-plot'],
+ ['Research','Develop your city and learn Sailing',0],
+ ['Voyages','Explore islands and fight corsairs',1],
+ ['Treaties','Trade or agree a pact',2],
+ ['Ancestors','Explore buried settlements',3],
+ ['Raid','Attack a fortress','btn-raid'],
+ ['Myth','Read today’s warning','btn-myth'],
+ ['House chat','Talk to your allies','btn-chat'],
+ ['Goals','Check your progress','btn-goals'],
+ ['Find home','Centre the map on your plot','go-home'],
+ ['Codex','Rules and keyboard shortcuts','btn-help']
+];
+const actions=$('actions'),filter=actions.querySelector('input');
+function listActions(){
+ const list=actions.querySelector('div');
+ list.replaceChildren();
+ for(const [title,description,target] of destinations){
+  if(!(title+' '+description).toLowerCase().includes(filter.value.trim().toLowerCase()))continue;
+  const b=document.createElement('button'),hint=document.createElement('span');
+  b.textContent=title;hint.textContent=description;b.append(hint);
+  b.disabled=typeof target==='number'?!me.civ:$(target).disabled;
+  b.onclick=()=>{actions.close();if(typeof target==='number')openCouncil(target);else $(target).click();};
+  list.append(b);
+ }
+ actions.querySelector('p').textContent=list.childElementCount?'':'No matches. Try “build” or “trade”.';
+}
+$('wayfinder').onclick=()=>{
+ filter.value='';listActions();actions.showModal();actions.scrollTop=0;
+ if(matchMedia('(pointer:fine)').matches)filter.focus();
+};
+$('actions-x').onclick=()=>actions.close();
+filter.oninput=listActions;
+actions.onkeydown=e=>{
+ e.stopPropagation();
+ if(e.key==='Enter'&&e.target===filter){e.preventDefault();actions.querySelector('div button:enabled')?.click();}
+};
+function reflectFold(){
+ const folded=$('panel').classList.contains('min');
+ $('panel-min').setAttribute('aria-expanded',String(!folded));
+ $('panel-min').setAttribute('aria-label',folded?'Show selected tile':'Fold tile details');
+}
+new MutationObserver(reflectFold).observe($('panel'),{attributes:true,attributeFilter:['class']});
+reflectFold();

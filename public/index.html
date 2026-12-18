@@ -119,12 +119,14 @@
   <div id="offline" class="offline hidden">No connection. Your island is safe; we'll catch up when you're back online.</div>
 
   <!-- In-game interface -->
+  <dialog id="actions" aria-labelledby="actions-title"><button id="actions-x" aria-label="Close actions">×</button><small>ISLAND GUIDE</small><h2 id="actions-title">Where next?</h2><input type="search" placeholder="Find a place or action" aria-label="Filter actions"><div></div><p role="status"></p></dialog>
   <header id="hud" class="hidden">
     <div class="res" id="res"></div>
     <div class="hud-right">
       <div id="online" class="online hidden" title="Players on the island right now"></div>
       <div id="dawn" class="dawn hidden" title="When the next day begins"></div>
       <div class="moves" id="moves" title="Moves left today"></div>
+      <button id="wayfinder" aria-haspopup="dialog">Actions</button>
       <button id="btn-home" class="icon" aria-label="Home page">☰</button>
       <button id="btn-raid" class="icon" aria-label="Raid list">⚔</button>
       <button id="btn-myth" class="icon" aria-label="Today's myth">✶<i class="dot hidden" id="myth-dot"></i></button>

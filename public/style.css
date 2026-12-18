@@ -815,3 +815,92 @@ dialog::backdrop {background:#020d13c9}dialog a {color:var(--gold)}
   .keeper {height:28px; width:28px;}
   .siege #raid-ammo:has(#bolt-toggle) {display:flex; font-size:11px; margin:0;}
 }
+
+/* The end-of-season film owns its viewport, including the phone safe area. */
+#deluge {position:fixed; inset:0; width:100%; height:100%; max-width:none; max-height:none; padding:0;
+  margin:0; background:#071722; border:0; border-radius:0; overflow:hidden; color:#fff0cf; --gutter:clamp(16px,4vw,80px);}
+#deluge canvas {display:block;width:100%;height:100%;}
+#deluge header,#deluge footer {position:absolute;left:var(--gutter); right:var(--gutter); text-shadow:0 2px 6px #031321;}
+#deluge header {top:calc(16px + env(safe-area-inset-top));display:flex;align-items:center;justify-content:space-between;}
+#deluge header span,#deluge small {color:#ffdfa1;font:600 clamp(10px,1.08vw,16px) system-ui;letter-spacing:.19em;}
+#deluge button {background:#071a23cd;color:#fff1d3;border:1px solid #e1bb7f99;width:auto;min-width:78px;border-radius:24px;
+  margin:0;padding:8px 14px;font:500 14px system-ui;}
+#deluge button:hover {background:#254455;}
+#deluge footer {bottom:calc(14px + env(safe-area-inset-bottom));}
+#deluge .legend h2,#deluge .annals h2 {margin:4px 0 12px;font:normal clamp(27px,4vw,64px)/1.08 Georgia,serif;color:#fff1d5;}
+#deluge .transport {display:flex;align-items:center;gap:clamp(10px,1.5vw,28px);}
+#deluge .transport input {appearance:none;cursor:pointer;min-width:0;flex:1;margin:0;height:34px;padding:0;border:none;
+  background:linear-gradient(to right,#fcd288 var(--time),#c2e5e957 var(--time)) no-repeat center /100% 3px; accent-color:#fcd288;}
+#deluge output {font:500 13px system-ui; font-variant-numeric:tabular-nums;white-space:nowrap;}
+#deluge .annals {position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:min(90%,670px);
+  background:linear-gradient(145deg,#102c35f5,#04141bf7);padding:clamp(14px,4vh,54px) 18px;text-align:center;
+  border:1px solid #ddb372;outline:1px solid #dbb37450;outline-offset:-7px;box-shadow:0 18px 100px #00141ced;
+  max-height:calc(100% - 146px);overflow:auto;overflow-wrap:anywhere;}
+#deluge .annals h2 {margin-top:16px;font-size:clamp(24px,3.5vw,46px);}
+#deluge .annals strong {font:normal clamp(17px,2vw,28px) Georgia,serif;color:#fbce86;}
+#deluge .annals div {margin:20px auto 0;border-top:1px solid #ddab6555;padding-top:12px;max-width:400px;}
+#deluge .annals p {margin:4px 0;font-size:clamp(15px,1.5vw,21px);}
+@media(max-height:520px){
+  #deluge header {top:4px} #deluge footer {bottom:4px}
+  #deluge .legend h2 {font-size:22px;margin:0;}
+  #deluge .legend small {display:none}
+  #deluge .annals {max-height:calc(100% - 90px);padding:12px;}
+  #deluge .annals div {display:grid;grid-template-columns:1fr 1fr;margin-top:4px;padding-top:4px;}
+  #deluge .annals h2 {margin:3px;font-size:22px;}
+  #deluge .annals p {font-size:13px;margin:0;}
+}
+
+/* The helm and encounter actions share one keyboard and touch layout. */
+#field.voyage {width:min(1050px,96vw,calc((100dvh - 215px)*1.667));background:linear-gradient(130deg,#123545,#061922);}
+#field.voyage footer {padding:12px 15px;gap:8px;}
+#field.voyage footer div {display:flex;flex-wrap:wrap;align-items:stretch;gap:5px;}
+#field.voyage strong {font:600 16px system-ui;color:#8be1ce;}
+#field.voyage footer button {font:bold 16px Georgia;padding:8px 11px;min-height:43px;margin:0;}
+#field.voyage footer button span {display:block;font:12px system-ui;color:#ffe8b7;margin-top:3px;}
+#field.voyage footer button:disabled {opacity:.62;}
+#field.voyage footer button:has(span) {background:linear-gradient(#215363,#123543);border-color:#569590;}
+#field.voyage footer button:has(span):hover:enabled {background:#326670;}
+#field.voyage footer button:focus-visible {outline:2px solid #fff5be;}
+#field.voyage footer button:has(span):first-child {background:linear-gradient(#954926,#6d2d18);border-color:#e0a760;}
+#field.voyage canvas:focus {outline:none;}
+@media(max-width:660px){
+ #field.voyage footer {padding:9px;}
+ #field.voyage footer div {width:100%;}
+ #field.voyage footer button {flex:auto;font-size:15px;padding:7px;}
+ #field.voyage footer button:has(span) {flex:1 0 42%;}
+ #field.voyage p {font-size:13px;margin:0 10px 12px;}
+ #field.voyage small {font-size:9px;letter-spacing:.06em;}
+}
+
+/* Island navigation and First Dawn */
+#wayfinder {pointer-events:auto;width:auto;margin:0;padding:8px 13px;background:#eac080;color:#10262c;font-weight:bold;min-height:40px}
+#actions {width:min(610px,95vw);max-height:90dvh;background:linear-gradient(150deg,#153d45,#071924);padding:18px}
+#actions small {font:600 11px system-ui;letter-spacing:.2em;color:#89ddd1}
+#actions h2 {margin:3px 0 12px;color:#ffe1a4;font-size:27px}
+#actions-x {float:right;width:44px;height:44px;margin:0;padding:0;font-size:23px}
+#actions input {width:100%;padding:12px;background:#061d26;color:#fff;border:1px solid #699997;border-radius:9px;font-size:16px}
+#actions input::placeholder {color:#acc7ca}
+#actions div {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin-top:12px}
+#actions div button {text-align:left;background:#16404a;border:1px solid #35616a;color:#ffdb97;padding:10px;margin:0;font-size:17px}
+#actions div button:hover {background:#275660}
+#actions span {display:block;color:#e5efeb;font:13px/1.35 system-ui;margin-top:4px}
+#actions p:empty {display:none}
+#lesson {max-height:92dvh;overflow:auto}
+#lesson progress {display:block;width:100%;height:7px;accent-color:#76dbca;margin:6px 0 14px}
+#lesson button,#council button {min-height:44px}
+.trial-result {background:#16444b;border-left:3px solid #f3c87d;padding:9px;margin-bottom:7px}
+button:focus-visible,input:focus-visible,summary:focus-visible {outline:3px solid #91eee2;outline-offset:2px}
+@media(max-width:760px){
+ #hud .hud-right {gap:4px;flex-wrap:wrap;width:100%}
+ #hud #btn-raid,#hud #btn-chat,#hud #btn-myth,#hud #btn-help {display:none}
+ #hud .icon,#hud #wayfinder {min-height:44px;min-width:44px}
+ #council {padding:12px;max-height:92dvh}
+ #council nav {display:grid;grid-template-columns:1fr 1fr;gap:5px}
+ #council nav button {margin:0}
+ #council p {z-index:1}
+ #panel.min .panel-min {min-height:36px;top:-37px}
+ #plot-close {position:sticky;bottom:0;z-index:4;background:#123941;min-height:44px}
+ #signin {overflow-y:auto}
+ .landing {padding-top:min(26vh,180px)}
+ #lesson .bay {height:clamp(65px,15dvh,125px)}
+}
