@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#1d1410">
+  <meta name="description" content="Solve ancient myths and prepare your settlement for the Great Flood in this free multiplayer strategy game."><link rel="preload" href="/assets/dragon.webp" as="image">
   <title>Megalith: Before the Flood</title>
   <link rel="stylesheet" href="/style.css">
 </head>
@@ -13,28 +14,30 @@
 
   <!-- Sign in -->
   <section id="signin" class="screen title-screen hidden">
-    <div class="title">
-      <h1>MEGALITH</h1>
-      <p class="sub">Before the Flood</p>
-    </div>
-    <div class="card title-card">
-      <p class="pitch">A red star is coming back. The old peoples knew, and hid the warning in their myths and stones. Read the signs. Build. Survive the Flood.</p>
-      <ul class="features">
-        <li><b>Build</b> a settlement and raise a megalith with your House</li>
-        <li><b>Decode</b> a new myth every morning</li>
-        <li><b>Explore</b> drowned temples and sealed caves</li>
-        <li><b>Storm</b> the Priesthood with your catapult</li>
-      </ul>
-      <p class="hint">Three moves a day. Five minutes. Free, on your phone.</p>
+    <div class="landing">
+      <div class="sunmark" aria-hidden="true">✦</div>
+      <h1>MEGALITH</h1><div class="subtitle">Before the Flood</div>
+      <h2>28 days until the sea rises.</h2>
+      <p>Read the ancient warnings. Raise a city with your House. Decide what survives the Great Flood.</p>
+      <button id="guest">Play free <span>→</span></button>
+      <button id="learn" class="secondary">First Dawn · Try a wave</button>
+      <p class="fine">Three moves a day · No account required</p>
+      <details id="login"><summary>Already a Keeper? Sign in</summary>
       <form id="signin-form">
         <label for="email">Your email</label>
         <input id="email" type="email" autocomplete="email" required placeholder="you@example.com">
         <button type="submit">Send my sign-in link</button>
       </form>
-      <p id="signin-msg" class="msg"></p>
+      </details><p id="signin-msg" class="msg"></p>
     </div>
   </section>
 
+  <dialog id="lesson"><div class="bay"></div><div id="lesson-step"></div><button class="secondary" id="skip">Close</button></dialog>
+  <dialog id="save-dialog">
+    <h2>Keep your settlement</h2><p>Use a new email address. Open the link in this browser within 20 minutes. Existing accounts cannot be merged.</p>
+    <form id="claim"><label for="save-email">Email</label><input type="email" id="save-email" required autocomplete="email"><button>Send save link</button></form>
+    <p id="claim-msg" role="status"></p><button id="cancel-save" class="secondary">Close</button>
+  </dialog>
   <!-- Choose a House -->
   <section id="join" class="screen title-screen hidden">
     <div class="title">
@@ -58,6 +61,7 @@
       <p class="sub">Before the Flood</p>
     </div>
     <div class="card title-card lobby-card">
+      <button class="save-game hidden" type="button">Guest · Save progress with email</button>
       <div id="home-hello" class="home-hello"></div>
       <div id="home-continue"></div>
       <div id="lobby-mine"></div>
@@ -70,13 +74,18 @@
         <input id="lobby-name" maxlength="24" placeholder="e.g. Ilun of the Shore">
         <p class="lobby-label">Your House</p>
         <div id="lobby-house" class="lobby-house"></div>
+        <p class="hint" id="gift"></p>
+        <label class="private"><input type="checkbox" id="private"> Host an invitation-only game</label>
         <div class="lobby-kinds">
-          <button id="play-live">Live game <small>about 35 minutes · a new day every 75 seconds</small></button>
-          <button id="play-slow" class="secondary">Slow game <small>four weeks · a new day every morning</small></button>
+          <button id="play-slow">Civilization <small>28 days · five minutes a day</small></button>
+          <button id="play-quick" class="secondary">Quick Flood <small>17 minutes · a new day every 36 seconds</small></button>
+          <button id="play-live" class="secondary">Live game <small>about 35 minutes · a new day every 75 seconds</small></button>
+          <button id="island-new" class="secondary">The Great Cycle <small>Shared island · ongoing 84-day seasons</small></button>
         </div>
-        <p id="lobby-msg" class="msg"></p>
+        <details><summary>Join by invitation code</summary>
+          <input aria-label="Invitation code" id="invite-code" placeholder="Paste code"><button id="accept-code">Join this game</button></details>
       </div>
-      <div id="lobby-open"></div>
+      <p id="lobby-msg" class="msg" role="status"></p><div id="lobby-open"></div>
       <div class="home-how">
         <h3>How a game goes</h3>
         <ol>
@@ -98,6 +107,7 @@
   </section>
   <div id="results" class="screen hidden"><div class="card" id="results-card"></div></div>
 
+  <dialog id="council"><button id="council-x" aria-label="Close">×</button><h2></h2><nav></nav><p role="status"></p><article></article></dialog>
   <div id="mapctl" class="mapctl hidden">
     <button id="zoom-in" aria-label="Zoom in">+</button>
     <button id="zoom-out" aria-label="Zoom out">−</button>
@@ -137,6 +147,7 @@
         <button id="btn-fortify">Sea wall <small>+1 · 4 stone</small></button>
         <button id="btn-recruit">Recruit</button>
         <button id="btn-plot">Settlement</button>
+        <button id="council-open">Council</button>
         <button id="btn-goals">Goals</button>
       </div>
     </div>
@@ -155,7 +166,7 @@
       <div id="palette" class="palette"></div>
       <p id="town-defence" class="town-defence"></p>
       <p id="town-stats" class="hint"></p>
-      <p class="hint">Build up from the ground; it costs materials, never moves. Drag sideways along the ground to build a row. This is what raiders fire at, and what every disaster strikes: the sea wall on the sea side stops waves, stone over wood stands up to fire, and in a quake a stack stands as long as it is at least half as wide as it is tall.</p>
+      <p class="hint">Drag along the ground to build a row. Construction costs materials only.</p>
       <button id="plot-close" class="secondary">Back to the island</button>
     </div>
   </section>
@@ -222,7 +233,7 @@
       <h3>How the Houses fared</h3>
       <ul id="flood-houses" class="parts houses-rank"></ul>
       <p id="flood-carry" class="hint"></p>
-      <button id="flood-go"></button>
+      <div id="island-story"></div><button id="flood-go"></button>
     </div>
   </section>
 
@@ -280,6 +291,8 @@
       <p class="hint" id="myth-kicker">Today's myth</p>
       <h2 id="myth-title"></h2>
       <div id="myth-body"></div>
+      <label id="offering">Choose your reward for a correct reading
+        <select id="reward-choice"><option value="balanced">Balanced supplies</option><option value="masonry">Masonry · more stone, less food</option><option value="harvest">Harvest · more food, less stone</option></select></label>
       <p id="myth-status" class="hint"></p>
       <button id="myth-check">Answer</button>
       <p id="myth-msg" class="msg"></p>
@@ -308,7 +321,7 @@
       <details id="roster-box" class="roster"><summary id="roster-sum">Your House</summary><ul id="roster"></ul></details>
       <div id="flood-preview" class="flood-preview"></div>
       <h2 style="margin-top:16px">Your goals</h2>
-      <ul id="goals-list" class="goals"></ul>
+      <button class="save-game hidden">Guest · Save progress with email</button><p id="wisdom"></p><ul id="goals-list" class="goals"></ul>
       <p id="goals-msg" class="msg"></p>
       <div class="invite"><b>Bring a friend into your House</b><p class="hint">More hands raise the megalith faster. Your link opens the game with your House picked for them.</p>
         <button id="invite-btn" type="button">Share an invite link</button></div>
@@ -321,8 +334,11 @@
     <canvas id="raid-canvas" aria-label="Raid"></canvas>
     <div class="raid-top">
       <b id="raid-title"></b>
+      <button class="secondary" id="arc">Guide on</button>
       <span id="raid-wind"></span>
     </div>
+    <div id="raid-warning" hidden></div>
+    <div id="raid-aim" hidden></div>
     <div id="raid-result" class="raid-result hidden"></div>
     <div class="raid-bottom">
       <p id="raid-ammo"></p>

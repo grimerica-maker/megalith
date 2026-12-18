@@ -75,12 +75,15 @@ async function load() {
     <div class="kpi"><b>${t.villagersWorking}</b><span>villagers working</span></div>
     <div class="kpi"><b>${t.reminders}</b><span>want daily emails</span></div>
   </div>
+  <div class="card"><h2>Return visits</h2>
+    <p>${s.retention.map(r=>`Day ${r.offset} · ${r.returned}/${r.eligible} (${r.eligible ? Math.round(100*r.returned/r.eligible)+'%' : 'pending'})`).join(' &nbsp; | &nbsp; ')}</p>
+    <p class="muted">Last 30 eligible signup days per interval. Counts game page visits on that exact UTC day, starting with this release. Guests saved by email · ${s.savedGuests}/${s.guests}</p></div>
   <div class="grid">
     <div class="card"><h2>Players each day</h2>
       <div class="bars">${s.days.map((d) => `<div><em>${d.active || ''}</em><i style="height:${(d.active / maxA) * 100}%"></i><small>${d.day.slice(8)}</small></div>`).join('')}</div>
       <p class="muted" style="font-size:12px;margin:6px 0 0">Bars: players who did anything that day (game days start 6 AM Mountain). Sign-ups: ${s.days.map((d) => d.signups).join(' · ')}</p>
     </div>
-    <div class="card"><h2>Where new players stop</h2>
+    <div class="card"><h2>Full tutorial progress</h2><p>Short lessons completed or skipped · ${s.fastTutorial.finished}/${s.fastTutorial.started} currently on the fast track</p>
       ${s.funnel.map((f, i) => `<div class="row"><span class="lbl">${i < STEP.length ? esc(STEP[i]) : 'finished'}</span><span class="track"><i style="width:${(f.reached / maxF) * 100}%"></i></span><span class="n">${f.reached}</span></div>`).join('')}
     </div>
     <div class="card"><h2>Houses</h2>
