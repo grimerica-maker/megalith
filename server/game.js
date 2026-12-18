@@ -1,5 +1,6 @@
 // Game rules: moves, villagers, gathering and your settlement.
-import { HOUSES, TERRAIN, SIZE, generateIsland, generateRivers, riversideSet, tileAt, rng } from './world.js';
+import * as civ from './civilization.js';
+import { isOffshore, shores, HOUSES, TERRAIN, SIZE, generateIsland, generateRivers, riversideSet, tileAt, rng } from './world.js';
 import * as season from './season.js';
 import * as works from './works.js';
 import * as expeditions from './expeditions.js';
@@ -102,9 +103,10 @@ export function incomeOf(db, playerId) {
   const house = db.prepare('SELECT house FROM players WHERE id = ?').get(playerId)?.house;
   const bid = db.prepare('SELECT board_id FROM players WHERE id = ?').get(playerId)?.board_id || 0;
   const bonus = 1 + town.gatherBonus(cellsOf(db, playerId)) + works.gatherBonus(works.houseStage(db, house, bid));
+  const specialty = bid && ({atlas:'stone',gadeirus:'timber',azaes:'food'})[house];
   const out = {};
   for (const c of crewsOf(db, playerId)) {
-    if (c.res && c.villagers) out[c.res] = (out[c.res] || 0) + c.villagers * YIELD_PER_VILLAGER_HOUR * bonus * (c.river ? 1 + RIVER_FOOD_BONUS : 1);
+    if (c.res && c.villagers) out[c.res] = (out[c.res] || 0) + c.villagers * YIELD_PER_VILLAGER_HOUR * bonus * (specialty === c.res ? 1.15 : 1) * (c.river ? 1 + RIVER_FOOD_BONUS : 1);
   }
   return out;
 }
@@ -322,6 +324,7 @@ export function applyFlood(db, playerId, n, now) {
   }
   // First the wave itself, against the settlement as it stands.
   const fl = calOf(db, p0).floodEvent(n);
+  const before=cellsOf(db,playerId);
   const s = strikeSettlement(db, playerId, fl, now, works.waveCut(stage));
   log(db, playerId, `The Great Flood came: a wave ${s.ev.height} blocks high. ` +
     (s.lost.length ? `It took ${nameList(s.lost.map((c) => c.kind)).join(', ')}.` : 'Everything you built stood.') + ` [strike:${s.id}]`, now);
@@ -330,7 +333,7 @@ export function applyFlood(db, playerId, n, now) {
   const lore = db.prepare('SELECT COUNT(*) AS c FROM lore WHERE player_id = ?').get(playerId).c;
   const shelter = cells.some((c) => c.kind === 'shelter'), hasVault = cells.some((c) => c.kind === 'vault');
   // What the wave did decides how you came through; points only rank players.
-  const survival = { wallHeld: s.res.flooded === 0, lost: s.lost.filter(canFall).length, total: s.total, shelter, vault: hasVault, wave: s.ev.height };
+  const survival = { strikeId:s.id, population:p.villagers, hauled:p.hauled, lore, wallHeld: s.res.flooded === 0, lost: s.lost.filter(canFall).length, total: s.total, shelter, vault: hasVault, wave: s.ev.height };
   const t = season.floodOutcome(survival);
   const result = season.floodScore({ wallHeld: survival.wallHeld, stage, shelter, vault: hasVault, hauled: p.hauled, lore, secrets: p.secrets });
   // Stores: a share kept; a seed vault always saves at least half the food.
@@ -338,7 +341,9 @@ export function applyFlood(db, playerId, n, now) {
   for (const res of ['food', 'stone', 'timber', 'ore']) {
     kept[res] = Math.floor(p[res] * (res === 'food' && hasVault ? Math.max(0.5, t.keep) : t.keep));
   }
-  const villagers = Math.max(3, Math.round(p.villagers * t.villagers));
+  civ.preserve(db,p,n,t.label,result.score,before);
+  const villagers = Math.max(3, Math.round(p.villagers*t.villagers), civ.state(db,p).tech.includes("refuge") ? Math.ceil(.9*p.villagers) : 0);
+  survival.saved = villagers;
   db.prepare(`UPDATE players SET food = ?, stone = ?, timber = ?, ore = ?, villagers = ?, fortify = 0, hauled = 0 WHERE id = ?`)
     .run(kept.food, kept.stone, kept.timber, kept.ore, villagers, playerId);
   // What stood still stands. Where something on the ground was swept away, a ruin is left to clear for stone.
@@ -384,7 +389,7 @@ export function findPlot(db, house, boardId = 0) {
   );
   // Prefer meadow and beach, closest to the House's own corner of the island.
   const candidates = island
-    .filter((t) => t.region === house && (t.terrain === 'grass' || t.terrain === 'sand') && !works.isSite(t.x, t.y) && !expeditions.isSite(t.x, t.y))
+    .filter((t) => !isOffshore(t.x,t.y) && t.region === house && (t.terrain === 'grass' || t.terrain === 'sand') && !works.isSite(t.x, t.y) && !expeditions.isSite(t.x, t.y))
     .filter((t) => !taken.has(`${t.x},${t.y}`));
   const c = SIZE / 2;
   candidates.sort((a, b) => Math.hypot(a.x - c, a.y - c) - Math.hypot(b.x - c, b.y - c));
@@ -441,9 +446,9 @@ export function gather(db, playerId, x, y, villagers, now = Date.now()) {
 }
 
 // The best square of the right land for a new crew: the nearest to your hut, except that fields beside a river
-// (half as much food again) win unless they're much further away.
+// (half as much food again) win over dry ground.
 function bestTile(p, kinds, res) {
-  const score = (t) => Math.hypot(t.x - p.plot_x, t.y - p.plot_y) - (res === 'food' && isRiverside(t.x, t.y) ? 10 : 0);
+  const score = (t) => Math.hypot(t.x - p.plot_x, t.y - p.plot_y) - (res === 'food' && isRiverside(t.x, t.y) ? 64 : 0);
   return island.filter((t) => t.region === p.house && kinds.includes(t.terrain)).sort((a, b) => score(a) - score(b))[0];
 }
 
@@ -632,6 +637,7 @@ export function placeBlock(db, playerId, bx, by, kind, now = Date.now()) {
     db.prepare(`UPDATE players SET ${res} = ${res} - ? WHERE id = ?`).run(amt, playerId);
   }
   db.prepare('INSERT INTO plot_blocks (player_id, bx, by, kind, placed_at) VALUES (?, ?, ?, ?, ?)').run(playerId, bx, by, kind, now);
+  if(kind==='seawall' && civ.state(db,p).tech.includes('craft')) db.prepare('UPDATE plot_blocks SET braced=1 WHERE player_id=? AND bx=? AND by=?').run(playerId,bx,by);
   db.prepare('DELETE FROM fallen WHERE player_id = ? AND bx = ? AND by = ?').run(playerId, bx, by);
   return getPlayer(db, playerId);
 }
@@ -728,24 +734,28 @@ export function repair(db, playerId, now = Date.now()) {
 export function playerView(db, playerId, now = Date.now(), opts = {}) {
   const p = settle(db, playerId, now);
   const crews = crewsOf(db, playerId);
-  const income = Object.fromEntries(Object.entries(incomeOf(db, playerId)).map(([k, v]) => [k, Math.round(v * 10) / 10]));
+  const income = Object.fromEntries(Object.entries(incomeOf(db, playerId)).map(([k, v]) => [k, Math.round(v * 1000) / 1000]));
   const blocks = cellsOf(db, playerId);
   const cal = calOf(db, p);
   const seaWall = town.seaWallOf(blocks, cal.seaSide(cal.seasonOf(cal.seasonDay(gameDay(now)))));
   const since = opts.since ?? (p.last_seen || 0);
   const report = db.prepare('SELECT at, text FROM events WHERE player_id = ? AND at > ? ORDER BY at DESC LIMIT 20')
     .all(playerId, since);
-  const omens = blocks.some((b) => b.kind === 'observatory') || works.seesOmens(works.houseStage(db, p.house, boardIdOf(p)));
+  const readings = db.prepare('SELECT COUNT(*) n FROM myth_days WHERE player_id=? AND solved=1').get(playerId).n;
+  const sight = readings >= 3 || (!!p.board_id && p.house === 'mneseus');
+  const charted=civ.state(db,p).tech.includes('stars');
+  const omens = charted || blocks.some((b) => b.kind === 'observatory') || works.seesOmens(works.houseStage(db, p.house, boardIdOf(p)));
   const round = (n) => Math.floor(n);
   return {
     id: p.id, name: p.name, house: p.house, plot: p.plot_x == null ? null : { x: p.plot_x, y: p.plot_y },
     resources: { food: round(p.food), stone: round(p.stone), timber: round(p.timber), ore: round(p.ore) },
+    wallPlan: p.house ? wallPlan(blocks,cal.dragonView(gameDay(now)),works.waveCut(works.houseStage(db,p.house,boardIdOf(p)))) : null,
     villagers: p.villagers, fortify: seaWall.height, seaWall,
     movesLeft: movesLeft(p, now), movesPerDay: MOVES_PER_DAY, movesMax: MOVES_MAX,
     nextRecruitCost: recruitCost(p.villagers),
     housing: town.housing(blocks), gatherBonus: town.gatherBonus(blocks), peaceful: !!p.peaceful,
-    dragon: cal.dragonView(gameDay(now), omens),
-    forecast: expeditions.forecast(db, playerId, cal.ahead(gameDay(now)), omens),
+    readings, dragon: cal.dragonView(gameDay(now), omens || sight),
+    forecast: expeditions.forecast(db, playerId, cal.ahead(gameDay(now)), omens, readings, sight, !!p.board_id && p.house === 'mneseus',charted),
     work: p.house ? works.view(db, p.house, boardIdOf(p)) : null,
     waveCut: works.waveCut(works.houseStage(db, p.house, boardIdOf(p))), seawallCost: SEAWALL_COST, boardId: p.board_id || null,
     hauled: p.hauled, haulCost: works.HAUL_COST, storeCap: storeCapOf(db, playerId),
@@ -761,7 +771,7 @@ export function playerView(db, playerId, now = Date.now(), opts = {}) {
 
 // The shared map plus where everyone's plots and work crews are.
 export function worldView(db, now = Date.now(), boardId = 0) {
-  const plots = db.prepare(`SELECT id, name, house, npc, bot, plot_x AS x, plot_y AS y FROM players WHERE plot_x IS NOT NULL AND ${SAME_BOARD}`).all(boardId);
+  const plots = db.prepare(`SELECT id, name, house, npc, bot, hauled, plot_x AS x, plot_y AS y FROM players WHERE plot_x IS NOT NULL AND ${SAME_BOARD}`).all(boardId);
   // A sketch of each settlement for the island map: how many of the kinds that show from afar.
   const kinds = db.prepare(`SELECT b.player_id AS id, b.kind, COUNT(*) AS n FROM plot_blocks b JOIN players p ON p.id = b.player_id
                             WHERE COALESCE(p.board_id, 0) = ? GROUP BY b.player_id, b.kind`).all(boardId);
@@ -779,17 +789,24 @@ export function worldView(db, now = Date.now(), boardId = 0) {
     if (k.kind !== 'banner') l.size += k.n;
     look.set(k.id, l);
   }
-  for (const p of plots) p.look = look.get(p.id) || null;
+  const ranks=new Map(db.prepare("SELECT pid,json_extract(data,'$.stage') stage FROM civilizations WHERE board=?").all(boardId).map(r=>[r.pid,r.stage]));
   // And the settlement itself, block by block, so the map can draw it as it really stands: three characters a block
   // (column and row in base 36, then a letter for the kind).
   const code = { wall_timber: 't', wall_stone: 's', seawall: 'S', home: 'h', granary: 'g', workshop: 'w', tower: 'T', temple: 'p',
     observatory: 'o', shelter: 'H', vault: 'v', ruin: 'r', banner: 'b' };
-  const blocks = new Map();
+  const blocks = new Map(), skylines = new Map();
   for (const b of db.prepare(`SELECT b.player_id AS id, b.bx, b.by, b.kind FROM plot_blocks b JOIN players p ON p.id = b.player_id
                                WHERE COALESCE(p.board_id, 0) = ? ORDER BY b.player_id, b.bx, b.by`).all(boardId)) {
+    if (!skylines.has(b.id)) skylines.set(b.id, []);
+    skylines.get(b.id).push(b);
     blocks.set(b.id, (blocks.get(b.id) || '') + b.bx.toString(36) + b.by.toString(36) + (code[b.kind] || 'r'));
   }
-  for (const p of plots) p.blocks = blocks.get(p.id) || '';
+  for (const p of plots) {
+    p.look = look.get(p.id) || null;
+    p.blocks = blocks.get(p.id) || '';
+    p.stage = Math.max(ranks.get(p.id) || 1, civ.stageOf(skylines.get(p.id) || [], p.hauled));
+    delete p.hauled;
+  }
   // The most recent disaster, for a day after it strikes: the map shows its marks on the Houses it hit.
   const cal = season.boardCalendar(boardId ? db.prepare('SELECT * FROM boards WHERE id = ?').get(boardId) : null);
   const today = cal.seasonDay(gameDay(now));
@@ -800,7 +817,7 @@ export function worldView(db, now = Date.now(), boardId = 0) {
                             WHERE COALESCE(p.board_id, 0) = ? GROUP BY o.x, o.y HAVING SUM(o.villagers) > 0`).all(boardId);
   return {
     size: SIZE,
-    houses: HOUSES,
+    houses: HOUSES, shores,
     terrain: TERRAIN,
     tiles: island.map((t) => t.terrain), rivers, riverBonus: RIVER_FOOD_BONUS,
     plots, crews, works: works.allViews(db, boardId), expeditions: expeditions.allSites(),
@@ -818,4 +835,48 @@ export function houseRoster(db, house, now = Date.now(), boardId = 0) {
     return h < 1 ? 'within the hour' : h < 24 ? 'today' : h < 48 ? 'yesterday' : h < 24 * 7 ? 'this week' : 'a while ago';
   };
   return rows.map((r) => ({ id: r.id, name: r.name, hauled: r.hauled || 0, seen: r.bot ? `computer-run, ${['easy', 'steady', 'strong'][r.bot_level ?? 1]}` : ago(r.last_seen), bot: !!r.bot }));
+}
+
+// Two immutable scenarios. No player or world is created by the prologue.
+const previews = new Map();
+export function firstDawn(wall) {
+  if (!previews.has(wall)) {
+    const cells = ['home','granary','home','tower','banner'].map((kind,i)=>({kind,bx:i+4,by:0}));
+    if (wall) for (let by=0;by<3;by++) cells.push({kind:'seawall',bx:0,by});
+    else for (let by=0;by<3;by++) cells.push({kind:'tower',bx:10,by});
+    const event = {kind:'surge',side:'left',height:3,flood:true};
+    const level = strike.levelOf(cells);
+    const {lost,record,flooded} = strike.simulateStrike(level,event,42,true);
+    previews.set(wall, {event,level,lost,record,flooded,demo:true,words:'a wave 3 blocks high',
+      label:'First Dawn',lostKinds:lost.map(i=>cells[i].kind),defence:'A wall at the sea edge stops the wave if it is high and thick enough.'});
+  }
+  return previews.get(wall);
+}
+
+// Forecast the next useful course without silently building on top of homes.
+export function wallPlan(cells,dragon,cut) {
+  const sw=town.seaWallOf(cells,dragon.side);
+  const next=dragon.next?.kind==='surge' ? Math.max(1,dragon.next.strength.height-cut) : 0;
+  const urgent=next>0 && !town.wallHolds(sw,next);
+  const height=urgent ? next : Math.max(1,dragon.floodHeight-cut), width=town.thickFor(height);
+  const spots=[];
+  let missing=0;
+  for(let col=0;col<width;col++){
+    const bx=town.seaColumn(dragon.side,col);
+    missing+=Math.max(0,height-sw.cols[col]);
+    for(let by=sw.cols[col];by<height;by++){
+      if(cells.some(c=>c.bx===bx&&c.by===by)) break;
+      spots.push({bx,by});
+    }
+  }
+  return {target:urgent?'Next wave':'Great Flood',height,width,missing,spots,blocked:spots.length<missing};
+}
+
+// The HTTP handler wraps the entire purchase in one transaction.
+export function buildWallPlan(db,pid,count,now) {
+  const p=settle(db,pid,now);
+  if(!p.house || !Number.isInteger(count) || count<1 || count>6) fail('Choose one to six wall blocks.');
+  const plan=wallPlan(cellsOf(db,pid),calOf(db,p).dragonView(gameDay(now)),works.waveCut(works.houseStage(db,p.house,boardIdOf(p))));
+  if(plan.spots.length<count || p.stone<count*SEAWALL_COST) fail('Your settlement changed. Check the wall plan again.');
+  for(const {bx,by} of plan.spots.slice(0,count)) placeBlock(db,pid,bx,by,'seawall',now);
 }

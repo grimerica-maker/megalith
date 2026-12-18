@@ -543,15 +543,15 @@ const LEARNED = {
 };
 // The season ahead as one player can see it: each disaster's day, and as much about it as their finds tell.
 // The next one's kind is public (the bar at the top shows it); the rest stay hidden until an expedition reads them.
-export function forecast(db, playerId, ahead, seesHouses) {
+export function forecast(db, playerId, ahead, seesHouses, readings = 0, sight = false, stargazer = false, charted = false) {
   const done = new Set(db.prepare(`SELECT key FROM lore WHERE player_id = ? AND key LIKE 'exp:%'`).all(playerId).map((r) => r.key.slice(4)));
   const knows = (kind) => (kind === 'surge' ? done.has('drowned-temple') : done.has('scribes-cave'));
   const houses = seesHouses || done.has('watchers-hill');
   return ahead.map((d, i) => {
-    const kind = i === 0 || knows(d.kind);
+    const kind = charted || i === 0 || (i === 1 && readings >= 1) || (i === 2 && readings >= 6) || knows(d.kind);
     // A cataclysm is no secret: everyone knows it is coming and that it falls on every House. Only its kind is hidden.
     return { inDays: d.inDays, cataclysm: !!d.cataclysm, kind: kind ? d.kind : null, label: kind ? d.label : d.cataclysm ? 'Cataclysm' : null,
-      words: kind ? d.words : null, houses: houses || d.cataclysm ? d.houses : null };
+      words: kind ? d.words : null, houses: houses || (i === 0 && sight) || (i === 1 && stargazer) || d.cataclysm ? d.houses : null };
   });
 }
 

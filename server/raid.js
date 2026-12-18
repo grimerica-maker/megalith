@@ -1,11 +1,14 @@
 // Catapult raids: a physics shoot-out against a rival's real settlement.
 // The client sends only aim and power. The server runs the physics, so results can't be faked,
 // and the same shots replayed give the same result, which is how replays work.
+import {launchVelocity,battery} from '../public/ballistics.js';
+import {state as civilization} from './civilization.js';
+import {calOf} from './game.js';
 import { planck, buildWorld, applyDamage, burn, recordFrame, savePoses, startHp, STEP, DMG_PER_IMPULSE } from './physics.js';
 import { BUILDINGS, PLOT_W, hpOf, protectedFood, storeCap } from './settlement.js';
 import { gameDay, cellsOf, GameError, movesLeft, useMove, MOVES_PER_DAY, settle, rememberFallen, dropFloating, REPAIR_TIMBER } from './game.js';
 import { rng } from './world.js';
-import { restore, SECRETS } from './priesthood.js';
+import { keeperFor, keeperHouse, restore, SECRETS } from './priesthood.js';
 
 export const SHOTS = ['boulder', 'boulder', 'firepot', 'boulder', 'bolt'];
 export const AMMO = {
@@ -38,24 +41,18 @@ const fail = (m) => { throw new RaidError(m); };
 
 // ---------- the physics ----------
 
-function launchVelocity(angle, power) {
-  const a = Math.min(Math.max(Number(angle) || 0, 0.05), 1.5);
-  const p = Math.min(Math.max(Number(power) || 0, 0.1), 1);
-  const speed = 9 + p * 13;
-  return { a, p, vx: Math.cos(a) * speed, vy: Math.sin(a) * speed };
-}
-
 // The wind of a raid: the same every shot (the flag on the screen shows it).
 export const windOf = (seed) => (rng(seed)() - 0.5) * 6;
 // The power that drops a stone thrown at that angle onto a point, worked out the way a sharp-eyed player would:
 // from the arc alone (gravity 10, the wind pushing it along), not by trying shots in the physics.
 export function powerFor(angle, tx, ty, wind) {
   const at = (p) => {
-    const { a, vx, vy } = launchVelocity(angle, p);
+    const { vx, vy: initial } = launchVelocity(angle, p);
+    const vy = initial - 5 * STEP;
     const disc = vy * vy + 20 * (CATAPULT.y - ty);
     if (disc < 0) return -Infinity; // can't reach that height
     const t = (vy + Math.sqrt(disc)) / 10;
-    return CATAPULT.x + vx * t + 0.5 * wind * t * t + 0 * a;
+    return CATAPULT.x + vx * t + 0.5 * wind * t * (t + STEP);
   };
   let lo = 0.1, hi = 1;
   if (at(hi) < tx) return 1;
@@ -77,10 +74,29 @@ function simulateShot(level, state, shot, wind, record) {
   if (!ammo.radius) proj.setAngle(Math.atan2(vy, vx));
   proj.setUserData({ kind: 'proj' });
   let ignited = false, touched = null;
+  const modern = level.rules === 2;
+  // A grazing contact can burst a pot even when its impulse is too small to damage a wall.
+  if (modern) world.on('begin-contact', contact=>{
+    if (touched || (contact.getFixtureA().getBody()!==proj && contact.getFixtureB().getBody()!==proj)) return;
+    const {x,y}=proj.getPosition();
+    touched=[x,y];
+    ignited=shot.ammo==='firepot';
+  });
+  // Resting weight produces support impulses on every tick. Only closing impacts may damage masonry.
+  const impacts = new WeakSet();
+  world.on("pre-solve", contact=>{
+    impacts.delete(contact);
+    const a=contact.getFixtureA().getBody(), b=contact.getFixtureB().getBody();
+    const m=contact.getWorldManifold(null);
+    if (!m || !m.points.length) return;
+    const v=planck.Vec2.sub(a.getLinearVelocityFromWorldPoint(m.points[0]),b.getLinearVelocityFromWorldPoint(m.points[0]));
+    if (planck.Vec2.dot(v,m.normal)>1.1) impacts.add(contact);
+  });
   const hits = [];
 
   world.on('post-solve', (contact, impulse) => {
     const a = contact.getFixtureA().getBody(), b = contact.getFixtureB().getBody();
+    if (!impacts.has(contact)) return;
     const total = impulse.normalImpulses.reduce((s, n) => s + n, 0);
     if (total < 0.6) return;
     for (const [me, other] of [[a, b], [b, a]]) {
@@ -90,7 +106,7 @@ function simulateShot(level, state, shot, wind, record) {
       let mult = 1;
       if (other.getUserData()?.kind === 'proj') {
         if (shot.ammo === 'bolt' && !BUILDINGS[kind].flammable) mult = 3;
-        if (shot.ammo === 'boulder' && BUILDINGS[kind].flammable) mult = 1.5;
+        if (shot.ammo === 'boulder') mult = BUILDINGS[kind].flammable ? 2.7 : 1.9;
         if (shot.ammo === 'firepot') mult = 0.5;
       }
       hits.push([ud.id, total * DMG_PER_IMPULSE * mult]);
@@ -102,12 +118,19 @@ function simulateShot(level, state, shot, wind, record) {
 
   let quietSteps = 0;
   for (let step = 0; step < MAX_STEPS; step++) {
-    if (wind && proj.isActive()) proj.applyForceToCenter(planck.Vec2(wind * proj.getMass(), 0));
+    if (proj.isActive() && (!modern || !touched)) {
+      if (wind) proj.applyForceToCenter(planck.Vec2(wind * proj.getMass(), 0));
+      if (modern && !ammo.radius) {
+        const v=proj.getLinearVelocity();
+        proj.setAngle(Math.atan2(v.y-10*STEP,v.x+wind*STEP));
+      }
+    }
     world.step(STEP, 8, 3);
 
     // Fire pot bursts on first contact: everything flammable nearby catches.
     if (ignited && !state.firedFrom) {
-      const at = proj.getPosition();
+      const at = modern ? planck.Vec2(...touched) : proj.getPosition();
+      if (modern) proj.setActive(false);
       state.firedFrom = true;
       for (const [id, body] of bodies) {
         const kind = level.byId[id].kind;
@@ -141,14 +164,17 @@ export function simulate(level, shots, seed, recordAll = false) {
     state.firedFrom = false;
     state.burning = new Set();
     const record = recordAll || i === shots.length - 1 ? { shot, events: [], frames: [] } : null;
+    const active=level.keeper ? battery(level.cells,state.destroyed,i) : null;
     simulateShot(level, state, shot, wind, record);
+    const survivors=active?.filter(id=>!state.destroyed.has(id));
+    if(record && survivors) record.battery=survivors;
     // The defenders fight back after every shot: arrows from each standing tower, and a stone from their war engine,
     // which only throws while their banner stands, and hits less often the more of the settlement lies in ruins.
-    const towers = level.cells.filter((c) => c.kind === 'tower' && !state.destroyed.has(c.id)).length;
+    const towers = survivors?.length ?? level.cells.filter((c) => c.kind === 'tower' && !state.destroyed.has(c.id)).length;
     const bannerUp = level.cells.some((c) => c.kind === 'banner' && !state.destroyed.has(c.id));
     const standing = level.cells.filter((c) => !state.destroyed.has(c.id)).length / level.cells.length;
     const roll = luck();
-    const engine = bannerUp ? (roll < ENGINE.hit * (0.5 + 0.5 * standing) ? 'hit' : 'miss') : null;
+    const engine = bannerUp && (!level.keeper || i%2===1) ? (roll < ENGINE.hit * (0.5 + 0.5 * standing) ? 'hit' : 'miss') : null;
     catapultHp -= towers * TOWER_DAMAGE + (engine === 'hit' ? ENGINE.damage : 0);
     if (record) { record.towersFiring = towers; record.engine = engine; record.catapultHp = Math.max(0, catapultHp); records.push(record); }
   });
@@ -175,6 +201,8 @@ export function raidCheck(db, attacker, defender, now = Date.now(), { practice =
     return null;
   }
   if (defender.house === attacker.house) return 'That settlement belongs to your own House.';
+  const cal=calOf(db,attacker), season=attacker.board_id?1:cal.seasonOf(cal.seasonDay(gameDay(now)));
+  if(db.prepare("SELECT 1 FROM diplomacy WHERE board=? AND season=? AND active=1 AND sender IN (?,?) AND receiver IN (?,?)").get(attacker.board_id||0,season,attacker.id,defender.id,attacker.id,defender.id))return 'An alliance protects this settlement.';
   if (attacker.peaceful) return 'You are in peaceful mode. Leave it to raid.';
   if (defender.peaceful) return 'That settlement is in peaceful mode.';
   // The new-player shield is for the island everyone shares. In a game everyone starts together (and a game's clock
@@ -189,8 +217,14 @@ export function raidCheck(db, attacker, defender, now = Date.now(), { practice =
 
 function levelFor(db, defenderId) {
   const cells = cellsOf(db, defenderId);
-  const out = cells.map((c, i) => ({ id: i, bx: c.bx, by: c.by, kind: c.kind, hp: hpOf(cells, c) }));
-  return { cells: out };
+  const p=getPlayer(db,defenderId), s=civilization(db,p);
+  const out=cells.map((c,id)=>{
+    const reinforced=s.tech.includes('arches')&&['home','workshop'].includes(c.kind);
+    const cover=s.formation==='shields'&&['wall_stone','seawall','wall_timber'].includes(c.kind);
+    const high=s.formation==='towers'&&c.kind==='tower';
+    return {id,bx:c.bx,by:c.by,kind:c.kind,hp:hpOf(cells,c)*(p.npc&&keeperFor(p)?.[1]===c.kind?1.4:1)*(reinforced?1.4:cover?1.3:high?1.5:1)};
+  });
+  return {cells:out,formation:s.formation,rules:2,keeper:p.npc ? keeperHouse(p) : null};
 }
 function withIndex(level) {
   level.byId = Object.fromEntries(level.cells.map((c) => [c.id, c]));
@@ -238,8 +272,9 @@ export function view(db, raidId, playerId, replay = false) {
   const defender = getPlayer(db, raid.defender_id);
   const attacker = getPlayer(db, raid.attacker_id);
   return {
-    id: raid.id, status: raid.status, wind: Math.round(sim.wind * 10) / 10,
-    attacker: attacker.name, defender: defender.name, defenderHouse: defender.house,
+    id: raid.id, status: raid.status, wind: sim.wind, boss:defender.npc?keeperFor(defender):null,
+    rules:raid.level.rules || 1, keeper:raid.level.keeper,
+    formation:raid.level.formation,attacker: attacker.name, defender: defender.name, defenderHouse: defender.house,
     level: publicLevel(raid.level), catapult: CATAPULT, ammo: AMMO,
     shotsFired: raid.shots.length, nextAmmo: SHOTS[raid.shots.length] || null, shotsTotal: SHOTS.length, order: SHOTS,
     ore: Math.floor(attacker.ore), boltOre: BOLT_ORE,

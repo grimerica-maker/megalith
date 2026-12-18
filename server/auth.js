@@ -21,9 +21,16 @@ export function createLoginLink(db, email, baseUrl, now = Date.now()) {
 }
 
 // Turns a clicked link into a session. Each link works once.
-export function redeemLoginToken(db, token, now = Date.now()) {
+export function redeemLoginToken(db, token, now = Date.now(), current = null) {
   const row = db.prepare('SELECT * FROM login_tokens WHERE token = ?').get(String(token || ''));
   if (!row || row.expires_at < now) return null;
+  const claim = db.prepare('SELECT pid FROM guest_claims WHERE token = ?').get(row.token);
+  if (claim) {
+    if (current !== claim.pid) return { wrongBrowser: true };
+    const updated = db.prepare("UPDATE players SET email=? WHERE id=? AND email GLOB 'guest:*' AND NOT EXISTS (SELECT 1 FROM players WHERE email=?)").run(row.email, current, row.email);
+    if (!updated.changes) return null;
+    db.prepare('DELETE FROM sessions WHERE player_id=?').run(current);
+  }
   db.prepare('DELETE FROM login_tokens WHERE token = ?').run(row.token);
   let player = db.prepare('SELECT id, npc, bot FROM players WHERE email = ?').get(row.email);
   if (player && (player.npc || player.bot)) return null; // the Priesthood's strongholds and computer-run players can't be signed into
