@@ -1,3 +1,64 @@
+# Island guide · 0.5.0-alpha.7
+
+Choose **First Dawn** before signing in. Try the inland tower and the coastal wall to compare their recorded losses. The comparison resets on page reload.
+
+On the island select **Actions** or press **/**. Search by activity, such as “build” or “trade”. Enter opens the first available match and Escape closes the guide. On phones, raids, myths, chat and the Codex are inside Actions. Research, Voyages, Treaties and Ancestors open directly from the guide.
+
+# Ancestral vaults · 0.5.0-alpha.6
+
+Open Council → Ancestors. Select your own past settlement or a public monument left by another player. Return and reopen the same site in this browser tab to continue. Restart clears the route.
+
+Collect three golden seals and reach the eastern vault. For the optional heirloom, collect both blue shards and visit the double-diamond chamber **before** entering the vault. If you reached that door early, come back after finding the second shard.
+
+The vault shows the recorded settlement before the Flood. Claiming costs one move. Each monument can be claimed once per season, up to three sites. Your tablet records its founder, House, survival tier, score and stage. You inherit one eligible technology, or up to two from a preserved underground archive. Stage and research requirements still apply. Each shard grants one ore, with one additional ore if nothing could be learned.
+
+- The architect’s scroll grants one extra eligible technology or one ore if none remains.
+- The mason’s hammer grants up to twelve stone.
+
+Both choices add a named heirloom to your collection. Supplies are subject to storage limits. Existing tablets keep their original inscriptions.
+
+# Outer waters · 0.5.0-alpha.5
+
+Learn **Sailing** in the Council at stage II, then open **Voyages** and select **Set sail**. Your home coast and scouted regions start fully charted. You can explore other regions through the mist without spending a move to scout. Use arrow keys, WASD, touch controls or tap in the desired direction. Follow the trail back to familiar waters. Reefs block movement and each storm crossing costs one of your four hull points.
+
+| Stop | Decision |
+| --- | --- |
+| Wreck | Rescue the pilot for wider visibility and up to one hull point, or salvage four cargo. |
+| Merchant | Spend two cargo to repair up to two hull points, or take two cargo. |
+| Shipyard | Repair to full hull once. |
+| Crates and beacon | Collect three cargo at each find. |
+| Red Kestrel | Defeat a four-hull galley to earn six cargo. |
+| Ashen Crown | Defeat a six-hull galley to earn eight cargo. |
+
+**Read the incoming attack before choosing.** Arrows cost one hull and ramming runs cost two. When the enemy raises shields, it deals no damage and reduces your volley to one damage.
+
+- **Volley** deals two damage against an exposed ship. Brace to reload.
+- **Brace** blocks damage and reloads. Blocking a real attack also readies a ram.
+- **Ram** spends that opening to deal three damage through shields.
+- **Board** on first contact to take four cargo at the cost of one hull. Boarding with one hull sinks your ship.
+- **Evade** to escape and lose up to three cargo.
+
+Your attack lands first. A defeated enemy cannot return fire. A captain still afloat after six rounds escapes without a prize. You may also steer around fights.
+
+**Return** keeps the course in this tab when browser session storage is available. Reopen the same destination to continue. **Restart** discards the course for free. Hull and cargo belong to the voyage. A ship with no hull or a route over 100 commands must restart. Landing at the golden harbour spends one move, claims the relic and adds cargo to the seasonal resource reward up to your storage limit. Each destination pays once per season. The server checks every command before paying out.
+
+# The Great Flood · 0.5.0-alpha.4
+
+After the season, open the results and choose **Replay the Flood** on a chronicle with a recorded strike. Pause, drag the timeline in either direction or use the arrow keys when the timeline has focus. Use Skip film or Escape to return. With reduced motion enabled the record appears first and Play starts the full film.
+
+| Seconds | Chapter | What to watch |
+| --- | --- | --- |
+| 0–5 | The red star | The sky darkens as the comet descends. |
+| 5–10 | The earth gives way | Dust and masonry fall as villagers head inland. |
+| 10–15 | The drowned stair | The sea exposes a ruined colonnade. |
+| 15–20 | A wall of water | A breaker rises offshore. |
+| 20–30 | Landfall | The wave meets the settlement from the recorded direction. |
+| 30–40 | The torrent | Structures may collapse and shed debris where defenses fail. |
+| 40–50 | The water recedes | Survivors gather as the water drains. |
+| 50–60 | The chronicle | Review the survival tier, score, population, stones, lore and defenses. |
+
+Replay is read-only. Foam, ruins offshore, the opening tremor and fleeing figures are scenery. At most 32 villagers appear together. The historical record gives the full saved count. Defense rehearsals, ordinary strike replays and First Dawn keep their shorter presentations.
+
 # Keeper raids · 0.5.0-alpha.3
 
 Use Guide to show or hide an estimate of the first ground or building contact. The guide uses your loaded projectile, wind and the angle of fallen blocks. Wind stops accelerating a shot after impact. Fire pots burst on first touch. Bolts turn along their flight path. The server resolves any movement, rebounds and chain reactions.

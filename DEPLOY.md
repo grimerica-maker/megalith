@@ -1,6 +1,6 @@
-# Megalith 0.5.0-alpha.3 · Keeper raids
+# Megalith 0.5.0-alpha.7 · Island guide
 
-This archive includes the terrain, architecture and siege checkpoints. Deploy the server and all public files together. The server imports public/ballistics.js. No database migration is needed. Refresh browser tabs after the update. Existing raid snapshots retain their original physics and return fire. Newly started raids use the revised rules. Existing Priesthood forts change their layout at the next in-game dawn. See CHECKPOINT.md for the current scope and resume instructions.
+This standalone release includes checkpoints 1–7. The changes from alpha.6 are client-side and need no migration. Deploy the complete package and refresh browser tabs. Check First Dawn and open Actions on a phone-sized screen after upgrading.
 
 This version keeps the 0.3 database layout. On an existing 0.3 server, the coastline changes are visual only. Refresh all clients after upgrading. Old instant voyage and excavation requests now require a completed route. Deploy the entire release together, including public/routes.js, which the server imports to check player commands. See PERFORMANCE.md before scheduling large events.
 
@@ -17,7 +17,7 @@ The included installer expects the original systemd service, /usr/bin/node versi
 Take an independent snapshot first. Then run these commands from the upload folder.
 
 ```bash
-unzip Megalith-0.5.0-alpha.3.zip
+unzip Megalith-0.5.0-alpha.7.zip
 cd megalith
 sudo bash deploy/install-zip.sh
 ```
