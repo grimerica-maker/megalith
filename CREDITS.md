@@ -16,3 +16,5 @@
 - **BrowserQuest** by Little Workshop / Mozilla — the idea of seeing other players live on a shared map. No code or art is copied.
 - **JSGAM** and the classic point-and-click games — the walking explorer, walk-behind layers and pointer labels in
   expeditions. No code is copied.
+
+- The original landscape illustrations in `public/assets/dragon.webp` and `public/assets/bay.webp` were generated for this release using OpenAI image generation.

@@ -14,6 +14,14 @@ export function knownGlyphs(db, playerId) {
   return new Set([...myths.STARTING_GLYPHS, ...db.prepare('SELECT glyph FROM glyphs_known WHERE player_id = ?').all(playerId).map((r) => r.glyph)]);
 }
 
+// Swapping the common goods preserves the total number of supplies. Ore stays rare.
+export function offerings(tries) {
+  const base=myths.rewardFor(tries,true);
+  const shift=Math.floor(base.food/2);
+  return {balanced:base, masonry:{...base,food:base.food-shift,stone:base.stone+shift},
+    harvest:{...base,stone:base.stone-Math.floor(base.stone/2),food:base.food+Math.floor(base.stone/2)}};
+}
+
 export function todayView(db, playerId, now = Date.now()) {
   const day = gameDay(now);
   const p = db.prepare('SELECT * FROM players WHERE id = ?').get(playerId);
@@ -24,16 +32,19 @@ export function todayView(db, playerId, now = Date.now()) {
     tries: r.tries, triesLeft: myths.MAX_TRIES - r.tries, done: !!r.done, solved: !!r.solved,
     answer: r.done ? myths.answerText(m) : null,
     fragment: r.solved ? m.fragment : null,
+    offerings: r.done ? null : offerings(r.tries),
     reward: r.done ? null : myths.rewardFor(r.tries, true),
   };
 }
 
-export function answer(db, playerId, given, now = Date.now()) {
+export function answer(db, playerId, given, now = Date.now(), choice = 'balanced', expected = null) {
   const p = settle(db, playerId, now);
   if (!p.house) throw new GameError('Join a House first.');
   const day = gameDay(now);
   const m = myths.mythFor(calOf(db, p).seasonDay(day) + (p.board_id ? p.board_id * 7 : 0));
   const r = row(db, playerId, day) || { tries: 0, done: 0 };
+  if (expected && expected !== m.id) throw new GameError('A new day has begun. Reopen the myth for the new reading.');
+  if (!['balanced','masonry','harvest'].includes(choice)) throw new GameError('Choose one of the three offerings.');
   if (r.done) throw new GameError('You have finished today\'s myth. A new one comes at 6 AM Mountain time.');
   const right = myths.check(m, given);
   const tries = r.tries + (right ? 0 : 1);
@@ -45,7 +56,7 @@ export function answer(db, playerId, given, now = Date.now()) {
   // Finishing a tablet, read or not, teaches its marks: the Keeper shows what they meant.
   if (done && m.kind === 'glyphs') for (const g of m.glyphs) db.prepare('INSERT OR IGNORE INTO glyphs_known (player_id, glyph) VALUES (?, ?)').run(playerId, g);
   if (done) {
-    paid = myths.rewardFor(r.tries, right);
+    paid = right ? offerings(r.tries)[choice] : myths.rewardFor(r.tries, false);
     for (const [res, n] of Object.entries(paid)) {
       db.prepare(`UPDATE players SET ${res} = ${res} + ? WHERE id = ?`).run(n, playerId);
     }

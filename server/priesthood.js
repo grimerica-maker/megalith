@@ -86,7 +86,7 @@ export function restore(db, npcId, now = Date.now()) {
   const w = week(now, cal);
   db.prepare('DELETE FROM plot_blocks WHERE player_id = ?').run(npcId);
   const ins = db.prepare('INSERT INTO plot_blocks (player_id, bx, by, kind) VALUES (?, ?, ?, ?)');
-  for (const [bx, by, kind] of layoutFor(now, cal)) ins.run(npcId, bx, by, kind);
+  for (const [bx, by, kind] of fortressFor(keeperHouse(p),layoutFor(now, cal))) ins.run(npcId, bx, by, kind);
   ins.run(npcId, 10, 0, 'banner');
   db.prepare(`UPDATE players SET stone = ?, timber = ?, food = ?, ore = ?, npc_day = ?, settled_at = ? WHERE id = ?`)
     .run(40 + 10 * w, 30 + 8 * w, 30 + 6 * w, 2 + Math.floor(w / 2), today, now, npcId); // what a raider can carry off, in line with a day's gathering
@@ -95,4 +95,47 @@ export function restore(db, npcId, now = Date.now()) {
 
 export function restoreAll(db, now = Date.now(), boardId = 0) {
   for (const r of db.prepare('SELECT id FROM players WHERE npc = 1 AND COALESCE(board_id, 0) = ?').all(boardId)) restore(db, r.id, now);
+}
+
+// Each keeper strengthens a different part of the three seasonal layouts.
+export const keepers={
+ atlas:['Orun the Mason','wall_stone'],
+ gadeirus:['Neria of the Watch','tower'],
+ mneseus:['Ishar the Seer','observatory'],
+ azaes:['Tala of the Deep','temple']
+};
+export function keeperHouse(p){
+ return Object.keys(STRONGHOLD_NAMES).find(h=>STRONGHOLD_NAMES[h]===p.name);
+}
+export function keeperFor(p){
+ return keepers[keeperHouse(p)];
+}
+
+// Front to rear. Keep the same inventory and banner approach for each season tier.
+const profiles={
+ atlas:   ['321112111','4322122211','5432223221'],
+ gadeirus:['141111121','1412111522','1512221525'],
+ mneseus: ['111141211','1122522221','1223633222'],
+ azaes:   ['121111141','1212122342','1322222552']
+};
+export function fortressFor(house,layout){
+  if(!profiles[house]) return layout;
+  const tier=LAYOUTS_FOR_TEST.indexOf(layout);
+  const heights=[...profiles[house][tier]].map(Number);
+  const kinds=layout.map(b=>b[2]), out=[];
+  const signature=keepers[house][1];
+  function put(x,y,preferred){
+    let i=kinds.indexOf(preferred);
+    if(i<0)i=kinds.findIndex(k=>k!==signature && k!=='tower');
+    out.push([x,y,kinds.splice(Math.max(i,0),1)[0]]);
+  }
+  const tallest=heights.indexOf(Math.max(...heights));
+  for(let x=0;x<heights.length;x++){
+    for(let y=0;y<heights[x];y++){
+      const top=y===heights[x]-1;
+      const special=house==='atlas'?x===0:x===tallest && top;
+      put(x,y,special?signature:top&&heights[x]>=3?'tower':y===0?'wall_stone':'home');
+    }
+  }
+  return out;
 }

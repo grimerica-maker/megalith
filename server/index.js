@@ -1,4 +1,7 @@
+import {fairQueue} from './queue.js';
+const schedule=fairQueue();
 // Megalith server: serves the game page, a small JSON API and a live update channel.
+import * as civ from './civilization.js';
 import http from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { extname, join, normalize } from 'node:path';
@@ -21,7 +24,7 @@ import * as boards from './boards.js';
 import { backupNow } from './backup.js';
 
 const PORT = Number(process.env.PORT || 3000);
-const DEV = process.env.DEV === '1';
+const DEV = process.env.DEV === '1' && process.env.MEGALITH_PRODUCTION !== '1';
 const BASE_URL = process.env.BASE_URL || `http://localhost:${PORT}`;
 const PUBLIC = fileURLToPath(new URL('../public/', import.meta.url));
 const db = openDb();
@@ -29,7 +32,7 @@ priesthood.ensureStrongholds(db);
 priesthood.restoreAll(db);
 
 const TYPES = {
-  '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
+  '.webp': 'image/webp', '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.svg': 'image/svg+xml', '.mp3': 'audio/mpeg', '.txt': 'text/plain; charset=utf-8',
   '.json': 'application/json', '.ico': 'image/x-icon', '.webmanifest': 'application/manifest+json',
 };
@@ -117,14 +120,18 @@ setInterval(() => {
 // Keep every board moving: games start when they have waited long enough, computer-run players take their days,
 // and games end at the Flood. When a board's day turns, its pages are told to look again.
 const lastDay = new Map();
-setInterval(() => {
+let ticking=false;
+setInterval(async () => {
+  if(ticking)return;
+  ticking=true;
   try {
-    boards.tickAll(db);
+    for(const {id} of db.prepare("SELECT id FROM boards WHERE status IN ('open','live')").all()) await schedule(()=>boards.tick(db,boards.get(db,id)));
     for (const b of db.prepare(`SELECT * FROM boards WHERE status IN ('live', 'done') AND (ended_at IS NULL OR ended_at > ?)`).all(Date.now() - 60000)) {
       const day = b.status === 'done' ? 'done' : game.gameDay(boards.virtualNow(b));
       if (lastDay.get(b.id) !== day) { lastDay.set(b.id, day); sendBoard(b.id, { type: 'dawn', board: b.id, day }); }
     }
   } catch (e) { console.error(e); }
+  finally{ticking=false;}
 }, 3000);
 setInterval(() => { presenceDirty = true; }, 30_000); // stale players drop off even when nobody moves
 
@@ -168,6 +175,12 @@ function fullView(pid, now = boards.nowFor(db, game.getPlayer(db, pid))) {
   view.lore = daily.loreOf(db, pid);
   view.expeditions = expeditions.statusFor(db, pid);
   view.flood = game.floodView(db, pid);
+  if (p.board_id && boards.get(db,p.board_id)?.status === 'done') {
+    const result = db.prepare('SELECT survival FROM season_results WHERE player_id=? ORDER BY season DESC LIMIT 1').get(pid);
+    view.chronicle = result?.survival ? JSON.parse(result.survival) : null;
+  }
+  view.civ=p.house?civ.view(db,p,now):null;
+  view.guest = p.email.startsWith('guest:');
   view.admin = admin.isAdmin(db, pid);
   view.reminders = !!db.prepare('SELECT reminders FROM players WHERE id = ?').get(pid).reminders;
   view.emailReady = !!process.env.RESEND_API_KEY;
@@ -188,6 +201,7 @@ const actions = {
   'POST /api/flood/seen': (pid) => game.floodSeen(db, pid),
   'POST /api/reminders': (pid, b) => reminders.setReminders(db, pid, !!b.on),
   'POST /api/gather/resource': (pid, b, now) => game.gatherResource(db, pid, b.res, b.villagers, now),
+  'POST /api/wall-plan': (pid,b,now) => game.buildWallPlan(db,pid,b.count,now),
   'POST /api/fortify': (pid, b, now) => game.fortify(db, pid, now),
   'POST /api/recruit': (pid, b, now) => game.recruit(db, pid, now),
   'POST /api/haul': (pid, b, now) => game.haul(db, pid, now),
@@ -200,26 +214,44 @@ const actions = {
   'POST /api/goal': (pid, b, now) => tut.claimGoal(db, pid, b.id, now),
   // Boards: join a game, start one, leave one.
   'POST /api/board/quick': (pid, b) => boards.quickPlay(db, pid, b.kind, b.house, b.name),
-  'POST /api/board/create': (pid, b) => { const bd = boards.create(db, pid, b.kind); return boards.join(db, pid, bd.id, b.house, b.name); },
-  'POST /api/board/join': (pid, b) => boards.join(db, pid, b.id, b.house, b.name),
+  'POST /api/board/create': (pid, b) => { const bd = boards.create(db, pid, b.kind, Date.now(), !!b.private); return boards.join(db, pid, bd.id, b.house, b.name, Date.now(), db.prepare('SELECT code FROM rooms WHERE board=?').get(bd.id)?.code); },
+  'POST /api/board/join': (pid, b) => boards.join(db, pid, b.id, b.house, b.name, Date.now(), b.code),
   'POST /api/board/start': (pid) => { const me = game.getPlayer(db, pid); const bd = boards.get(db, me.board_id); if (!bd || bd.created_by !== pid) throw new game.GameError('Only whoever set up the game can start it early.'); return boards.start(db, bd.id); },
   'POST /api/board/leave': (pid) => boards.leave(db, pid),
 };
-const changesWorld = new Set(['POST /api/join', 'POST /api/gather', 'POST /api/gather/resource', 'POST /api/haul', 'POST /api/haul/party']);
+const changesWorld = new Set(['POST /api/wall-plan','POST /api/fortify','POST /api/block','POST /api/join', 'POST /api/gather', 'POST /api/gather/resource', 'POST /api/haul', 'POST /api/haul/party']);
 
 async function handleApi(req, res, url) {
   const key = `${req.method} ${url.pathname}`;
   const ip = req.headers['x-forwarded-for']?.split(',')[0].trim() || req.socket.remoteAddress;
 
-  if (key === 'POST /api/login') {
+  if (key === 'GET /api/dawn') return send(res,200,game.firstDawn(url.searchParams.get('wall') === '1'));
+  if (key === 'POST /api/guest') {
+    if (auth.playerFromSession(db, cookies(req).session)) return send(res,200,{ok:true});
+    if (!allowLogin('guest:'+ip)) return send(res,429,{error:'Please wait a few minutes before starting another guest.'});
+    const now = Date.now(), session = auth.newToken();
+    const id = db.prepare('INSERT INTO players(email,settled_at,created_at) VALUES (?,?,?)').run('guest:'+auth.newToken(),now,now).lastInsertRowid;
+    db.prepare('INSERT INTO sessions(token,player_id,expires_at) VALUES (?,?,?)').run(session,id,now+60*86400000);
+    return send(res,200,{ok:true},{'Set-Cookie':`session=${session}; Path=/; Max-Age=5184000; HttpOnly; SameSite=Lax${BASE_URL.startsWith('https:')?'; Secure':''}`});
+  }
+  if (key === 'POST /api/login' || key === 'POST /api/claim') {
     const { email } = await body(req);
     if (!auth.validEmail(email)) return send(res, 400, { error: 'That email doesn\'t look right.' });
     if (!allowLogin(ip)) return send(res, 429, { error: 'Too many tries. Wait a few minutes.' });
+    const claiming = key === 'POST /api/claim';
+    const guestId = auth.playerFromSession(db,cookies(req).session);
+    if (claiming) {
+      if (!guestId || !game.getPlayer(db,guestId).email.startsWith('guest:')) throw new game.GameError('Open this from your guest game.');
+      if (db.prepare('SELECT 1 FROM players WHERE email=?').get(email.toLowerCase())) throw new game.GameError('Choose a new email. Existing accounts cannot be merged.');
+    }
+    if (!DEV && !process.env.RESEND_API_KEY) throw new game.GameError('Email is unavailable. Guest play is still open.');
     const link = auth.createLoginLink(db, email, BASE_URL);
+    if (claiming) db.prepare('INSERT INTO guest_claims VALUES (?,?)').run(new URL(link).searchParams.get('token'),guestId);
     await auth.sendLoginEmail(email, link);
     return send(res, 200, DEV ? { ok: true, devLink: link } : { ok: true });
   }
 
+  if(key==="GET /api/me")await schedule(()=>{});
   const pid = auth.playerFromSession(db, cookies(req).session);
   // The map: the player's board, or the island everyone shared for someone not signed in.
   if (key === 'GET /api/world') {
@@ -239,7 +271,13 @@ async function handleApi(req, res, url) {
   if (key === 'GET /api/lobby') return send(res, 200, { ...boards.lobby(db, pid), leaderboard: boards.leaderboard(db, 20), history: boards.history(db, pid) });
   if (key === 'GET /api/leaderboard') return send(res, 200, { leaderboard: boards.leaderboard(db, 100) });
 
-  if (key === 'GET /api/me') return send(res, 200, fullView(pid, now));
+  if (key === 'GET /api/me') {
+    const day = Math.floor(Date.now()/86400000);
+    db.prepare('INSERT OR IGNORE INTO starts VALUES (?,?,?)').run(pid,Math.floor(me0.created_at/86400000),Number(me0.email.startsWith('guest:')));
+    db.prepare('INSERT OR IGNORE INTO visits VALUES (?,?)').run(pid,day);
+    return send(res,200,fullView(pid,now));
+  }
+  if (me0.email.startsWith('guest:') && ['POST /api/chat','POST /api/chat/report','POST /api/reminders'].includes(key)) throw new game.GameError('Save your guest game with email first.');
   if (key === 'GET /api/raid/targets') return send(res, 200, { targets: raid.targets(db, pid, now) });
   if (key === 'GET /api/flood/preview') return send(res, 200, game.floodPreview(db, pid, now) || {});
   if (key === 'GET /api/house') {
@@ -316,7 +354,8 @@ async function handleApi(req, res, url) {
     return send(res, 200, expeditions.act(db, pid, b.id, b.prop, b.item || null, now));
   }
   if (key === 'POST /api/myth') {
-    const r = daily.answer(db, pid, (await body(req)).answer, now);
+    const attempt = await body(req);
+    const r = daily.answer(db,pid,attempt.answer,now,attempt.choice,attempt.mythId);
     return send(res, 200, { ...fullView(pid, now), mythResult: { right: r.right, paid: r.paid, marksRight: r.marksRight } });
   }
   if (key === 'POST /api/peaceful') {
@@ -324,10 +363,23 @@ async function handleApi(req, res, url) {
     return send(res, 200, fullView(pid, now));
   }
 
+  if(key==='POST /api/civilization'){
+    const b=await body(req);
+    db.exec('BEGIN IMMEDIATE');
+    let note;
+    try { note=civ.act(db,pid,b,now); db.exec('COMMIT'); }
+    catch(e){db.exec('ROLLBACK');throw e;}
+    broadcastWorld(myBoard);
+    return send(res,200,{...fullView(pid,now),note});
+  }
   const action = actions[key];
   if (!action) return send(res, 404, { error: 'Not found.' });
   const b = await body(req);
-  action(pid, b, now);
+  if (key.startsWith('POST /api/board/') || key === 'POST /api/wall-plan') {
+    db.exec('BEGIN IMMEDIATE');
+    try { action(pid,b,now); db.exec('COMMIT'); }
+    catch (err) { db.exec('ROLLBACK'); throw err; }
+  } else action(pid, b, now);
   if (changesWorld.has(key)) broadcastWorld(myBoard);
   try { // show the deed on everyone's map
     const p = game.getPlayer(db, pid);
@@ -370,7 +422,11 @@ const server = http.createServer(async (req, res) => {
   res.setHeader('Referrer-Policy', 'same-origin');
   try {
     if (url.pathname === '/auth') {
-      const result = auth.redeemLoginToken(db, url.searchParams.get('token'));
+      const result = auth.redeemLoginToken(db, url.searchParams.get('token'), Date.now(), auth.playerFromSession(db,cookies(req).session));
+      if (result?.wrongBrowser) {
+        res.writeHead(400,{'Content-Type':'text/plain; charset=utf-8'});
+        return res.end('Open this link in the browser where you played as a guest. Your link is still valid until it expires.');
+      }
       if (!result) {
         res.writeHead(302, { Location: '/?link=expired' });
         return res.end();

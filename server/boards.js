@@ -3,6 +3,7 @@
 // a live board's day lasts 75 real seconds, so a game takes about 35 minutes; a slow board's day is a real day.
 // Empty seats are taken by computer-run players. When the Flood comes the board ends, players are ranked by how
 // their settlements came through, and ratings move.
+import { randomBytes } from 'node:crypto';
 import { HOUSES, rng } from './world.js';
 import * as game from './game.js';
 import * as priesthood from './priesthood.js';
@@ -21,12 +22,19 @@ export const EPOCH = (() => {
 })();
 
 export const KINDS = {
+  quick: { label: 'Quick Flood', daySecs: 36, days: 28, every: 3, seats: 8, about: '28 days in 16 minutes 48 seconds.' },
   live: { label: 'Live game', daySecs: Number(process.env.LIVE_DAY_SECS || 75), days: 28, every: 3, seats: 8, about: 'About 35 minutes. A day passes every 75 seconds.' },
-  slow: { label: 'Slow game', daySecs: 86400, days: 28, every: 3, seats: 8, about: 'Four weeks. A day passes every real day, at 6 AM Mountain time.' },
+  slow: { label: 'Civilization', daySecs: 86400, days: 28, every: 3, seats: 8, about: 'Four weeks. A day passes every real day, at 6 AM Mountain time.' },
 };
 // How long a live board waits for players before computer-run players fill the empty seats.
 export const LIVE_WAIT_MS = 90 * 1000;
 export const SLOW_WAIT_MS = 24 * 3600 * 1000;
+
+function waitTime(db,b) {
+  if (b.day_secs>=3600) return SLOW_WAIT_MS;
+  if (db.prepare('SELECT 1 FROM rooms WHERE board=?').get(b.id)) return 300000;
+  return b.kind==='quick' ? 30000 : LIVE_WAIT_MS;
+}
 
 const fail = (m) => { throw new game.GameError(m); };
 export const get = (db, id) => (id ? db.prepare('SELECT * FROM boards WHERE id = ?').get(Number(id)) : null);
@@ -108,9 +116,9 @@ export function restoreIsland(db, playerId) {
 
 // What the lobby shows: games waiting for players, by kind, with who is in each House.
 export function lobby(db, playerId, real = Date.now()) {
-  tickAll(db, real);
+  for(const b of db.prepare("SELECT * FROM boards WHERE status='open'").all()) tick(db,b,real);
   const me = game.getPlayer(db, playerId);
-  const open = db.prepare(`SELECT * FROM boards WHERE status = 'open' ORDER BY id`).all().map((b) => boardSummary(db, b, real));
+  const open = db.prepare(`SELECT * FROM boards WHERE status = 'open' AND id NOT IN (SELECT board FROM rooms) ORDER BY id`).all().map((b) => boardSummary(db, b, real));
   const mine = me && me.board_id ? boardSummary(db, get(db, me.board_id), real) : null;
   return { kinds: KINDS, open, mine, rating: me ? me.rating : 1000, games: me ? me.games : 0, wins: me ? me.wins : 0,
     onIsland: !!(me && me.house && !me.board_id), islandSaved: me ? islandSaved(db, me.id) : null };
@@ -123,9 +131,10 @@ export function boardSummary(db, b, real = Date.now()) {
   const v = virtualNow(b, real);
   const day = b.starts_at ? Math.min(b.days, cal.seasonDay(game.gameDay(v))) : 0;
   return {
+    code: db.prepare('SELECT code FROM rooms WHERE board=?').get(b.id)?.code,
     id: b.id, kind: b.kind, label: KINDS[b.kind]?.label || b.kind, name: b.name, status: b.status, seats: b.seats, perHouse: seatsPerHouse(b), createdBy: b.created_by,
     days: b.days, day, daySecs: b.day_secs, nextDawnIn: b.status === 'live' ? nextDawnIn(b, real) : null,
-    startsIn: b.status === 'open' ? Math.max(0, b.created_at + (b.kind === 'live' ? LIVE_WAIT_MS : SLOW_WAIT_MS) - real) : null,
+    startsIn: b.status === 'open' ? Math.max(0, b.created_at + waitTime(db,b) - real) : null,
     players: seats.map((s) => ({ id: s.id, name: s.name, house: s.house, bot: !!s.bot, level: s.bot ? bots.LEVELS[s.bot_level ?? 1] : undefined })),
     results: b.results ? JSON.parse(b.results) : null,
   };
@@ -134,19 +143,22 @@ export function boardSummary(db, b, real = Date.now()) {
 const NAMES = ['The Western Shore', 'Bay of Pillars', 'The Red Coast', 'Isle of Ash', 'The Sunken Steps', 'Harbour of Kings',
   'The Long Strand', 'Cape of Bulls', 'The Ninth Ring', 'Orichalcum Sound', 'The High Terraces', 'The Last Harbour'];
 
-export function create(db, playerId, kind, real = Date.now()) {
-  const k = KINDS[kind] || fail('Pick a live or a slow game.');
+export function create(db, playerId, kind, real = Date.now(), privateGame = false) {
+  const k = Object.hasOwn(KINDS, kind) && KINDS[kind] || fail('Pick a live or a slow game.');
   const me = game.getPlayer(db, playerId);
   if (me.board_id) { const b = get(db, me.board_id); if (b && b.status !== 'done') fail('Finish or leave your current game first.'); }
   const seed = Math.floor(rng(real % 2147483647)() * 1e9);
   const name = NAMES[seed % NAMES.length];
   const id = db.prepare(`INSERT INTO boards (kind, name, status, seats, days, every, day_secs, seed, created_by, created_at)
     VALUES (?, ?, 'open', ?, ?, ?, ?, ?, ?, ?)`).run(kind, name, k.seats, k.days, k.every, k.daySecs, seed, playerId, real).lastInsertRowid;
+  if (privateGame) db.prepare('INSERT INTO rooms VALUES (?,?)').run(id,randomBytes(8).toString('hex'));
   return get(db, Number(id));
 }
 
 // Take a seat on a board that hasn't started, in a House with room.
-export function join(db, playerId, boardId, house, name, real = Date.now()) {
+export function join(db, playerId, boardId, house, name, real = Date.now(), code = '') {
+  const room = db.prepare('SELECT code FROM rooms WHERE board=?').get(Number(boardId));
+  if (room && room.code !== code) fail('Use the full invitation code for this game.');
   const b = get(db, boardId) || fail('No such game.');
   if (b.status !== 'open') fail('That game has already started. Pick another, or start a new one.');
   if (!HOUSES.some((h) => h.id === house)) fail('Pick a House.');
@@ -171,11 +183,11 @@ export function join(db, playerId, boardId, house, name, real = Date.now()) {
 
 // Quick play: the open game of that kind with the most players and room in a House, or a new one.
 export function quickPlay(db, playerId, kind, house, name, real = Date.now()) {
-  const boards = db.prepare(`SELECT * FROM boards WHERE status = 'open' AND kind = ? ORDER BY id`).all(kind);
+  const boards = db.prepare(`SELECT * FROM boards WHERE status = 'open' AND id NOT IN (SELECT board FROM rooms) AND kind = ? ORDER BY id`).all(kind);
   const withRoom = boards.map((b) => ({ b, n: people(db, b.id).length, room: HOUSES.filter((h) => db.prepare('SELECT COUNT(*) AS n FROM players WHERE board_id = ? AND house = ? AND npc = 0').get(b.id, h.id).n < seatsPerHouse(b)).map((h) => h.id) }))
     .filter((x) => x.room.length).sort((a, c) => c.n - a.n);
-  const pick = withRoom[0];
-  if (pick) return join(db, playerId, pick.b.id, pick.room.includes(house) ? house : pick.room[0], name, real);
+  const pick = withRoom.find(x=>x.room.includes(house));
+  if (pick) return join(db, playerId, pick.b.id, house, name, real);
   const b = create(db, playerId, kind, real);
   return join(db, playerId, b.id, house, name, real);
 }
@@ -186,6 +198,10 @@ export function leave(db, playerId, real = Date.now()) {
   const me = game.getPlayer(db, playerId);
   if (!me.board_id && !me.house) return null;
   const b = get(db, me.board_id);
+  if(b) {
+    db.prepare('DELETE FROM diplomacy WHERE board=? AND (sender=? OR receiver=?)').run(b.id,playerId,playerId);
+    db.prepare('DELETE FROM civilizations WHERE pid=? AND board=?').run(playerId,b.id);
+  }
   if (b && b.status === 'live') {
     db.prepare('UPDATE players SET games = games + 1 WHERE id = ?').run(playerId);
   }
@@ -218,7 +234,7 @@ export function start(db, boardId, real = Date.now()) {
 export function tick(db, b, real = Date.now()) {
   if (!b) return null;
   if (b.status === 'open') {
-    const wait = b.kind === 'live' ? LIVE_WAIT_MS : SLOW_WAIT_MS;
+    const wait = waitTime(db,b);
     if (real - b.created_at >= wait && people(db, b.id).length) b = start(db, b.id, real);
     else return b;
   }

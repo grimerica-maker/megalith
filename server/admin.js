@@ -17,6 +17,12 @@ const DAY = 86400000;
 export function stats(db, now = Date.now()) {
   const q = (sql, ...a) => db.prepare(sql).get(...a);
   const all = (sql, ...a) => db.prepare(sql).all(...a);
+  const todayUTC = Math.floor(now/DAY);
+  const retention = [1,7,28].map(offset => {
+    const row = q(`SELECT count(*) eligible,count(v.pid) returned FROM starts s LEFT JOIN visits v
+      ON v.pid=s.pid AND v.day=s.day+? WHERE s.day BETWEEN ? AND ?`,offset,todayUTC-offset-30,todayUTC-offset-1);
+    return {offset,...row};
+  });
   const real = 'npc = 0 AND bot = 0';
 
   // The last 14 game days: sign-ups and players who did something.
@@ -40,13 +46,18 @@ export function stats(db, now = Date.now()) {
       (SELECT COUNT(*) FROM myth_days m WHERE m.player_id = p.id AND m.solved = 1) AS myths
     FROM players p WHERE ${real} ORDER BY COALESCE(p.last_seen, p.settled_at) DESC`);
 
-  const funnel = STEPS.map((s, i) => ({ step: s.id, reached: players.filter((p) => p.tutorial_step >= i).length }));
-  funnel.push({ step: 'finished', reached: players.filter((p) => p.tutorial_step >= STEPS.length).length });
+  const islandLearners = players.filter(p=>p.tutorial_step<100);
+  const liveLearners = players.filter(p=>p.tutorial_step>=100);
+  const fastTutorial = {started:liveLearners.length,finished:liveLearners.filter(p=>p.tutorial_step>=103).length};
+  const funnel = STEPS.map((s, i) => ({ step: s.id, reached: islandLearners.filter((p) => p.tutorial_step >= i).length }));
+  funnel.push({ step: 'finished', reached: islandLearners.filter((p) => p.tutorial_step >= STEPS.length).length });
 
   const crews = all(`SELECT c.x, c.y, c.villagers FROM crews c JOIN players p ON p.id = c.player_id WHERE p.${real}`);
 
   return {
     now,
+    fastTutorial, retention, guests: q("SELECT count(*) n FROM starts WHERE guest=1").n,
+    savedGuests: q("SELECT count(*) n FROM starts s JOIN players p ON p.id=s.pid WHERE s.guest=1 AND p.email NOT GLOB 'guest:*'").n,
     totals: {
       players: players.length,
       joined: players.filter((p) => p.house).length,

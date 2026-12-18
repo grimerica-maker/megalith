@@ -1,3 +1,4 @@
+import {migrateCoast} from "./coast.js";
 // SQLite storage, using Node's built-in driver (no native packages to install).
 import { DatabaseSync } from 'node:sqlite';
 
@@ -215,7 +216,18 @@ export function openDb(file = process.env.DB_FILE || 'megalith.db') {
       text TEXT NOT NULL
     );
   `);
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS civilizations(pid INTEGER,board INTEGER,data TEXT,PRIMARY KEY(pid,board));
+    CREATE TABLE IF NOT EXISTS artifacts(pid INTEGER,item TEXT,PRIMARY KEY(pid,item));
+    CREATE TABLE IF NOT EXISTS monuments(id INTEGER PRIMARY KEY,pid INTEGER,board INTEGER,season INTEGER,data TEXT,UNIQUE(pid,board,season));
+    CREATE TABLE IF NOT EXISTS diplomacy(id INTEGER PRIMARY KEY AUTOINCREMENT,board INTEGER,season INTEGER,sender INTEGER,receiver INTEGER,kind TEXT,give TEXT,want TEXT,active INTEGER DEFAULT 0);
+    CREATE TABLE IF NOT EXISTS guest_claims(token TEXT PRIMARY KEY REFERENCES login_tokens(token) ON DELETE CASCADE, pid INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS rooms(board INTEGER PRIMARY KEY REFERENCES boards(id) ON DELETE CASCADE, code TEXT UNIQUE NOT NULL);
+    CREATE TABLE IF NOT EXISTS visits(pid INTEGER NOT NULL, day INTEGER NOT NULL, PRIMARY KEY(pid,day));
+    CREATE TABLE IF NOT EXISTS starts(pid INTEGER PRIMARY KEY, day INTEGER NOT NULL, guest INTEGER NOT NULL);
+  `);
   migrate(db);
+  migrateCoast(db);
   return db;
 }
 
@@ -269,7 +281,7 @@ export function migrate(db) {
   // Plots from the first build used flat blocks. Map them onto settlement buildings.
   db.exec(`UPDATE OR IGNORE plot_blocks SET kind = 'wall_stone' WHERE kind = 'stone';
            UPDATE OR IGNORE plot_blocks SET kind = 'wall_timber' WHERE kind = 'timber';
-           DELETE FROM plot_blocks WHERE kind NOT IN ('wall_stone','wall_timber','home','granary','workshop','tower',
-             'temple','observatory','shelter','vault','banner');
+           DELETE FROM plot_blocks WHERE kind NOT IN ('seawall','wall_stone','wall_timber','home','granary','workshop','tower',
+             'temple','observatory','shelter','vault','banner','ruin');
            DELETE FROM plot_blocks WHERE bx >= 12 OR by >= 8;`);
 }

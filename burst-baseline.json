@@ -1,0 +1,13 @@
+{
+  "node": "v24.24.0",
+  "count": 256,
+  "blocks": 6821,
+  "elapsedMs": 27703,
+  "perSecond": 9.2,
+  "p50Ms": 97,
+  "p95Ms": 171,
+  "p95IncludingQueueMs": 26544,
+  "maxTimerDelayMs": 27694,
+  "peakSampledRssMiB": 255,
+  "integrity": "ok"
+}
