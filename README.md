@@ -1,4 +1,4 @@
-> **ZIP release 0.5.0-alpha.3 · Keeper raids** Read [DEPLOY.md](DEPLOY.md) first. The old GitHub installer below installs a different build.
+> **ZIP release 0.5.0-alpha.7 · Island guide** Read [DEPLOY.md](DEPLOY.md) first. The old GitHub installer below installs a different build.
 
 # Megalith: Before the Flood
 

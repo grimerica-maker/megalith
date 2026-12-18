@@ -1,5 +1,7 @@
 import {citySprite,styles,numerals} from './architecture.js';
-import {W,H,travel} from './routes.js';
+import {engagement,chartView} from './naval.js';
+import {play} from './sound.js';
+import {W,H,travel,choices} from './routes.js';
 const images={};
 for(const k of 'wall_stone seawall wall_timber temple home banner granary ruin tower observatory shelter vault workshop'.split(' ')){
  const i=new Image();i.src='/assets/city/'+k+'.svg';images[k]=i;
@@ -48,12 +50,8 @@ function seaFloor(t){
   disk(x,y,3+i%13,'#85e5ea34',.9);
  }
 }
-function islet(t,port){
- for(let i=3;i>=0;i--)disk(0,6,29+i*8+Math.sin(t),['#bb945b','#e6cf91','#52c3b9','#30a39c66'][i],18+5*i);
- disk(0,1,26,'#778c49',15);building(port?'home':'ruin',0,13,52);
-}
 function floorTile(x,y){
- box(x+1,y+1,68,68,grad(y,70,'#6d604d','#3b3734'));
+ box(x+1,y+1,68,68,grad(y,70,'#38555a','#1b333c'));
  box(x+4,y+3,61,2,'#b3926544');box(x+5,y+63,62,2,'#211d1c66');
  for(let i=0;i<10;i++)disk(x+(x+y+i*17)%67,y+(y+i*27)%67,1,'#221b1666');
 }
@@ -62,55 +60,43 @@ function light(x,y,r){
  glow.addColorStop(0,'#ffcb64a8');glow.addColorStop(.25,'#fb903b44');glow.addColorStop(1,'#ff993300');
  box(x-r,y-r,r*2,r*2,glow);
 }
-function renderRoute(map,s,t,px,py){
- const sea=map.sea;
- if(sea)seaFloor(t);else{
-  box(0,0,1050,630,'#211917');
+function renderRoute(map,s,t,px,py,info){
+ {
+  box(0,0,1050,630,'#06161e');
   for(let i=0;i<W*H;i++)floorTile(i%W*70,Math.floor(i/W)*70);
  }
  g.setLineDash([4,9]);
- for(let y=0;y<H;y++)path('M0 '+(35+y*70)+'h1050',sea?'#a4faff21':'#e7cc9a14',1);
+ for(let y=0;y<H;y++)path('M0 '+(35+y*70)+'h1050','#e7cc9a14',1);
  g.setLineDash([]);
- if(sea){
-  path('M105 315L805 315L945 '+(map.end*70+35),'#f4d48144',2);
-  for(let i=0;i<W*H;i++)disk(i%W*70+35,Math.floor(i/W)*70+35,2,'#d7e3cf65');
- }
  for(const [i,k] of map.cells){
-  if(s.used.has(i)&&['seal','tablet','cargo','haven','corsair'].includes(k)&&!(k==='corsair'&&s.pending&&s.x+s.y*W===i))continue;
+  if(s.used.has(i)&&['seal','tablet'].includes(k))continue;
   at(i%W*70+35,Math.floor(i/W)*70+35,()=>{
-   if(k==='storm'){
-    disk(0,0,41,'#112438b0',33);
-    for(let j=0;j<6;j++)disk(Math.sin(j*4)*18,-9+Math.cos(j)*7,17,j%2?'#283544':'#435464',13);
-    for(let j=0;j<16;j++)box(j*19%51-26,(j*17+t*66)%32,1,7,'#badbee');
-    path('M4 -12L-9 9H-1L-5 26L13 1H4L9 -12Z','#ffdf81');
-   }else if(k==='reef'){
-    disk(0,8,34,'#3baca7',21);disk(0,6,30,'#8dd4bc',16);
-    path('M-26 6L-9 -26L0 -9L12 -18L25 10L-4 16Z','#353d3d');
-    path('M-26 6L-9 -26L-6 0L12 -18L5 5Z','#ad9975');
-   }else if(k==='corsair')ship(s.pending&&s.x+s.y*W===i?45:0,4,t,true);
-   else if(k==='island'||k==='port'&&sea||k==='haven'){
-    islet(t,k!=='island');text(k==='port'?'Port':k==='haven'?'Repair':'Landfall',0,33);
-   }else if(k==='cargo'){
-    disk(0,8,17,'#073441',6);box(-12,-12,24,22,'#91572c');box(-10,-10,20,4,'#ffcb70');box(-3,-12,6,22,'#efb050');
-   }else if(k==='rock'){
+   if(k==='rock'){
     box(-35,-35,70,71,'#141a20');for(let j=0;j<4;j++)for(let a=0;a<2;a++)box(-34+a*34,-33+j*17,32,15,grad(-33+j*17,15,'#534e49','#292924'));
+   }else if(k==='chamber'){
+    const c=s.bonus===2?'#67fff0':'#9c8360';
+    light(0,0,74);path('M-26 26V-7A26 26 0 0 1 26 -7V26Z','#0b1822');
+    path('M-26 26V-7A26 26 0 0 1 26 -7V26',c,6);
+    for(const i of [-1,1])text('◆',i*10,5,s.bonus>(i+1)/2?'#68f5fb':'#7c7571',18);
+    text(s.chamber?'Found':'Chamber',0,29,c,14);
    }else if(k==='seal'||k==='tablet'){
     light(0,0,82);disk(0,0,19,'#3d2214');disk(0,0,16,k==='seal'?'#ffca58':'#6cced2');text(k==='seal'?'✦':'◆',0,7,'#61371b',21);
    }else if(k==='stairs'){
     light(0,0,94);for(let j=0;j<7;j++)box(-29+j*2,22-j*7,58-j*4,5,'#ffda89');text('Vault',0,-24);
    }else if(k!=='port'){
-    g.globalAlpha=.68;g.filter='sepia(.65)';building(k,0,26,56);
+    g.globalAlpha=.88;citySprite(g,info.house,4,k,0,26,60);
    }
   });
  }
- if(!sea){
+ {
   for(const x of [245,525,805])for(const y of [50,565]){light(x,y,112);disk(x,y,5,'#ffdc6c',9+Math.sin(t*6));}
+  for(let i=0;i<90;i++)disk((i*71.4)%1050,(i*91.1+630-t*6%630)%630,1.4,'#ffdc9788');
   const shade=g.createRadialGradient(px,py,40,px,py,680);
   shade.addColorStop(0,'#100f1800');shade.addColorStop(1,'#090b19ba');box(0,0,1050,630,shade);
  }
  for(const [x,y] of s.trail.slice(-22))disk(x*70+35,y*70+35,3,'#fff2a9c0');
  g.strokeStyle='#ffdd89';g.lineWidth=2;g.beginPath();g.arc(px,py,31+Math.sin(t*3),0,7);g.stroke();
- if(sea)ship(px,py+5,t,false);else{light(px,py,125);sailor(px,py+18,t,'#299690',1.3);}
+ {light(px,py,125);sailor(px,py+18,t,'#299690',1.3);}
 }
 let frame;
 function open(title,sub,draw){
@@ -124,39 +110,110 @@ function open(title,sub,draw){
  }
  cancelAnimationFrame(frame);frame=requestAnimationFrame(tick);
  q('#leave-field').onclick=()=>dialog.close();
- dialog.onclose=()=>{cancelAnimationFrame(frame);dialog.onkeydown=null;canvas.onclick=null;};
+ dialog.onclose=()=>{cancelAnimationFrame(frame);dialog.onkeydown=null;canvas.onclick=null;
+  dialog.classList.remove('voyage');canvas.removeAttribute('aria-label');dialog.oncancel=null;
+ };
 }
 function button(label,fn){
  const b=document.createElement('button');b.textContent=label;b.onclick=fn;q('footer div').append(b);return b;
 }
-export function explore(map,title,data,claim){
- let route='',s=travel(map,''),xx=105,yy=315,busy=false;
- open(title,map.sea?'Sailing  /  Outer waters':'Excavation  /  Buried city',t=>{
+export function explore(map,title,data,claim,info={}){
+ let route='',xx=105,yy=315,busy=false,fx=null,timer;
+ const key=map.sea?'helm55:'+info.player+':'+map.seed+':'+data.key:'dig56:'+info.player+':'+info.year+':'+map.seed;
+ {
+  try{const path=sessionStorage.getItem(key);if(path&&travel(map,path))route=path;}catch{}
+  dialog.classList.add('voyage');
+ }
+ let s=travel(map,route);
+ xx=s.x*70+35;yy=s.y*70+35;
+ function save(path){
+  try{if(path)sessionStorage.setItem(key,path);else sessionStorage.removeItem(key);}catch{}
+ }
+ open(title,map.sea?'Outer waters':'Excavation  /  Buried city',t=>{
   const ease=reduced?1:.39;xx+=(35+s.x*70-xx)*ease;yy+=(35+s.y*70-yy)*ease;
-  renderRoute(map,s,t,xx,yy);
+  if(!map.sea&&s.won){
+   box(0,0,1050,630,grad(0,630,'#071723','#19474c'));
+   light(525,300,420);
+   for(const side of [-1,1])for(let i=0;i<2;i++){
+    const x=525+side*(405+i*77);box(x-26,65,52,500,grad(60,500,'#ab9060','#443c38'));
+    for(let j=0;j<11;j++)box(x-28,j*46+66,56,3,'#3c3228');
+    box(x-37,57,74,24,'#e3bb74');box(x-38,556,76,24,'#b38b54');
+    light(x,440,110);disk(x,440,9,'#ffd26f',17+Math.sin(t*6));
+   }
+   text('◆     SEASON '+info.season+'     ◆',525,61,'#ffd480',21);
+   text(title,525,108,'#ffeaca',32);
+   text('The settlement before the Flood',525,145,'#96ddd5',20);
+   for(const [x,y,k] of info.buildings)citySprite(g,info.house,4,k,254+x*49,549-y*49,50);
+   box(222,550,606,8,'#fdd58a');
+   text(s.chamber?'Inner chamber open   ·   Choose your heirloom':'Three seals restored   ·   Archive open',525,600,'#ffe6ae',23);
+  }else if(!map.sea)renderRoute(map,s,t,xx,yy,info);
+  else if(s.pending)engagement(g,s,info.house,t,fx);
+  else chartView(g,map,s,t,xx,yy,info);
  });
+ const cleanup=dialog.onclose;
+ dialog.onclose=()=>{clearTimeout(timer);cleanup();};
  function step(cmd){
   if(busy)return;
   const next=travel(map,route+cmd);
   if(!next){q('p').textContent='Passage blocked. Choose another direction.';return;}
-  s=next;route+=cmd;update();
+  fx=null;
+  route+=cmd;save(route);
+  if(s.battle&&!reduced&&['V','M','B'].includes(cmd)){
+   fx={cmd,order:s.battle.intent.name,start:performance.now()};
+   busy=true;
+   for(const el of q('footer div').children)el.disabled=true;
+   play(cmd==='V'?'arrow':cmd==='M'?'hit':'knock');
+   timer=setTimeout(()=>{
+    busy=false;fx=null;s=next;play(s.hp?'splash':'crumble');update();
+   },820);
+   return;
+  }
+  if(map.sea&&next.pending)play('chime');
+  s=next;update();
  }
  function update(){
   canvas.focus({preventScroll:true});
   q('footer div').replaceChildren();
-  q('strong').textContent=map.sea?'Hull '+s.hp+'/4  ·  Cargo +'+s.bonus:'Seals '+s.keys+'/3  ·  Ore +'+s.bonus;
-  q('p').textContent=s.msg||(map.sea?'Steer with arrows. Red sails mark corsairs. The shipyard repairs your hull.':'Walk through the ruins. Gold seals unlock the stair. Blue caches hold ore.');
+  q('strong').textContent=map.sea?'Hull '+s.hp+'/4  ·  Cargo +'+s.bonus:'Seals '+s.keys+'/3  ·  Shards '+s.bonus+'/2';
+  if(map.sea){
+   const heading=s.battle?'Corsair battle':s.pending==='wreck'?'Shipwreck':s.pending==='trader'?'Merchant':s.won?'Landfall':info.mapped?'Charted waters':'Uncharted waters';
+   q('small').textContent=heading+'  /  '+(100-route.length)+' commands left';
+   const intent=s.battle?s.battle.intent:null;
+   const location='Column '+(s.x+1)+', row '+(s.y+1)+'.';
+   canvas.setAttribute('aria-label',heading+'. '+location+(intent?' '+s.battle.name+' has '+s.battle.hp+' hull. '+intent.name+', '+intent.hit+' incoming damage.':''));
+  }
+  const help=map.sea?'Steer with arrows or tap a direction. Storms cost 1 hull. Watch for red and purple corsairs.':'Walk through the ruins. Gold seals unlock the stair. Blue caches hold ore.';
+  q('p').textContent=map.sea&&!route?help:s.msg||help;
+  if(!map.sea&&!route)q('p').textContent='Collect three gold seals. Two optional blue shards open the inner chamber before the vault.';
   if(s.won){
-   button(map.sea?'Land · 1 move':'Enter archive · 1 move',async()=>{
+   if(map.sea)q('p').textContent='Relic secured · '+info.base+' + '+s.bonus+' '+info.resource+' up to storage capacity. Land to claim.';
+   const take=(label,legacy)=>button(label,async()=>{
     if(busy)return;busy=true;
-    try{await claim({...data,path:route});dialog.close();}catch(e){q('p').textContent=e.message;}finally{busy=false;}
+    q('#leave-field').disabled=true;
+    dialog.oncancel=e=>e.preventDefault();
+    try{await claim({...data,path:route,legacy});save('');dialog.close();}
+    catch(e){q('p').textContent=e.message;}
+    finally{busy=false;q('#leave-field').disabled=false;dialog.oncancel=null;}
    });
-  }else if(!s.hp||route.length>=100)q('p').textContent='Expedition ended. Start again for free.';
+   if(s.chamber){
+    q('p').textContent='One move. Scroll grants an extra eligible technology or 1 ore. Hammer adds up to 12 stone. Both include the tablet.';
+    take('Architect’s scroll','plans');take('Mason’s hammer','tools');
+   }else take(map.sea?'Land · 1 move':'Enter archive · 1 move');
+  }else if(!s.hp||route.length>=100)q('p').textContent=s.hp?'Command limit reached. Restart for free.':'Ship lost. No move spent. Restart for free.';
   else if(s.pending){
-   q('p').textContent='Corsairs alongside! Board for 4 cargo at the cost of one hull, or evade and lose up to 3 cargo.';
-   button('Board',()=>step('F'));button('Evade',()=>step('P'));
-  }else for(const [k,v] of Object.entries({L:'←',U:'↑',D:'↓',R:'→'}))button(v,()=>step(k));
-  button('Restart',()=>{if(!busy){route='';s=travel(map,'');update();}});
+   const b=s.battle;
+   q('p').textContent=b?(s.msg?s.msg+' · ':'')+'Block an incoming hit to ready your ram. The enemy flees after round six.':
+    s.pending==='wreck'?'Rescue the pilot to reveal more of the chart or take the cargo.':'A refit restores up to two hull. Provisions are free.';
+   for(const [cmd,name,note,off] of choices(s)){
+    const el=button(name,()=>step(cmd));
+    const hint=document.createElement('span');hint.textContent=note;el.append(hint);el.disabled=!!off;el.dataset.command=cmd;
+   }
+  }else for(const [k,v] of Object.entries({L:'←',U:'↑',D:'↓',R:'→'})){
+   const el=button(v,()=>step(k));
+   el.setAttribute('aria-label',({L:'West',U:'North',D:'South',R:'East'})[k]);
+  }
+  const restart=button('Restart',()=>{if(!busy){route='';save('');fx=null;s=travel(map,'');xx=105;yy=315;update();}});
+  restart.className='secondary';
  }
  dialog.onkeydown=e=>{
   e.stopPropagation();const k={ArrowUp:'U',ArrowDown:'D',ArrowLeft:'L',ArrowRight:'R',w:'U',a:'L',s:'D',d:'R'}[e.key];

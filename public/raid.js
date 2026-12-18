@@ -1,3 +1,4 @@
+import {floodFilm} from './flood.js';
 // Catapult raid screen: aim, fire, and watch the server's physics play out.
 // Also plays replays of raids on your own settlement.
 import {forecast,battery} from './ballistics.js';
@@ -313,14 +314,12 @@ function draw() {
   if (shake) g.translate((Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake);
 
   drawBackdrop(g, w, h, groundY);
-  if(movie)skyFall(g,w,h,groundY);
   if (isStrike() && (groundOff[0] || groundOff[1])) { g.save(); g.translate(groundOff[0] * scale, -groundOff[1] * scale); drawGround(g, w, h, groundY); g.restore(); }
   else drawGround(g, w, h, groundY);
   if (!raid) return;
   $('raid-aim').hidden=isStrike() || !guide || !canAim();
   if (!isStrike()) drawSiege(g, scale, sx, sy);
   drawSettlement(g, w, h, scale, sx, sy, c, dpr);
-  if(movie)floodScene(g,w,h,scale,sx,sy);
   if (!isStrike()) drawLanding(g, w, sx, sy);
 }
 
@@ -808,6 +807,11 @@ function showStrikeResult() {
 
 // Play a disaster against a settlement: a rehearsal (from /api/rehearse) or one that struck (from /api/strike/:id).
 export async function playStrike(d, icons) {
+  if(d.history){
+    await floodFilm(d,calm);
+    onDone?.();
+    return;
+  }
   view = window.innerHeight > window.innerWidth * 1.2 ? STRIKE_VIEW_TALL : STRIKE_VIEW;
   water = null; groundOff = [0, 0]; stones = new Map();
   show({ mode: 'strike', strike: d, event: d.event, level: d.level, icons, plotW: 12, status: 'done', catapult: { x: -16, y: 1.6 }, destroyed: [], poses: {} }, true);
@@ -815,13 +819,6 @@ export async function playStrike(d, icons) {
   renderStrikeHud();
   busy = true;
   const active = raid;
-  if(d.history&&!calm){
-    movie={start:performance.now(),d};
-    $('raid-close').textContent='Skip film';
-    await playRecord(d.record);
-    if(raid===active)close();
-    return;
-  }
   await playRecord(d.record);
   if (raid !== active) return;
   water = null; groundOff = [0, 0]; stones = new Map(); draw();
@@ -867,15 +864,6 @@ function playRecord(rec) {
     landAt = null;
     const tick = () => {
       if (raid !== active) return resolve();
-      if(movie){
-        const t=movieTime();
-        if(t>=60)return resolve();
-        const sec=t<20?-1:t<30?(t-20)*.235:t<40?2.35+(t-30)*.295:5.3+(t-40)*.39;
-        if(i>=rec.frames.length||rec.frames[i][0]>sec*60){
-          if(t>=5&&t<10)shake=5;
-          stepParts(.035);draw();setTimeout(tick,33);return;
-        }
-      }
       if (i >= rec.frames.length) {
         // Mark where it first came down (older recordings without that: where it stopped).
         if (landAt) lastLand = landAt; else if (proj) lastLand = [proj[0], proj[1]];
@@ -959,7 +947,7 @@ function playRecord(rec) {
       stepParts(0.05);
       draw();
       const slow=camera.follow && !calm && rec.events.some(e=>e[1]==='land' && Math.abs(step-e[0])<11);
-      setTimeout(tick, movie?0:slow?95:50);
+      setTimeout(tick, slow?95:50);
     };
     tick();
   });
@@ -1130,7 +1118,6 @@ async function retreat() {
 }
 
 function close() {
-  movie=null;
   busy = false;
   setTrack('island');
   view = RAID_VIEW; water = null; groundOff = [0, 0]; stones = new Map();
@@ -1140,7 +1127,7 @@ function close() {
   onDone && onDone();
 }
 
-let guide=true,movie=null;
+let guide=true;
 try{guide=localStorage.getItem('arc')!=='off';}catch{}
 const arcLabel=()=>$('arc').textContent=guide?'Guide on':'Guide off';
 arcLabel();
@@ -1156,76 +1143,4 @@ function person(g,x,y,h,t,run){
  g.fillStyle='#c78e64';g.beginPath();g.arc(0,-19,3.3,0,7);g.fill();
  g.fillStyle='#562f24';g.fillRect(-4,-23,8,3);
  g.strokeStyle='#edb279';g.lineWidth=2;g.beginPath();g.moveTo(0,-15);g.lineTo(4,-11+a);g.lineTo(7,-14+3*Math.cos(t));g.stroke();g.restore();
-}
-const movieTime=()=>(performance.now()-movie.start)/1000;
-function skyFall(g,w,h,y){
- const t=movieTime(),f=Math.min(1,t/5,Math.max(0,(50-t)/10));
- g.fillStyle='rgba(6,12,33,'+f*.72+')';g.fillRect(0,0,w,h);
- if(t<15){
-   const x=w*(.85-t*.05),cy=y*(.06+t*.058),r=6+t*1.7;
-   const fire=g.createRadialGradient(x,cy,0,x,cy,7*r);
-   fire.addColorStop(0,'#fffacb');fire.addColorStop(.15,'#ff9f4a');fire.addColorStop(.35,'#fb481c88');fire.addColorStop(1,'#fe341300');
-   g.fillStyle=fire;g.fillRect(x-r*7,cy-r*7,r*14,r*14);
-   const tail=g.createLinearGradient(x,cy,x+w*.3,cy-h*.36);
-   tail.addColorStop(0,'#fff1a7');tail.addColorStop(1,'#fa471100');
-   g.fillStyle=tail;g.beginPath();g.moveTo(x-r,cy);g.lineTo(x+w*.42,cy-h*.6);g.lineTo(x+r,cy+r);g.fill();
- }
-}
-function floodScene(g,w,h,u,sx,sy){
- const t=movieTime(),right=raid.event.side==='right',dir=right?-1:1,y=sy(0);
- const stage=[0,5,10,15,20,30,40,50].filter(n=>n<=t).length-1;
- $('raid-msg').textContent=['The red star','The earth splits','The drowned stair','The rising sea','Landfall','The torrent','The living',''][stage];
- if(stage===1){
-   for(let j=0;j<14;j++)person(g,sx(6+dir*((t-5)*1.95-5+j*.59)),y,u*.58,t*12+j,true);
-   g.fillStyle='#bba588';
-   for(let j=0;j<60;j++)g.fillRect(sx((j*7.37)%12),sy(3*(1-(t+j*.33)%1)),u*.1,u*.08);
- }
- if(t<22){
-   if(t>20)g.globalAlpha=(22-t)/2;
-   g.save();g.translate(right?w:0,y);g.scale(dir,1);
-   const edge=right?w-sx(12):sx(0),retreat=Math.max(0,Math.min(1,(t-10)/5));
-   if(IMG.ruin)for(let i=0;i<3;i++)g.drawImage(IMG.ruin,edge*(.35+i*.18),-u*.7,u*.75,u*.75);
-   const rise=Math.max(0,Math.min(1,(t-15)/5)),a=edge*(1-.84*retreat+.84*Math.max(0,(t-15)/5)),b=u*(.85*(1-retreat)+rise*raid.event.height);
-   const sea=g.createLinearGradient(0,-b,0,0);sea.addColorStop(0,'#8fe6e4');sea.addColorStop(.25,'#2091a6');sea.addColorStop(1,'#08354c');
-   g.fillStyle=sea;g.beginPath();g.moveTo(0,0);g.lineTo(0,-b*.7);g.bezierCurveTo(a*.5,-b*.65,a*.8,-b*1.3,a+u*.4,-b);g.quadraticCurveTo(a*.7,-b*.95,a,0);g.fill();
-    // Roll the lip forward and launch foam along ballistic arcs.
-    if(rise>.08){
-      g.save();g.translate(a,-b);
-      for(let j=0;j<16;j++){
-        g.beginPath();g.moveTo(-a*.77,b*(.28+j*.028));
-        g.bezierCurveTo(-a*.3,b*(.22+j*.015),-u*.24,-u*.56,u*.5,u*j*.042);
-        g.lineWidth=1+(j%4);g.strokeStyle=j<4?'#e8ffffbb':'#8de6eb52';g.stroke();
-      }
-      for(let j=0;j<320;j++){
-        const k=(t*1.3+j*.137)%1,v=.3+(j%13)*.086;
-        g.fillStyle='rgba(231,255,250,'+(.83*(1-k))+')';
-        g.beginPath();g.arc(u*(.15+k*v),u*(1.85*k*k-v*k+.1*Math.sin(j*23)),(1+j%6)*rise,0,7);g.fill();
-      }
-      g.restore();
-    }
-    g.fillStyle='#d9ffffbb';
-   for(let i=0;i<185;i++){
-    const f=i/185;g.beginPath();g.arc(a*f,-b*(.7+.36*f*f)+Math.sin(i*37+t*3)*6,1+(i%5)*rise,0,7);g.fill();
-   }
-   g.restore();
- }
- g.globalAlpha=1;
- if(water&&t<45){
-   const [height,front,levels]=water;
-   for(let i=0;i<210;i++){
-    const x=(i*3.37+t*1.5)%16-3,L=x<0?height:levels[Math.floor(x)]||0;
-    if(L<.1||x>front)continue;
-    g.fillStyle=i%9?'#cafcff99':'#775438';
-    g.fillRect(sx(right?12-x:x),sy(L+.32*Math.sin(t*4+i)),i%9?4:12,i%9?3:6);
-   }
- }
- if(t>44)for(let i=0;i<Math.min(18,movie.d.saved);i++)person(g,sx(6+dir*((i%9)-4)*.82),y+(i>8?9:0),u*.64,t*4+i,false);
- if(t>=50){
-   g.save();g.fillStyle='#041722dd';g.fillRect(0,0,w,h);g.textAlign='center';
-   const a=Math.min(w*.062,h*.048);
-   movie.d.history.forEach((s,i)=>{
-     g.globalAlpha=Math.max(0,Math.min(1,(t-50-i*.36)*2));
-     g.font=(i===1?a:a*.66)+'px Georgia';g.fillStyle=i<3?'#ffd591':'#fff3dd';g.fillText(s,w/2,h*.25+i*a*1.32,w*.88);
-   });g.restore();
- }
 }
