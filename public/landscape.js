@@ -58,6 +58,9 @@ export function paintRelief(g,world,ox,oy,tides=[]){
   return surfaces[k][c];
  }));
  const alpine=Float32Array.from(tiles,(k,i)=>k==='peak'?.81+hash(i,30)*.49:k==='quarry'?.21:k==='ore'?.13:0);
+ // Cut a low channel through ridges painted over the original river bed.
+ const channel=new Float32Array(n*n);
+ for(const path of world.rivers||[])for(const [x,y] of path.slice(1))channel[y*n+x]=1;
  const img=g.createImageData(w,h),data=img.data;
  const prev=new Float32Array(w),top=new Int32Array(w).fill(-1);
  const foam=[];
@@ -72,10 +75,15 @@ export function paintRelief(g,world,ox,oy,tides=[]){
    if(x<0||y<0||x>=n-1||y>=n-1)continue;
    const d=sample(shore,n,x,y)+.15*pebble+.045*grain;
    const patch=noise(px/79,py/45);
-   let r=13,b=74,green=57,z=0;
+   let r=6,b=89,green=66,z=0,alpha=255;
    if(d<=0){
     const depth=Math.max(0,-d*(1+.44*patch+.18*warp));
-    const shelf=Math.exp(-depth*.78),swell=Math.exp(-depth*.32);
+    const shelf=Math.exp(-depth*.92),swell=Math.exp(-depth*.46);
+    // Blend the outer shelf into open water before the board boundary.
+    alpha=255*ease(clamp((4.5-depth)*.32))*ease(clamp(Math.min(x,y,n-1-x,n-1-y)*2.4));
+    const reef=clamp((patch+.48*warp+.32*pebble-.06)*4)*clamp(1-Math.abs(depth-1.24)*.91);
+    const line=clamp(1-Math.abs(depth-.58-.1*warp)*19)*clamp(.25+patch*2+grain);
+    r+=reef*19+line*104;green+=reef*39+line*73;b+=reef*14+line*62;
     const surf=clamp(1-depth*13)+clamp(1-Math.abs(depth-.28-.07*warp)*24)*clamp(.36+grain+.7*patch);
     const glint=(noise(px/8,py*1.15)*18+grain*8)*swell;
     r+=58*shelf+glint+surf*156;
@@ -83,15 +91,21 @@ export function paintRelief(g,world,ox,oy,tides=[]){
     b+=67*swell+40*shelf+glint+surf*65;
     if(depth>.09&&depth<.16&&grain>.32)foam.push([px-ox,py-oy,patch*9+px*.017]);
    }else{
-    const m=sample(alpine,n,x,y);
-    const ridge=1-Math.abs(noise(px/13,py/10))*1.5;
-    const beach=clamp((.79-d+patch*.46)*2.4);
-    z=Math.min(1,d*2)*(3.4+patch*2+warp*.9+pebble*.45)+m*(14+ridge*14+warp*6+pebble*3);
-    const snow=clamp((z-21+warp*5+grain*2)/5);
+    const bank=ease(clamp(1.75*sample(channel,n,x,y)));
+    const m=sample(alpine,n,x,y)*(1-bank*.97);
+    const ridge=1-Math.abs(noise(px/17,py/13))*1.7;
+    const bluff=(1-bank)*clamp((patch-.07)*6)*clamp((d-.03)*10)*clamp((1.55-d)*1.7);
+    const crag=noise(px/9+py/11,py/18);
+    const beach=clamp((.79-d+patch*.46)*2.4)*(1-.82*bluff);
+    z=Math.min(1,d*2)*(3.4+patch*2+warp*.9+pebble*.45)+m*(18+ridge*16+crag*12+warp*7+pebble*2)+bluff*(7+pebble*2);
+    const snow=clamp((z-27+warp*9+grain*2)/6);
+    const face=clamp(m*1.6+bluff*.9);
     const shade=Math.max(.43,Math.min(1.48,1+(z-last)*.10+(z-prev[px])*.155+patch*.17+grain*.10));
     const mottling=warp*19+pebble*12+grain*11;
     const color=(c,sand,ice)=>lerp(lerp(sample(channels[c],n,x,y),sand,beach)+mottling,ice,snow)*shade;
-    r=color(0,244,255);green=color(1,211,246);b=color(2,149,220);
+    r=color(0,247,245);green=color(1,219,250);b=color(2,158,255);
+    const shadow=clamp((z-last)*.29+.35)*face*(1-snow);
+    r*=1-shadow*.36;green*=1-shadow*.17;b+=shadow*14;
     if(d<.14){r+=12;green+=12;b+=10;}
    }
    last=prev[px]=z;
@@ -99,12 +113,12 @@ export function paintRelief(g,world,ox,oy,tides=[]){
    // Fill the exposed face where the ground drops abruptly.
    const count=top[px]<0?1:Math.max(1,row-top[px]);
    for(let f=0;f<count;f++){
-    const off=((row-f)*w+px)*4,light=f===0?1:.65+grain*.1;
+    const off=((row-f)*w+px)*4,light=f===0?1:.92+grain*.14;
     for(const mask of masks)mask.data[off+3]=0;
     if(count>3&&f>0){
      // A sharp drop exposes bedrock, even when the next sample is water.
      const strata=12*noise(px/7,(row-f)*.52)+9*noise(px/12,py/13)+grain*3;
-     const base=lerp(72,132,f/count)+strata;
+     const base=lerp(70,127,f/count)+strata+noise(px/6,py/29)*35;
      data[off]=base+16;data[off+1]=base;data[off+2]=base-14;data[off+3]=255;
      continue;
     }
@@ -115,7 +129,7 @@ export function paintRelief(g,world,ox,oy,tides=[]){
      mask[off]=22+froth*174+grain*12;mask[off+1]=121+froth*108+grain*19;
      mask[off+2]=140+froth*90;mask[off+3]=215*clamp((edge-d)*4)*clamp((7-z)/2);
     }
-    data[off]=r*light;data[off+1]=green*light;data[off+2]=b*light;data[off+3]=255;
+    data[off]=r*light;data[off+1]=green*light;data[off+2]=b*light;data[off+3]=alpha;
    }
    top[px]=row;
   }
@@ -128,10 +142,18 @@ function oval(g,x,y,rx,ry,c){
  g.fillStyle=c;g.beginPath();g.ellipse(x,y,rx,ry,0,0,Math.PI*2);g.fill();
 }
 function crown(g,x,y,h,r,style){
- const tall=style===0,w=h*(tall?.17:.36);
+ const tall=style===0,w=h*(tall?.25:.34);
  oval(g,x+w*.43,y,w*1.34,w*.42,'#142b2590');
  g.fillStyle='#583f26';g.fillRect(x-.65,y-h*.52,1.4,h*.55);
  const colors=[['#183f39','#30604a','#698949'],['#244f38','#53763e','#92a953'],['#363f2c','#788044','#c2b256']][style];
+ if(tall){
+   for(let i=0;i<3;i++){
+     const base=y-h*(.14+i*.21),rad=w*(1-i*.22);
+     g.beginPath();g.moveTo(x-rad,base);g.lineTo(x,base-h*.43);g.lineTo(x+rad,base);g.lineTo(x,base+1);g.fillStyle=colors[0];g.fill();
+     g.beginPath();g.moveTo(x-rad,base);g.lineTo(x,base-h*.43);g.lineTo(x-1,base-1);g.fillStyle=i===2?'#86ab64':'#51834e';g.fill();
+   }
+   return;
+ }
  oval(g,x,y-h*.56,w,h*.41,colors[0]);
  for(let i=0;i<8;i++){
   const a=r()*6.28;

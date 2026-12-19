@@ -1,3 +1,6 @@
+import {density} from './preferences.js';
+import {followPoint,trailPoint,wake,burst,shard,rock as drawRock} from './siege-art.js';
+let trail=[],flash=null,cameraFrame=0;
 import {floodFilm} from './flood.js';
 // Catapult raid screen: aim, fire, and watch the server's physics play out.
 // Also plays replays of raids on your own settlement.
@@ -113,7 +116,7 @@ export function setup(apiFn, done) {
 // ---------- screen geometry ----------
 // The camera: wide while you aim; as a shot nears the settlement it leans in on the impact, then eases back out.
 const camera = { z: 1, target: 1 };
-function focusZoom(w, h) { return h > w ? 2.1 : 1.45; } // portrait screens gain the most
+function focusZoom(w, h) { return h > w ? 2.42 : 1.68; } // portrait screens gain the most
 function fortressX() {
   const xs = raid ? raid.level.cells.map((c) => c.bx + 0.5) : [6];
   return (Math.min(...xs) + Math.max(...xs)) / 2;
@@ -136,7 +139,7 @@ function metrics() {
   // Spare width (on a wide screen) is shared out evenly on both sides.
   const left = span.x0 - Math.max(0, (w / base - (span.x1 - span.x0)) / 2);
   const centre=fortressX();
-  const focus=raid&&camera.follow&&proj ? Math.max(raid.catapult.x,Math.min(centre,(landAt||proj)[0]+2)) : centre;
+  const focus=camera.follow ? camera.pan??centre : centre;
   const x0 = left + k * ((focus - (w / scale) / 2) - left);
   return { w, h, scale, groundY, sx: (x) => (x - x0) * scale, sy: (y) => groundY - y * scale };
 }
@@ -147,10 +150,15 @@ function frame() {
   return { x0: raid.catapult.x - 3.2, x1: Math.max(4, ...xs) + 2.4 };
 }
 function stepCamera() {
-  const d = camera.target - camera.z;
-  if (Math.abs(d) < 0.004) { camera.z = camera.target; return false; }
-  camera.z += d * 0.14;
-  return true;
+  const now=performance.now(),dt=Math.min(55,Math.max(0,now-(camera.last??now-16)));
+  camera.last=now;
+  const end=fortressX();
+  const goal=camera.follow?followPoint(raid.catapult.x,end,proj,landAt):end;
+  const dx=goal-(camera.pan??goal),dz=camera.target-camera.z;
+  camera.pan=Math.abs(dx)<.012?goal:goal-dx*Math.exp(-dt/62);
+  camera.z=Math.abs(dz)<.003?camera.target:camera.target-dz*Math.exp(-dt/82);
+  return camera.pan!==goal||camera.z!==camera.target;
+
 }
 
 // The throw you have set up: kept between shots, so you can adjust from your last one.
@@ -321,9 +329,10 @@ function drawBackdrop(g, w, h, groundY) {
 }
 
 function draw() {
-  if (stepCamera()) requestAnimationFrame(draw);
+  if(!raid)return;
+  if (stepCamera()&&!cameraFrame)cameraFrame=requestAnimationFrame(()=>{cameraFrame=0;draw();});
   const c = canvas();
-  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  const dpr = density(c.clientWidth,c.clientHeight,window.devicePixelRatio);
   const { w, h, scale, groundY, sx, sy } = metrics();
   if (c.width !== Math.round(w * dpr) || c.height !== Math.round(h*dpr)) { c.width = Math.round(w * dpr); c.height = Math.round(h * dpr); }
   const g = c.getContext('2d');
@@ -404,12 +413,15 @@ function drawSiege(g, scale, sx, sy) {
     g.save();g.translate(cx+i*scale*(1.66+walk),cy);g.scale(-i,1);
     person(g,0,0,scale*1.18,t,busy);
     if(i===-1){
-      g.fillStyle='#574840';g.strokeStyle='#bcac88';g.lineWidth=1.5;
-      g.beginPath();g.arc(.31*scale,-.58*scale,.21*scale,0,7);g.fill();g.stroke();
+      g.translate(.31*scale,-.58*scale);drawRock(g,scale*.21);
+    }else{
+      g.rotate(.18*Math.sin(t));g.fillStyle='#643922';g.fillRect(.27*scale,-1.63*scale,scale*.055,scale);
+      g.fillStyle='#efb642';g.scale(scale,scale);g.fill(new Path2D('M.3 -1.63L.95 -1.49L.3 -1.32Z'));
     }
     g.restore();
   }
   // Catapult health
+
   const hpw = scale * 2.2;
   g.fillStyle = '#2a1e18'; g.fillRect(cx - hpw / 2, cy - scale * 3.9, hpw, 6);
   g.fillStyle = raid.catapultHp > 4 ? '#7fae5a' : '#c2553d';
@@ -454,7 +466,7 @@ function drawBuildings(g,scale,sx,sy){
     const now = performance.now() / 1000;
     if (IMG[cell.kind]) {
       g.shadowColor='#1e1313';g.shadowBlur=3; // a dark outline so the blocks read
-      if(!isStrike() && styles[house] && ['home','granary','workshop','temple','observatory','tower','shelter','vault','banner'].includes(cell.kind)){
+      if(!isStrike() && styles[house] && ['home','granary','workshop','temple','observatory','tower','shelter','vault','banner','wall_stone','wall_timber','seawall'].includes(cell.kind)){
         g.fillStyle=styles[house].shade;g.fillRect(-s*.48,-s*.44,s*.96,s*.94);
         citySprite(g,house,4,cell.kind,0,s/2,s);
       }else g.drawImage(IMG[cell.kind], -s / 2, -s / 2, s, s);
@@ -548,6 +560,7 @@ function drawSettlement(g, w, h, scale, sx, sy, c, dpr) {
   raidFx.draw(g);
   if (isStrike()) { drawWater(g, w, h, scale, sx, sy); drawStones(g, scale, sx, sy); }
 
+  if(!isStrike()&&!calm)wake(g,trail,sx,sy,scale,raid.currentAmmo);
   // The shot in flight
   if (proj) {
     g.save(); g.translate(sx(proj[0]), sy(proj[1])); g.rotate(-proj[2]);
@@ -561,9 +574,7 @@ function drawSettlement(g, w, h, scale, sx, sy, c, dpr) {
       g.fillStyle = '#a0583a'; g.beginPath(); g.arc(0, 0, scale * 0.3, 0, Math.PI * 2); g.fill();
       g.fillStyle = '#ffb060'; g.fillRect(-scale * 0.08, -scale * 0.38, scale * 0.16, scale * 0.12);
     } else { // a boulder, lit on its upper side
-      g.fillStyle = '#4a433b'; g.beginPath(); g.arc(0, 0, scale * 0.4, 0, Math.PI * 2); g.fill();
-      g.fillStyle = '#8c857a'; g.beginPath(); g.arc(-scale * 0.08, -scale * 0.08, scale * 0.3, 0, Math.PI * 2); g.fill();
-      g.fillStyle = '#b9b0a3'; g.beginPath(); g.arc(-scale * 0.14, -scale * 0.16, scale * 0.12, 0, Math.PI * 2); g.fill();
+      drawRock(g,scale*.4);
     }
     g.restore();
   }
@@ -575,6 +586,9 @@ function drawSettlement(g, w, h, scale, sx, sy, c, dpr) {
     } else if(q.masonry&&IMG[q.masonry]){
       const art=!isStrike() && styles[house] && cityImage(house,4,q.masonry);
       const img=art?.naturalWidth?art:IMG[q.masonry],w=img.naturalWidth/4,h=img.naturalHeight/3;
+      if(!isStrike()){
+        g.save();g.translate(sx(q.x),sy(q.y));shard(g,img,q,r,WOODEN.has(q.masonry));g.restore();continue;
+      }
       g.save();g.translate(sx(q.x),sy(q.y));g.rotate(q.spin*(1-q.life)*9);
       g.globalAlpha=Math.min(1,q.life*3);
       g.drawImage(img,(q.index%4)*w,Math.floor(q.index/4)*h,w,h,-r,-r,2*r,2*r);
@@ -595,6 +609,7 @@ function drawSettlement(g, w, h, scale, sx, sy, c, dpr) {
     g.fillStyle = `rgba(220,200,170,${pf.life})`;
     g.beginPath(); g.arc(sx(pf.x), sy(pf.y), scale * (1.2 - pf.life) * 0.8, 0, Math.PI * 2); g.fill();
   }
+  if(flash)burst(g,sx(flash.x),sy(flash.y),scale,flash.age,flash.wood);
   if (engineStone) {
     const e = engineStone, x = e.x0 + (e.x1 - e.x0) * e.t, y = e.y0 + Math.sin(e.t * Math.PI) * 9 - e.y0 * e.t;
     g.fillStyle = '#3e3022'; g.beginPath(); g.arc(sx(x), sy(y), Math.max(3, scale * 0.32), 0, Math.PI * 2); g.fill();
@@ -882,6 +897,7 @@ function setPoses(p) {
 
 // Move debris, embers and smoke along, and keep animating until they settle.
 function stepParts(dt) {
+  if(flash&&(flash.age+=dt*2.7)>=1)flash=null;
   for (const q of parts) {
     if(q.masonry&&water&&water[0]>q.y){
       const direction=raid.event.side==='right'?-1:1;
@@ -907,6 +923,7 @@ function playRecord(rec) {
   const active = raid;
   return new Promise((resolve) => {
     const events = rec.events.slice();
+    camera.pan=null;trail=[];flash=null;
     camera.follow=!isStrike()&&!calm&&events.some(e=>e[1]==='destroy'||e[1]==='crack');
     let i = 0;
     landAt = null;lastContact=null;
@@ -915,7 +932,7 @@ function playRecord(rec) {
       if (i >= rec.frames.length) {
         // Mark where it first came down (older recordings without that: where it stopped).
         if (landAt) lastLand = landAt; else if (proj) lastLand = [proj[0], proj[1]];
-        proj = null; burning = new Set();
+        trail=[];proj = null; burning = new Set();
         settleFx();
         if(!isStrike()&&!replayMode){
           $('raid-fire').textContent='Reloading';
@@ -936,6 +953,7 @@ function playRecord(rec) {
         if (ch[0] === 'p') { proj = [ch[1], ch[2], ch[3]]; if (camera.follow && proj[0] > raid.catapult.x + 4) { const cv = canvas(); camera.target = focusZoom(cv.clientWidth, cv.clientHeight); } }
         else poses.set(ch[0], [ch[1], ch[2], ch[3]]);
       }
+      if(!isStrike()&&!calm)trail=trailPoint(trail,landAt?null:proj);
       const newFire = burn.some((b) => !burning.has(b));
       burning = new Set(burn);
       if (newFire) play('burn');
@@ -947,6 +965,10 @@ function playRecord(rec) {
           const struck=raid.level.cells.find(b=>b.id===lastContact);
           if(!isStrike())$('raid-msg').textContent=(struck?'Hit · '+(LABEL[struck.kind]||struck.kind):'Ground contact')+
             (rec.impact?' · '+rec.impact.speed+' m/s':'');
+          if(!isStrike()&&!calm){
+            flash={x:id,y:lvl,age:0,wood:WOODEN.has(struck?.kind)};
+            trail=[];
+          }
           if(struck&&!calm){
             const m=metrics();
             raidFx.emit(WOODEN.has(struck.kind)?'dust':'sparks',m.sx(id),m.sy(lvl),14,m.scale/22);
@@ -1074,6 +1096,7 @@ function show(r, replay) {
   plainBolt = false;
   wear = new Map(replay ? [] : Object.entries(r.wear || {}).map(([k, v]) => [Number(k), v]));
   setPoses(replay ? {} : r.poses);
+  trail=[];flash=null;camera.pan=null;
   burning = new Set(); proj = null; puffs = []; arrows = []; aim = null; parts = []; shake = 0; lastShot = null; lastLand = null; lastContact=null; engineStone = null; camera.follow=false; camera.z = 1; camera.target = 1; showSetting();
   $('raid').classList.remove('hidden'); setTrack('raid');
   const portrait = window.innerHeight > window.innerWidth;
@@ -1149,6 +1172,7 @@ async function fire() {
     const plain = raid.nextAmmo === 'bolt' && plainBolt;
     raid.currentAmmo = plain ? 'boulder' : raid.nextAmmo;
     play('fire');
+    if(['bolt','firepot'].includes(raid.currentAmmo))play(raid.currentAmmo+'-shot');
     kickAt = performance.now(); shake = calm ? 0 : Math.max(shake, 3);
     for (let k = 0; k < 8; k++) parts.push({ x: raid.catapult.x + (Math.random() - 0.5) * 1.6, y: 0.15, vx: (Math.random() - 0.5) * 2.5, vy: 0.3 + Math.random() * 0.8, life: 1, size: 0.35 + Math.random() * 0.3, color: 'dust', grav: 0 });
     settleFx();
@@ -1216,5 +1240,9 @@ function person(g,x,y,h,t,run){
  g.fillStyle='#ffd585';g.fillRect(-4,-10,8,1);
  g.fillStyle='#c78e64';g.beginPath();g.arc(0,-19,3.3,0,7);g.fill();
  g.fillStyle='#562f24';g.fillRect(-4,-23,8,3);
+ g.fillStyle='#b98043';g.beginPath();g.arc(0,-21,4,Math.PI,2*Math.PI);g.fill();
+ g.fillStyle='#ffcf76';g.fillRect(-5,-22,10,1.6);g.fillRect(-4,-21,2,4);
+ g.fillStyle='#291f21';g.fillRect(1,-20,1,1);
+ g.fillStyle='#e2b062';g.fill(new Path2D('M-3 -16L3 -10H1L-4 -15Z'));
  g.strokeStyle='#edb279';g.lineWidth=2;g.beginPath();g.moveTo(0,-15);g.lineTo(4,-11+a);g.lineTo(7,-14+3*Math.cos(t));g.stroke();g.restore();
 }

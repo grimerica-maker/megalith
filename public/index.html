@@ -124,11 +124,27 @@
     <button id="first-close">Explore on my own</button>
   </dialog>
   <dialog id="council"><button id="council-x" aria-label="Close">×</button><h2></h2><nav></nav><p role="status"></p><article></article></dialog>
+  <dialog id="device" aria-labelledby="device-title">
+    <form method="dialog">
+      <small>MEGALITH &nbsp; / &nbsp; THIS DEVICE</small>
+      <h2 id="device-title">Sound &amp; display</h2>
+      <div class="modes" role="group" aria-label="Sound mode">
+        <button type="button" data-mode="0">Mute</button>
+        <button type="button" data-mode="1">Effects only</button>
+        <button type="button" data-mode="2">Full sound</button>
+      </div>
+      <div id="levels"></div>
+      <label class="power"><input type="checkbox" id="save-power"> Battery saver</label>
+      <p>Lower resolution and fewer animation frames. Game time stays the same.</p>
+      <div class="end"><button type="button" id="test-fx">Test sound</button><button id="device-done">Done</button></div>
+    </form>
+  </dialog>
   <div id="mapctl" class="mapctl hidden">
     <button id="zoom-in" aria-label="Zoom in">+</button>
     <button id="zoom-out" aria-label="Zoom out">−</button>
+    <button id="fit-island" aria-label="Fit island to screen" title="Fit island to screen">⛶</button>
     <button id="go-home" aria-label="Back to your hut">⌂</button>
-    <button id="btn-mini" aria-label="Show the whole island">◈</button>
+    <button id="btn-mini" aria-label="Toggle minimap">◈</button>
   </div>
   <canvas id="minimap" class="minimap hidden" width="160" height="96" aria-label="The whole island: tap to go there"></canvas>
   <div id="toasts" class="toasts" role="status" aria-live="polite"></div>
@@ -186,7 +202,7 @@
       <button id="btn-home" class="icon" aria-label="Home page">☰</button>
       <button id="btn-raid" class="icon" aria-label="Raid list">⚔</button>
       <button id="btn-myth" class="icon" aria-label="Today's myth">✶<i class="dot hidden" id="myth-dot"></i></button>
-      <button id="btn-sound" class="icon" aria-label="Sound on or off">♪</button>
+      <button id="btn-sound" aria-haspopup="dialog" class="icon" aria-label="Sound on or off">♪</button>
       <button id="btn-chat" class="icon" aria-label="House chat">❝<i class="dot hidden" id="chat-dot"></i></button>
       <button id="btn-help" class="icon" aria-label="The Keeper's Codex">?</button>
     </div>
@@ -301,7 +317,8 @@
   <section id="raids" class="screen hidden">
     <div class="card wide">
       <h2>Raid</h2>
-      <p class="hint">Who you can raid today, nearest first. Tap one to see it on the map; the raid starts from there.</p>
+      <div id="raid-readiness" hidden></div>
+      <p class="hint">Choose a target to scout it on the map. Scouting is free.</p>
       <ul id="raids-list" class="today raids"></ul>
       <button id="raids-close">Close</button>
     </div>
@@ -322,6 +339,7 @@
           <p id="today-sub"></p>
           <div id="season-length"></div>
         </div>
+        <div id="guard-today" hidden></div>
         <div id="today-threat"></div>
         <button id="week-summary" aria-haspopup="dialog" hidden><span><b></b><small></small></span><span>Chapters ›</span></button>
         <button hidden id="first-open" aria-haspopup="dialog"></button>

@@ -79,7 +79,46 @@ function scene(canvas,kind){
    poly(light,-w,-w+3,0,-w*1.5,w,-w+3,0,-w*1.37);
    g.restore();
  }
- atmosphere(g,900,256,0,kind,4);
+ // Retain the painted scene and animate only its weather layer.
+ const still=document.createElement('canvas');
+ still.width=canvas.width;still.height=canvas.height;
+ still.getContext('2d').drawImage(canvas,0,0);
+ const motion=matchMedia('(prefers-reduced-motion: reduce)');
+ let last=-100;
+ function paint(now){
+   if(!canvas.isConnected||!canvas.closest('dialog')?.open)return;
+   if(now-last>=65){
+     last=now;
+     const t=motion.matches?0:now/1000;
+     g.drawImage(still,0,0);
+     atmosphere(g,900,256,0,kind,t);
+     if(ash){
+       for(let i=0;i<74;i++){
+         const f=(i*.731+t*.48)%1;
+         disc(342+Math.sin(i*197)*139*f,89-365*f*(1-f)+f*65,1+i%3,f<.6?'#fff3ad':'#fc712e');
+       }
+     }else if(storm){
+       for(let i=0;i<25;i++){
+         const x=315+((i*71+t*93)%330),y=201+i%6*7;
+         poly('#d0fffe88',x,y,x+12,y-5,x+34,y+1);
+       }
+     }else if(dry){
+       for(let i=0;i<18;i++){
+         const x=220+i*30+5*Math.sin(t*2+i),y=201-(i*37+t*14)%70;
+         poly('#fff3ce40',x,y,x+38,y-3,x+72,y);
+       }
+     }else{
+       for(const base of [161,741]){
+         for(let i=0;i<44;i++){
+           const f=(i*.413+t*.69)%1;
+           disc(base+Math.sin(i*33)*f*83,base===161?198-f*35:194-f*41,3+f*10,'#e5bb8029');
+         }
+       }
+     }
+   }
+   if(!motion.matches)requestAnimationFrame(paint);
+ }
+ requestAnimationFrame(paint);
 }
 export function atmosphere(g,w,h,top,kind,time){
  if(!kind||top>=h)return;
@@ -89,6 +128,18 @@ export function atmosphere(g,w,h,top,kind,time){
  grad.addColorStop(0,sky+'73');grad.addColorStop(.6,base+'1f');grad.addColorStop(1,base+'08');
  g.fillStyle=grad;g.fillRect(0,0,w,h);
  const rain=kind==='storm',ash=kind==='ash';
+ if(rain&&time>0){
+   const k=Math.max(0,1-Math.abs(time%8-3)*2);
+   g.fillStyle='rgba(185,236,255,'+k*.17+')';g.fillRect(0,0,w,h);
+ }
+ if(kind==='drought'||kind==='tremor'){
+   for(let i=0;i<12;i++){
+     const x=w*((i*.647+time*.045)%1),y=h*(.52+.34*(i%5)/5);
+     const haze=g.createRadialGradient(x,y,0,x,y,w*.12);
+     haze.addColorStop(0,kind==='drought'?'#ffbd5026':'#d7b48c24');haze.addColorStop(1,'#e0b76e00');
+     g.fillStyle=haze;g.fillRect(x-w*.12,y-w*.12,w*.24,w*.24);
+   }
+ }
  for(let i=0;i<(rain?170:72);i++){
    const x=((i*139.37-time*(rain?117:20))%w+w)%w;
    const y=(i*47.43+time*(rain?334:ash?28:7))%h;

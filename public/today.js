@@ -4,10 +4,11 @@ export function planDay(me, world, threat, ready, rehearsed) {
   const list = [];
   const res = me.resources;
   function add(text, go, {move=false, cost={}, note='', done=false, action='Open'}={}) {
-    const short = Object.entries(cost).some(([k,n])=>res[k]<n);
+    const missing=shortfall(cost,res);
+    const short=!!missing;
     const detail = Object.entries(cost).map(([k,n])=>n+' '+(k==='ore'?'orichalcum':k)).join(' · ');
     list.push({text, go, move, done, action, can:!short && (!move || me.movesLeft>0),
-      note:[detail,note].filter(Boolean).join(' · '), short});
+      missing,note:[detail,note].filter(Boolean).join(' · '), short});
   }
   const site = k => me.crews.some(c=>c.res===k);
   const crew = k => me.crews.some(c=>c.res===k && c.villagers);
@@ -64,4 +65,16 @@ export function countdown(ms) {
   const digits=n=>String(n).padStart(2,'0');
   return (seconds>=3600 ? digits(Math.floor(seconds/3600))+':' : '')+
     digits(Math.floor(seconds/60)%60)+':'+digits(seconds%60);
+}
+
+
+export function shortfall(cost,stock){
+  return Object.entries(cost).filter(([k,n])=>stock[k]<n)
+    .map(([k,n])=>Math.ceil(n-stock[k])+' more '+(k==='ore'?'orichalcum':k)).join(' · ');
+}
+export function guardNote(guard,peaceful){
+  if(peaceful)return 'Peaceful mode · You can still storm Priesthood strongholds.';
+  if(guard==='opening')return 'Protected through day 2 · Village raids open on day 3.';
+  if(guard==='recovering')return 'Raided today · No new raids against you until dawn.';
+  return guard==='open'?'Village raids open · Each village can be targeted once per day.':'';
 }

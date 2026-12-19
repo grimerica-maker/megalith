@@ -57,3 +57,20 @@ export function recording(d){
   }
   return sample;
 }
+
+// A staggered evacuation keeps the last runners visible through the quake.
+export function evacuation(i,t,start){
+ const elapsed=Math.max(0,t-5-(i%5)*.46);
+ return start+elapsed*(1.65+(i%3)*.29);
+}
+// The portrait camera moves from the exposed stair to the advancing surge.
+export function framing(t,portrait){
+ const stair=ease(9,13,t)*(1-ease(16,19,t));
+ const wave=ease(14,19,t)*(1-ease(20,30,t));
+ const home=ease(40,47,t)*(1-ease(49,52,t));
+ return {
+  centre:6-1.73*(1-ease(20,30,t))-stair*4.6-wave*2.25,
+  zoom:1+.075*ease(4,9,t)-.075*ease(10,14,t)+.12*ease(20,34,t)-.12*ease(38,48,t)
+    +stair*.38+wave*.08+home*.23+(portrait?.27+.18*stair+.11*wave:0)
+ };
+}
