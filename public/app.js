@@ -1,3 +1,13 @@
+import {updateWatch,atmosphere} from './watch.js';
+import {renderTreaties,pending} from './treaties.js';
+import {islands,panorama} from './discoveries.js';
+import {openingKey,milestones} from './first-steps.js';
+import {omenDay,horizon} from './omens.js';
+import {challenge,playPairs,best} from './leisure.js';
+import {outlook,research} from './economy.js';
+import {seasonGuide, thickFor} from './season-guide.js';
+import {updateBook} from './season-book.js';
+import {planDay, countdown} from './today.js';
 import {citySprite,cityAsset,styles,numerals} from './architecture.js';
 import {paintRelief,paintGroves} from './landscape.js';
 let breakers=[];
@@ -82,6 +92,8 @@ async function api(path, data) {
   $('offline').classList.add('hidden');
   const json = await res.json().catch(() => ({}));
   if (!res.ok) { const e = new Error(json.error || 'Something went wrong.'); e.status = res.status; throw e; }
+  // Anchor once on receipt. Re-rendering a stale view must never extend a day.
+  if (json.dayClock) json.dayClock.deadline = Date.now() + (json.dayClock.nextAt - json.dayClock.serverNow);
   return json;
 }
 
@@ -359,10 +371,24 @@ function screenToTile(sx, sy) {
   return pickTile(wx, wy, n, (x, y) => HEIGHT[world.tiles[y * n + x]] || 0, things);
 }
 
+// Pan, zoom, refresh and particle effects can all invalidate the same frame.
+// Read the latest camera and world once, and let draw schedule the next frame.
+let mapPending = false;
+function requestMapDraw() {
+  if (mapPending) return;
+  mapPending = true;
+  requestAnimationFrame(() => {
+    mapPending = false;
+    draw();
+  });
+}
+
 function draw() {
   const dpr = Math.min(2, window.devicePixelRatio || 1); // pixel art gains nothing past 2x, and 3x screens pay 2.25x the pixels
   const w = canvas.clientWidth, h = canvas.clientHeight;
-  if (canvas.width !== w * dpr) { canvas.width = w * dpr; canvas.height = h * dpr; }
+  const pixelW = Math.round(w * dpr), pixelH = Math.round(h * dpr);
+  if (canvas.width !== pixelW) canvas.width = pixelW;
+  if (canvas.height !== pixelH) canvas.height = pixelH;
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
   // A darkening sky with the Dragon's red glow.
@@ -750,7 +776,7 @@ function draw() {
   }
   drawOthers(t);
   mapFx.draw(ctx);
-  if (mapFx.list.some((q) => q.p.gravity > 0 || q.p.additive) && !fxFrame) fxFrame = requestAnimationFrame(() => { fxFrame = 0; draw(); });
+  if (mapFx.list.some((q) => q.p.gravity > 0 || q.p.additive)) requestMapDraw();
   for (let i = floaters.length - 1; i >= 0; i--) {
     const f = floaters[i], age = (t - f.born) / 1800;
     if (age > 1) { floaters.splice(i, 1); continue; }
@@ -785,7 +811,13 @@ function draw() {
   }
   drawCoasts(reduceEffects?0:performance.now()/1000);
   ctx.restore();
+  horizon(ctx,w,h,skyTop,omenDay(me),reduceEffects?0:performance.now()/1000);
   drawWeather(w, h);
+  const watch=me?.civ?.watch;
+  if(watch&&omenDay(me)){
+    const current=watch.entries.find(e=>e.day===watch.day);
+    if(current)atmosphere(ctx,w,h,skyTop,current.kind,reduceEffects?0:t/1000);
+  }
   if (near > .5 && me?.house) {
     const heat=(near-.5)*2;
     const dusk=ctx.createLinearGradient(0,0,0,h*.75);
@@ -886,7 +918,7 @@ setInterval(() => {
   if (document.hidden || document.getElementById('field')?.open || !world || !islandImage) return;
   if (performance.now() - lastInput > 60000 && (idleTick++ % 2)) return;
   if (COVERS.some((id) => { const el = document.getElementById(id); return el && !el.classList.contains('hidden'); })) return;
-  requestAnimationFrame(draw);
+  requestMapDraw();
 }, 66);
 
 function centreOn(x, y) {
@@ -932,7 +964,7 @@ canvas.addEventListener('pointermove', (e) => {
   if (e.pointerType === 'mouse' && !pointers.size && world && me && me.house) {
     const r = canvas.getBoundingClientRect();
     const t = screenToTile(e.clientX - r.left, e.clientY - r.top);
-    if ((t && t.x) !== (hover && hover.x) || (t && t.y) !== (hover && hover.y)) { hover = t; requestAnimationFrame(draw); }
+    if ((t && t.x) !== (hover && hover.x) || (t && t.y) !== (hover && hover.y)) { hover = t; requestMapDraw(); }
     hoverTip(t, e.clientX, e.clientY);
   }
   if (!pointers.has(e.pointerId)) return;
@@ -948,7 +980,7 @@ canvas.addEventListener('pointermove', (e) => {
     if (Math.abs(dx) + Math.abs(dy) > 6) moved = true;
     cam.x = dragStart.cx - dx / cam.zoom; cam.y = dragStart.cy - dy / cam.zoom;
   }
-  requestAnimationFrame(draw);
+  requestMapDraw();
 });
 let lastTap = null;
 function endPointer(e) {
@@ -973,26 +1005,26 @@ function endPointer(e) {
     }
     lastTap = { at: now, x: e.clientX, y: e.clientY };
     const t = screenToTile(e.clientX - r.left, e.clientY - r.top);
-    if (t) { selected = t; $('panel').classList.remove('min'); renderPanel(); firstTimeHint(t); requestAnimationFrame(draw); }
+    if (t) { selected = t; $('panel').classList.remove('min'); renderPanel(); firstTimeHint(t); requestMapDraw(); }
   }
 }
 canvas.addEventListener('pointerup', endPointer);
 canvas.addEventListener('pointercancel', endPointer);
-canvas.addEventListener('pointerleave', () => { if (hover) { hover = null; requestAnimationFrame(draw); } });
+canvas.addEventListener('pointerleave', () => { if (hover) { hover = null; requestMapDraw(); } });
 // Zoom keeping the point under the finger or pointer where it is.
 function zoomAt(sx, sy, f) {
   const w = canvas.clientWidth, h = canvas.clientHeight;
   const wx = cam.x + (sx - w / 2) / cam.zoom, wy = cam.y + (sy - h / 2) / cam.zoom;
   cam.zoom = Math.min(4, Math.max(0.5, cam.zoom * f));
   cam.x = wx - (sx - w / 2) / cam.zoom; cam.y = wy - (sy - h / 2) / cam.zoom;
-  requestAnimationFrame(draw);
+  requestMapDraw();
 }
 canvas.addEventListener('wheel', (e) => {
   e.preventDefault();
   const r = canvas.getBoundingClientRect();
   zoomAt(e.clientX - r.left, e.clientY - r.top, e.deltaY < 0 ? 1.1 : 0.9);
 }, { passive: false });
-window.addEventListener('resize', () => requestAnimationFrame(draw));
+window.addEventListener('resize', () => requestMapDraw());
 
 // ---------- interface ----------
 // Text size for the panels and sheets (not the map), for anyone who finds the default small. Remembered.
@@ -1048,7 +1080,7 @@ function moments() {
       toast(`Your House finished ${st.name.toLowerCase()} of its megalith!`, st.gives);
     }
     for (const g of me.goals || []) {
-      if (g.done && !g.claimed && !lastMoments.goals.has(g.id)) toast(`Goal done: ${g.label}`, 'Claim your reward in Goals.');
+      if (!me.tutorial?.guided && g.done && !g.claimed && !lastMoments.goals.has(g.id)) toast(`Goal done: ${g.label}`, 'Claim your reward in Goals.');
     }
   }
   lastMoments = now;
@@ -1066,8 +1098,11 @@ function toast(title, text = '') {
   setTimeout(() => el.remove(), 4800);
 }
 
+const openingStates=new Map();
 function renderHud() {
+  updateOpening();
   $("council-open").textContent="Council "+(["","I","II","III","IV","V"][me.civ?.stage]||"");
+  if(pending(me))$('council-open').insertAdjacentHTML('beforeend','<i class="count">'+pending(me)+'</i>');
   moments();
   const deltas = hudDeltas();
   const pop = (k) => (deltas[k] ? `<i class="delta ${deltas[k] > 0 ? 'up' : 'down'}">${deltas[k] > 0 ? '+' : ''}${deltas[k]}</i>` : '');
@@ -1081,9 +1116,7 @@ function renderHud() {
       return `<span data-tip="${k}" class="r-${k}${full ? ' full' : hungry ? ' hungry' : ''}${perDay > 0 && !full && !hungry ? ' calm' : ''}">${icon(k)}<em class="lbl">${RES_LABEL[k]} </em><b>${v}</b>${inc}${pop(k)}</span>`;
     }).join('') +
     `<span data-tip="villagers" class="r-villagers">${icon('villagers')}<em class="lbl">Villagers </em><b>${me.villagers}</b>${me.idle ? ` <small>(${me.idle} free)</small>` : ''}${pop('villagers')}</span><span data-tip="walls" class="r-walls">${icon('walls')}<em class="lbl">Sea wall </em><b>${me.seaWall ? me.seaWall.height : 0}</b>${me.seaWall && me.seaWall.thick > 1 ? `<small>×${me.seaWall.thick}</small>` : ''}${pop('walls')}</span>`;
-  // Three dots for a day's moves; saved moves beyond that show as extra dots, up to six.
-  $('moves').innerHTML = Array.from({ length: Math.max(me.movesPerDay, me.movesLeft) }, (_, i) =>
-    `<i class="${i < me.movesLeft ? 'on' : ''}${i >= me.movesPerDay ? ' saved' : ''}"></i>`).join('');
+  $('moves').textContent = moveWords(me.movesLeft);
   const noRoom = me.villagers >= me.housing;
   // When the next villager costs more food than the stores can hold, say so: a granary comes first.
   const overCap = !noRoom && me.storeCap && me.nextRecruitCost > me.storeCap && me.resources.food < me.nextRecruitCost;
@@ -1098,8 +1131,19 @@ function renderHud() {
   $('btn-goals').innerHTML = ready ? `Goals<i class="count">${ready}</i>` : 'Goals';
   $('btn-goals').title = ready ? `${ready} ${ready === 1 ? 'reward' : 'rewards'} ready to claim` : '';
   renderDragon();
+  updateBook(me,world,doNext);
+  updateWatch(me,async data=>{
+    me=await api('/api/civilization',data);
+    renderHud();renderPanel();
+  },doNext);
+  if(!me.dayClock){$('pairs').close();$('leisure').close();if($('field').dataset.practice)$('field').close();}
+  else if($('leisure').open)showHarbour();
   renderNext();
-  if (me.board && me.board.nextDawnIn != null) dawnAt = Date.now() + me.board.nextDawnIn;
+  dawnAt = me.dayClock?.deadline || 0;
+  if (!$('today').classList.contains('hidden')) {
+    if (me.dayClock) renderToday();
+    else closeToday();
+  }
   renderDawn();
 }
 
@@ -1115,12 +1159,7 @@ const RES_TIP = {
 function showResTip(k, anchor) {
   let el = $('res-tip');
   if (!el) { el = document.createElement('div'); el.id = 'res-tip'; document.body.appendChild(el); }
-  if (k === 'moves') {
-    const left = me.movesLeft;
-    el.innerHTML = `<b>Moves: ${left} left</b><p>Moves change the island: a new crew, a sea wall, hauling a great stone, an expedition, a raid.</p>` +
-      `<p>Free, any time: building in your settlement, recruiting, moving villagers between crews, chat, myths.</p>` +
-      `<p><i>New ones</i> at 6 AM Mountain time: ${me.movesPerDay} a day. Unused moves are saved, up to ${me.movesMax || 6}, so missing a day costs nothing.</p><button type="button">What's worth a move today?</button>`;
-  } else {
+  {
     const t = RES_TIP[k]; if (!t) return;
     const full = me.storeCap && me.resources[k] >= me.storeCap ? `<p class="warn">Your stores are full (${me.storeCap}). Build a granary to hold more.</p>` : '';
     const rate = me.income && me.income[k] ? `<p>Coming in: <b>+${Math.round(me.income[k] * 24)} a day</b></p>` : '';
@@ -1130,11 +1169,9 @@ function showResTip(k, anchor) {
   el.style.left = Math.max(8, Math.min(innerWidth - 268, r.left)) + 'px';
   el.style.top = (r.bottom + 6) + 'px';
   el.classList.add('on');
-  el.querySelector('button').onclick = () => { el.classList.remove('on'); if (k === 'moves') openToday(); else doNext(RES_TIP[k][3]); };
+  el.querySelector('button').onclick = () => { el.classList.remove('on'); doNext(RES_TIP[k][3]); };
 }
-$('moves').dataset.tip = 'moves';
-$('moves').removeAttribute('title');
-for (const box of [$('res'), $('moves')]) box.addEventListener('click', (e) => {
+$('res').addEventListener('click', (e) => {
   const sp = e.target.closest('[data-tip]'); if (!sp) return;
   e.stopPropagation();
   const el = $('res-tip');
@@ -1168,79 +1205,37 @@ function nextThreat() {
   return { kind: 'surge', flood: true, label: 'The Great Flood', inDays: d.floodIn, need, thick: thickFor(need), words: `a wave ${need} blocks high`,
     defence: `A sea wall as tall as the wave and ${thickFor(need)} thick, a shelter for your people and a seed vault for next year.` };
 }
-// How thick the sea wall must be for a wave that high (the server's rule, measured against the physics).
-function thickFor(h) { return h >= 6 ? 3 : h >= 4 ? 2 : 1; }
 // Is the sea wall up to the next wave? null when the next thing isn't a wave.
 function wallReady(t) {
   if (!t || t.kind !== 'surge') return null;
   const w = me.seaWall || { height: 0, thick: 0 };
   // Tall enough in as many columns as the wave needs (a taller front column doesn't make the wall thinner).
-  if (w.cols) return w.cols.slice(0, t.thick).every((h) => h >= t.need);
+  if (w.cols) return w.cols.length>=t.thick && w.cols.slice(0, t.thick).every((h) => h >= t.need);
   return w.height >= t.need && w.thick >= t.thick;
 }
 let rehearsedK = null;
 try { rehearsedK = localStorage.getItem('megalithRehearsed'); } catch {}
 
+function rehearsalKey(k) {
+  return [me.id, me.boardId || 0, me.dragon.season, k].join('/');
+}
 function todayList() {
-  if (!me || !me.house) return [];
-  const items = [];
-  const add = (text, done, go, can = true) => items.push({ text, done, go, can });
-  const r = me.resources, moves = me.movesLeft;
-  if (me.hungry) add('Your villagers are hungry and have stopped work: put more of them on the fields', false, 'gather');
-  else if (me.eats && ((me.income && me.income.food) || 0) < me.eats && r.food / ((me.eats - ((me.income && me.income.food) || 0)) * 24) < 6) add(`Your fields bring in less than your villagers eat: ${Math.floor(r.food / ((me.eats - ((me.income && me.income.food) || 0)) * 24))} days of food left`, false, 'gather');
-  if ((me.fallen || []).length) add(`Put ${me.fallen.length} fallen ${me.fallen.length === 1 ? 'building' : 'buildings'} back up (${me.repairCost} timber each)`, false, 'settlement', r.timber >= me.repairCost);
-  add(me.idle > 0 ? `Put your ${me.idle} idle ${me.idle === 1 ? 'villager' : 'villagers'} to work` : 'Every villager is working', me.idle === 0, 'gather');
-  if (!me.crews.some((c) => c.res === 'stone' && c.villagers > 0)) add('Start a stone crew: nearly everything needs stone', false, 'gather');
-  if (me.myth) add(me.myth.done ? 'Today\'s myth read' : 'Read today\'s myth (✶ at the top)', me.myth.done, 'myth');
+  if (!me?.house || !world) return [];
   const t = nextThreat();
-  if (t && t.spared) {
-    add(`The omens say the ${t.label.toLowerCase()} spares your House`, true, 'rehearse');
-  } else if (t) {
-    const when = t.inDays === 1 ? 'tomorrow' : `in ${t.inDays} days`;
-    const ready = wallReady(t), w = me.seaWall || { height: 0, thick: 0 };
-    const cost = me.seawallCost || 4;
-    if (ready === true) add(`Sea wall ready for ${t.flood ? 'the Great Flood' : `the ${t.label.toLowerCase()}`} (${t.words}; yours stands ${w.height}${w.thick > 1 ? ` ×${w.thick}` : ''})`, true, 'fortify');
-    else if (ready === false && r.stone >= cost) add(`Raise your sea wall: ${t.flood ? 'the Great Flood' : `the ${t.label.toLowerCase()}`} ${when} is ${t.words}${t.thick > 1 ? `, ${t.thick} thick` : ''}; yours stands ${w.height}`, false, 'fortify');
-    else if (ready === false) add(`Gather stone for your sea wall: ${t.words} ${when}`, false, 'gather');
-    const tried = rehearsedK === String(t.k || 'flood');
-    add(`Test your defences against the ${t.flood ? 'Great Flood' : t.label.toLowerCase()} ${when}`, tried, 'rehearse');
-  }
-  const has = (k) => (me.blocks || []).some((b) => b.kind === k);
-  if (!has('shelter')) add('Build a shelter: it keeps your people alive at the Great Flood', false, 'settlement', r.stone >= 8 && r.timber >= 4);
-  else if (!has('vault')) add('Build a seed vault: it saves food through the Flood', false, 'settlement', r.stone >= 6 && r.ore >= 1);
-  const ruins = (me.blocks || []).filter((b) => b.kind === 'ruin').length;
-  if (ruins) add(`Clear ${ruins} ${ruins === 1 ? 'ruin' : 'ruins'} in your settlement for stone`, false, 'settlement');
-  const claimable = (me.goals || []).filter((g) => g.done && !g.claimed);
-  if (claimable.length) add(`Claim ${claimable.length === 1 ? 'a finished goal' : `${claimable.length} finished goals`}`, false, 'goals');
-  const built = (me.blocks || []).filter((b) => b.kind !== 'banner').length;
-  if (built < 4) add(built ? 'Build more in your settlement' : 'Build your first walls and homes', false, 'settlement', r.timber >= 2 || r.stone >= 3);
-  if (me.housing > me.villagers && r.food >= me.nextRecruitCost) add(`Recruit a villager (${me.nextRecruitCost} food)`, false, 'recruit');
-  if (me.work && me.haulCost && Object.entries(me.haulCost).every(([k, n]) => r[k] >= n)) add('Haul a great stone to your megalith', false, 'haul', moves > 0);
-  if (me.work && me.partyReady && me.partyCost && r.stone >= me.partyCost.stone && r.timber >= me.partyCost.timber && r.food >= me.partyCost.food) add('Send a work party to the megalith (no move)', false, 'haul', true);
-  const ex = (me.expeditions || []).find((e) => e.status === 'active') || (me.expeditions || []).find((e) => e.status === 'new');
-  if (ex) add(`${ex.status === 'active' ? 'Finish' : 'Explore'} ${ex.title}`, false, `exp:${ex.id}`, ex.status === 'active' || moves > 0);
-  const npcs = (world.plots || []).filter((p) => p.npc && (me.admin || !(me.raidedToday || []).includes(p.id)));
-  if (npcs.length && (moves > 0 || me.admin)) add(me.admin ? 'Storm a Priesthood stronghold (admin practice)' : 'Storm a Priesthood stronghold', false, 'raid');
-  // What each costs, so a day's three moves can be planned at a glance.
-  for (const it of items) {
-    if (it.done) continue;
-    if (it.go === 'fortify' || it.go === 'rehearse') it.cost = 'free';
-    else if (it.go === 'haul') it.cost = /no move/.test(it.text) ? 'free' : 'move';
-    else if (it.go.startsWith('exp:')) it.cost = ex && ex.status === 'active' ? 'free' : 'move';
-    else if (it.go === 'raid') it.cost = me.admin ? 'free' : 'move';
-    else if (it.go === 'gather') it.cost = /Start a stone crew/.test(it.text) || !me.crews.some((c) => c.villagers > 0) ? 'move' : 'free';
-    else it.cost = 'free';
-  }
-  return items;
+  return planDay(me, world, t, wallReady(t), rehearsedK === rehearsalKey(t?.k || 'flood'));
 }
 
 function doNext(go) {
   $('today').classList.add('hidden');
+  if (go === 'research') return openCouncil(0);
+  if (go === 'voyages') return openCouncil(1);
+  if (go === 'flood-test') return rehearse(true);
   if (go === 'gather') return $('btn-gather').click();
   if (go === 'myth') return openMyth();
   if (go === 'fortify') return $('btn-fortify').click();
   if (go === 'rehearse') return rehearse();
   if (go === 'goals') return openGoals();
+  if (go.startsWith('build:')) { plotTool = go.slice(6); return $('btn-plot').click(); }
   if (go === 'settlement') return $('btn-plot').click();
   if (go === 'recruit') return $('btn-recruit').click();
   if (go === 'haul' && me.work) return jumpTo(me.work.x, me.work.y);
@@ -1261,38 +1256,114 @@ const skippedNext = new Set();
 function renderNext() {
   const bar = $('nextbar');
   const keeperOn = me.tutorial && !$('keeper').classList.contains('hidden');
-  if (!me.house || keeperOn) { bar.classList.add('hidden'); return; }
+  if (!me.house || keeperOn || !me.dayClock) { bar.classList.add('hidden'); return; }
+  const day = [me.id, me.boardId, me.dragon.season, me.dragon.day].join('/');
+  if (skippedNext.day !== day) { skippedNext.clear(); skippedNext.day = day; }
   const list = todayList();
   const next = list.find((i) => !i.done && i.can && !skippedNext.has(i.go + i.text.slice(0, 20)));
   bar.classList.remove('hidden');
   if (next) {
-    $('next-text').innerHTML = `<b>Next:</b> ${escapeHtml(next.text)}<span class="next-skip" role="button" aria-label="Suggest something else" title="Suggest something else">↻</span>`;
+    const cost = next.move ? ' · 1 move' : ['fortify','recruit'].includes(next.go) ? ' · '+(next.go==='fortify' ? me.seawallCost+' stone' : next.note) : '';
+    $('next-text').innerHTML = `<b>Next</b> · ${escapeHtml(next.text+cost)}<span class="next-skip" role="button" aria-label="Suggest something else" title="Suggest something else">↻</span>`;
     $('next-text').querySelector('.next-skip').onclick = (e) => { e.stopPropagation(); skippedNext.add(next.go + next.text.slice(0, 20)); renderNext(); };
     $('next-go').classList.remove('hidden');
     $('next-go').onclick = () => doNext(next.go);
   } else {
-    $('next-text').innerHTML = me.movesLeft ? '<b>All caught up.</b> Tap for today\'s list.' : '<b>Done for today.</b> Crews keep working. New moves at the next dawn.';
+    $('next-text').innerHTML = me.movesLeft ? '<b>All caught up.</b> Tap for today\'s list.' : '<b>No moves left.</b> Open Today for other options.';
     $('next-go').classList.add('hidden');
   }
 }
 
-function openToday() {
-  // What's left first; what's done sinks to the bottom.
-  const list = todayList().map((it, i) => ({ ...it, i })).sort((a, b) => (a.done - b.done) || (b.can - a.can) || (a.i - b.i));
-  const done = list.filter((it) => it.done).length;
-  $('today-sub').textContent = `${me.movesLeft} of ${me.movesPerDay} moves left today · ${done} of ${list.length} done. Crews keep working while you're away.`;
-  $('streak').innerHTML = me.streak ? `<b>${me.streak}</b> ${me.streak === 1 ? 'day' : 'days in a row'}` +
-    (me.nextGift ? ` · the Keepers send a gift at ${me.nextGift}` : ' · the Keepers are proud of you') : '';
-  $('today-list').innerHTML = list.map((it, i) =>
-    `<li class="${it.done ? 'done' : ''}"><span class="tick">${it.done ? '✓' : '○'}</span><span class="t">${escapeHtml(it.text)}` +
-    (it.cost ? ` <small class="cost ${it.cost}">${it.cost === 'move' ? '1 move' : 'free'}</small>` : '') + '</span>' +
-    (it.done || !it.can ? '' : `<button data-i="${i}">Go</button>`) + '</li>').join('');
-  $('today-list').querySelectorAll('button').forEach((b) => { b.onclick = () => doNext(list[Number(b.dataset.i)].go); });
+const moveWords = n => n + (n===1?' move':' moves');
+const localDawn = new Intl.DateTimeFormat(undefined, {
+  weekday:'short', hour:'numeric', minute:'2-digit', timeZoneName:'short'
+});
+const localFlood = new Intl.DateTimeFormat(undefined, {
+  month:'short', day:'numeric', hour:'numeric', minute:'2-digit'
+});
+function renderToday() {
+  const {day, days, final, saved, projected, nextAt} = me.dayClock;
+  const left = me.movesLeft, max = me.movesMax, t = nextThreat();
+  const fast = me.board && me.board.daySecs < 3600;
+  const howLong = !me.board ? 'Shared island days begin at 6 AM Mountain time.' :
+    fast ? 'One game day lasts '+me.board.daySecs+' seconds.' :
+    'Each day lasts 24 hours from the time this game started.';
+  $('today-mode').textContent = (me.board?.label || 'Shared island')+' · Day '+day+' of '+days;
+  $('reset-label').textContent = final ? 'Great Flood in' : 'Next dawn in';
+  $('reset-local').textContent = fast ? me.board.daySecs+'s per day' : localDawn.format(nextAt);
+  $('bank-count').innerHTML = left+' <span>/ '+max+'</span>';
+  $('bank-slots').innerHTML = Array.from({length:max},(_,i)=>
+    '<i class="'+(i>=left?'empty':i>=me.movesPerDay?'carry':'')+'"></i>').join('');
+  $('season-length').textContent = fast ? '' :
+    (me.board ? '24 hours per day' : 'Dawn at 6 AM MT')+' · Flood '+localFlood.format(me.dayClock.floodAt);
+  const bank = saved ? saved+' banked · ' : '';
+  $('today-sub').textContent = bank + (final ? 'Last day. Spend remaining moves before the Flood.' :
+    saved ? 'Spend '+saved+' now and still have '+max+' at dawn.' :
+    left===0 ? moveWords(projected)+' at dawn. You can still build and manage crews.' :
+    'Save your moves for '+projected+' at dawn (+'+me.movesPerDay+').');
+  $('day-help').querySelector('p').textContent = howLong+' You start with '+moveWords(me.movesPerDay)+
+    '. Each dawn adds '+me.movesPerDay+' up to '+max+' total. Unused moves carry over automatically within this game. Building and recruiting use supplies. Expanding an existing crew costs no moves.';
+  const when = t?.inDays===1 ? 'next dawn' : 'in '+t?.inDays+' game days';
+  $('today-threat').textContent = t ? t.label+' '+when+' · '+(t.spared?'Your House is safe':t.words) : '';
+  $('leisure-open').hidden=!!me.tutorial;
+  $('leisure-open').textContent=me.movesLeft?'Between moves · Play at the harbour ›':'Out of moves? Play at the harbour ›';
+  const guiding = me.tutorial?.guided;
+  const items = guiding ? [{text:'Continue First Landfall',note:'Resume your guided introduction',action:'Resume',can:true,go:'guide'}] : todayList();
+  const available = items.filter(it=>!it.done && it.can);
+  const focus = available[0];
+  function row(it) {
+    const badge = it.move?'1 move':'No move';
+    return '<div class="plan-row"><div>'+escapeHtml(it.text)+
+      '<small>'+badge+(it.note?' · '+escapeHtml(it.note):'')+'</small></div>'+
+      '<button data-index="'+items.indexOf(it)+'" aria-label="'+escapeHtml(it.action+' — '+it.text)+'">'+it.action+'</button></div>';
+  }
+  $('day-focus').innerHTML = focus ? '<h3>Suggested next</h3>'+row(focus) : '';
+  const group = (title, rows) => rows.length ? '<section><h3>'+title+'</h3>'+rows.map(row).join('')+'</section>' : '';
+  const others = available.slice(1);
+  const done = items.filter(it=>it.done);
+  const waiting = items.filter(it=>!it.done && !it.can);
+  const details = (title, rows, fn) => rows.length ?
+    '<details><summary>'+title+' ('+rows.length+')</summary>'+rows.map(it=>'<p>'+escapeHtml(fn(it))+'</p>').join('')+'</details>' : '';
+  const list = $('today-list');
+  const opened = [...list.querySelectorAll('details[open]')].map(d=>d.querySelector('summary').textContent.split(' (')[0]);
+  const focused = document.activeElement?.getAttribute('aria-label');
+  list.innerHTML = '<div class="plan-columns">'+group('No move needed',others.filter(it=>!it.move))+
+    group('Use a move',others.filter(it=>it.move))+'</div>'+
+    details('Waiting for moves or supplies',waiting,it=>it.text+' · '+(it.move?'1 move':'No move')+(it.note?' · '+it.note:''))+
+    details('Already done',done,it=>'✓ '+it.text);
+  list.querySelectorAll('details').forEach(d=>{d.open=opened.includes(d.querySelector('summary').textContent.split(' (')[0]);});
+  $('today').querySelectorAll('[data-index]').forEach(button=>{
+    const it = items[Number(button.dataset.index)];
+    button.onclick=()=>it.go==='guide' ? closeToday() : doNext(it.go);
+    if (focused && focused===button.getAttribute('aria-label')) button.focus({preventScroll:true});
+  });
+  $('streak').textContent = me.streak ? 'Daily streak · '+me.streak+(me.streak===1?' day':' days')+
+    (me.nextGift?' · Next gift on day '+me.nextGift:'') : '';
+  $('day-email').hidden = !!me.board || me.guest || !me.emailReady;
   $('remind-on').checked = !!me.reminders;
-  $('remind-note').textContent = me.reminders ? 'One email a day at most, only if you haven\'t played yet that morning. Every email has an unsubscribe link.' : '';
-  $('today').classList.remove('hidden');
+  $('remind-note').textContent = me.reminders ? 'One email a day at most, only if you haven’t played since dawn.' : '';
+  renderDawn();
 }
-$('next-text').onclick = openToday;
+function openToday() {
+  if (!me?.dayClock) return;
+  renderToday();
+  $('today').classList.remove('hidden');
+  $('today').querySelector('.day-scroll').scrollTop=0;
+  $('today-close').focus({preventScroll:true});
+}
+function closeToday() {
+  if ($('today').classList.contains('hidden')) return;
+  $('today').classList.add('hidden');
+  $('today-open').focus({preventScroll:true});
+}
+$('today').addEventListener('keydown', e=>{
+  if(e.key!=='Tab')return;
+  const controls=[...$('today').querySelectorAll('button, summary, input')].filter(el=>el.getClientRects().length);
+  const first=controls[0],last=controls.at(-1);
+  if(e.shiftKey && document.activeElement===first){e.preventDefault();last.focus();}
+  else if(!e.shiftKey && document.activeElement===last){e.preventDefault();first.focus();}
+});
+$('today-open').onclick = $('next-text').onclick = openToday;
 
 // ---------- the Great Flood: how you came through, and the next season ----------
 const PART_LABEL = { walls: 'Sea wall held', megalith: 'House megalith', shelter: 'Shelter', vault: 'Seed vault', hauling: 'Great stones hauled', fragments: 'Fragments found', secrets: 'Priesthood secrets' };
@@ -1328,7 +1399,7 @@ $('flood-go').onclick = async () => {
   $('flood').classList.add('hidden');
   renderHud(); renderPanel(); showReport();
 };
-$('today-close').onclick = () => $('today').classList.add('hidden');
+$('today-close').onclick = closeToday;
 $('remind-on').onchange = async () => {
   try { me = await api('/api/reminders', { on: $('remind-on').checked }); } catch (e) { $('remind-on').checked = !$('remind-on').checked; }
   $('remind-note').textContent = me.reminders ? 'One email a day at most, only if you haven\'t played yet that morning. Every email has an unsubscribe link.' : 'No emails.';
@@ -1386,7 +1457,7 @@ async function rehearse(flood = false) {
     const r = await api('/api/rehearse', { flood });
     say($('plot-msg'), '');
     const t = nextThreat();
-    rehearsedK = String(flood || !t || t.flood ? 'flood' : t.k);
+    rehearsedK = rehearsalKey(flood || !t || t.flood ? 'flood' : t.k);
     try { localStorage.setItem('megalithRehearsed', rehearsedK); } catch {}
     raidUI.playStrike(r, icons());
   } catch (e) { say($('plot-msg'), e.message, true); say($('panel-msg'), e.message, true); }
@@ -1569,7 +1640,7 @@ function renderWorkPanel(wk) {
     const why = (btn, cost, needsMove) => {
       if (!btn.disabled) return;
       const miss = short(cost);
-      const text = needsMove && me.movesLeft < 1 ? 'No moves left today; they come back at 6 AM.' : miss.length ? `Needs ${miss.join(' and ')}.` : '';
+      const text = needsMove && me.movesLeft < 1 ? 'No moves left. Check Today for the next dawn.' : miss.length ? `Needs ${miss.join(' and ')}.` : '';
       if (text) btn.insertAdjacentHTML('afterend', `<p class="hint why">${text}</p>`);
     };
     why($('haul'), me.haulCost, true);
@@ -1623,13 +1694,15 @@ const STEP_FOR_ACTION = { '/api/wall-plan':'build', '/api/fortify':'build', '/ap
 async function act(path, data, okText) {
   try {
     const movesBefore = me ? me.movesLeft : 0;
+    const firstHome = me?.tutorial?.step==='home';
     me = await api(path, data || {});
     if (movesBefore > 0 && me.movesLeft === 0 && !me.tutorial) {
-      setTimeout(() => toast('A full day\'s work', 'All your moves are spent. Your crews work on overnight, and building is still free. New moves at the next dawn.'), 900);
+      setTimeout(() => toast('A full day\'s work', 'Open Today to play at the harbour. Practice costs no moves or supplies.'), 900);
     }
     play({ '/api/block': 'build', '/api/fortify': 'splash', '/api/haul': 'haul', '/api/haul/party': 'haul', '/api/gather': 'knock', '/api/recruit': 'recruit' }[path] || 'ui');
     say($('panel-msg'), okText);
     say($('plot-msg'), '');
+    if(firstHome && path==='/api/block' && me.tutorial?.step!=='home') $('plot').classList.add('hidden');
     if (me.tutorial && me.tutorial.step === STEP_FOR_ACTION[path]) {
       me = await api('/api/tutorial', {});
       if (STEP_FOR_ACTION[path] === 'build') $('plot').classList.add('hidden');
@@ -1642,7 +1715,9 @@ async function act(path, data, okText) {
     if (me.plot && path === '/api/block') burst(me.plot.x, me.plot.y, 'build');
     if (me.work && (path === '/api/haul' || path === '/api/haul/party')) { floatText(me.work.x, me.work.y, '+1 great stone', '#ffd770'); burst(me.work.x, me.work.y, 'haul'); }
     if (path === '/api/gather' && data) { floatText(data.x, data.y, `${data.villagers} at work`, '#b8e07a'); burst(data.x, data.y, 'gather'); }
-  } catch (e) { play('fail'); say($('panel-msg'), e.message, true); say($('plot-msg'), e.message, true); }
+  } catch (e) { play('fail'); say($('panel-msg'), e.message, true); say($('plot-msg'), e.message, true);
+    if(me?.tutorial?.guided)say($('keeper-msg'),e.message,true);
+  }
 }
 
 // Words that rise from a square of the island and fade, drawn with the map.
@@ -1680,7 +1755,7 @@ function setPresence(list) {
   $('online').classList.toggle('hidden', !n);
   $('online').innerHTML = n ? `<i></i>${n} here` : '';
   $('online').title = n ? `On the island now: ${[...others.values()].map((o) => o.name).join(', ')}` : '';
-  requestAnimationFrame(draw);
+  requestMapDraw();
 }
 $('online').addEventListener('click', (e) => {
   e.stopPropagation();
@@ -1728,7 +1803,7 @@ setInterval(() => {
 
 // Little bursts on the map when something happens there.
 const mapFx = new Particles();
-let fxFrame = 0;
+
 function burst(x, y, kind) {
   const [cx, cy0] = iso(x, y), cy = cy0 - HEIGHT[world.tiles[y * world.size + x]];
   const by = cy + TH / 2;
@@ -1737,12 +1812,12 @@ function burst(x, y, kind) {
   else if (kind === 'gather') { mapFx.emit('dust', cx, by, 6, 0.6); }
   else if (kind === 'haul') { mapFx.emit('dust', cx, by, 14); mapFx.emit('gold', cx, by - 8, 12); }
   else if (kind === 'recruit') { mapFx.emit('gold', cx, by - 6, 10, 0.8); }
-  requestAnimationFrame(draw);
+  requestMapDraw();
 }
 
 function floatText(x, y, text, color) {
   floaters.push({ x, y, text, color, born: performance.now() });
-  requestAnimationFrame(draw);
+  requestMapDraw();
 }
 
 $('btn-fortify').onclick = async () => {
@@ -1774,6 +1849,11 @@ function flashOpen() {
 }
 
 function renderPlot() {
+  $('town-walk').hidden=!!me.tutorial||!me.civ;
+  $('town-walk').textContent='Visit village · '+me.villagers+' villagers · '+me.idle+' idle ›';
+  const firstHome=me.tutorial?.step==='home';
+  $('plot').classList.toggle('first-home',firstHome);
+  if(firstHome)plotTool='home';
   const stage=me.civ?.stage||1;
   const art=k=>cityAsset(me.house,stage,k);
   const title=$('plot').querySelector('h2');
@@ -1818,7 +1898,8 @@ function renderPlot() {
     $('plot-test').onclick = () => rehearse(!!t.flood);
     const plan=me.wallPlan;
     if(plan) {
-      const count=Math.min(plan.spots.length,Math.floor(me.resources.stone/me.seawallCost),6);
+      const limit=me.tutorial?.guided ? 2 : 6;
+      const count=Math.min(plan.spots.length,Math.floor(me.resources.stone/me.seawallCost),limit);
       const box=document.createElement('div');box.className='wall-plan';
       box.innerHTML=`<b>${plan.target} · ${plan.height} high × ${plan.width} thick</b>
         <progress max="${plan.height*plan.width}" value="${plan.height*plan.width-plan.missing}"></progress>
@@ -1845,6 +1926,7 @@ function renderPlot() {
   const fell = Object.fromEntries((me.fallen || []).map((b) => [`${b.bx},${b.by}`, b.kind]));
   const teach = me.tutorial && me.tutorial.step === 'build';
   if (teach && plotTool === 'wall_stone') $('build-info').innerHTML = '<b class="keeper-inline">Ena:</b> Tap a glowing square on the bottom row to raise your stone wall.';
+  if(firstHome) $('build-info').innerHTML='<img alt="" src="'+art('home')+'"><strong>Your first home</strong>Tap a gold square inland. The outer columns are reserved for your sea wall.<br><b>2 stone · 4 timber · no move</b>';
   const at = Object.fromEntries(me.blocks.map((b) => [`${b.bx},${b.by}`, b.kind]));
   const grid = $('plot-grid');
   { const l = daylight(); grid.classList.remove('day', 'dusk', 'night'); grid.classList.add(l.night > 0.5 ? 'night' : l.warm > 0.3 || l.night > 0 ? 'dusk' : 'day'); }
@@ -1856,6 +1938,14 @@ function renderPlot() {
       // A square you can build on: the ground row, or right on top of something already built.
       const open = !k && (by === 0 || at[`${bx},${by - 1}`]);
       d.className = k || (open ? 'ground' : '');
+      const site=firstHome && open && by===0 && bx>=3 && bx<world.plotW-3;
+      if(site) {
+        d.classList.add('home-site');
+        d.tabIndex=0;
+        d.setAttribute('role','button');
+        d.setAttribute('aria-label','Place home in column '+(bx+1));
+        d.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();d.click();}};
+      }
       if (open && teach && by === 0) d.classList.add('beckon-cell');
       if (k) { d.dataset.k = k; d.style.backgroundImage = `url("${art(k)}")`; }
       if (k && braced.has(`${bx},${by}`)) d.classList.add('braced');
@@ -1867,6 +1957,7 @@ function renderPlot() {
       }
       d.dataset.cell = `${bx},${by}`;
       d.onclick = () => {
+        if(firstHome && (!site || plotBusy))return;
         if (k && plotTool !== 'clear') { say($('plot-msg'), `${world.buildings[k].label}: ${world.buildings[k].job}`); return; }
         if (!k && plotTool === 'clear') { say($('plot-msg'), 'Nothing here to clear. Pick a building to place.'); return; }
         if (k && plotTool === 'clear' && at[`${bx},${by + 1}`]) { say($('plot-msg'), 'Clear what sits on top of it first.', true); return; }
@@ -1919,7 +2010,7 @@ let lastPuff = null;
 let plotBusy = false, painting = null;
 $('plot-grid').addEventListener('pointerdown', (e) => { const c = e.target.closest('[data-cell]'); painting = c ? { last: c.dataset.cell } : null; });
 $('plot-grid').addEventListener('pointermove', (e) => {
-  if (!painting || plotBusy) return;
+  if (!painting || plotBusy || me.tutorial?.step==='home') return;
   const el = document.elementFromPoint(e.clientX, e.clientY), c = el && el.closest && el.closest('#plot-grid [data-cell]');
   if (!c || c.dataset.cell === painting.last) return;
   painting.last = c.dataset.cell;
@@ -2000,7 +2091,7 @@ function showIslandBehind() {
   cam.zoom = Math.min(innerWidth / (world.size * TW), innerHeight / (world.size * TH)) * 1.76;
   const [cx, cy] = iso(world.size / 2, world.size / 2);
   cam.x = cx; cam.y = cy + innerHeight * 0.22 / cam.zoom;
-  requestAnimationFrame(draw);
+  requestMapDraw();
 }
 
 // Invites: a link with ?house=…&from=… remembers which House a friend asked you into, through the sign-in email.
@@ -2086,10 +2177,13 @@ const inGame = () => !!me && ((me.board && me.board.status === 'live') || (!me.b
 function continueHtml() {
   const b = me.board, d = me.dragon || {};
   const house = (HOUSE_LIST().find((h) => h.id === me.house) || {});
-  const dawn = b && b.nextDawnIn != null ? (b.daySecs < 3600 ? ` · next dawn in ${mmss(b.nextDawnIn)}` : ` · next dawn in ${Math.max(1, Math.round(b.nextDawnIn / 3600000))} h`) : '';
-  const when = b ? `${b.label} · day ${b.day} of ${b.days}${dawn}` : `The long season everyone shares · day ${d.day} of ${d.days}`;
+  const clock = me.dayClock;
+  const dawn = clock ? ' · '+(clock.final?'Flood':'Dawn')+' in '+countdown(clock.deadline-Date.now()) : '';
+  const when = `${b ? b.label : 'Shared island'} · day ${b?.day || d.day} of ${b?.days || d.days}${dawn}`;
   const t = nextThreat();
   const facts = [];
+  const guide=seasonGuide(me,world);
+  if (guide) facts.push(`<b>Week ${guide.active+1} · ${guide.current.label}</b> · ${guide.current.done}/3 ready. Open Today for chapters.`);
   if (t && !t.flood) facts.push(`<b>${t.label}</b> ${t.inDays <= 0 ? 'today' : t.inDays === 1 ? 'tomorrow' : `in ${t.inDays} days`}: ${t.words}${t.kind === 'surge' ? (wallReady(t) ? '. Your sea wall is ready.' : '. Your sea wall is not ready.') : '.'}`);
   if (d.floodIn != null) facts.push(`<b>The Great Flood</b> in ${d.floodIn} ${d.floodIn === 1 ? 'day' : 'days'}.` + (homeFlood && homeFlood.tier ? ` As you stand: <span class="tier ${homeFlood.tier.id}">${homeFlood.tier.label}</span>.` : ''));
   if (me.work) facts.push(`Your House's megalith: stage <b>${me.work.stage}</b> of 5.`);
@@ -2114,10 +2208,10 @@ function seatsHtml(b) {
 function renderLobby() {
   document.querySelectorAll('.save-game').forEach(el=>el.classList.toggle('hidden',!me.guest));
   $('gift').textContent = (HOUSE_LIST().find(h=>h.id===lobbyHouse)?.gift || '')+' · applies in 28-day games';
-  $('island-new').classList.toggle('hidden',!!me.house || !!lobbyData?.islandSaved);
+  $('long-cycle').classList.toggle('hidden',!!me.house || !!lobbyData?.islandSaved);
   const L = lobbyData; if (!L) return;
-  $('home-hello').innerHTML = `<p>${me.name ? `Welcome back, <b>${escapeHtml(me.name)}</b>.` : '<b>Welcome.</b> A red star is coming back. Read the signs, build, and survive the Flood.'}</p>` +
-    `<div class="lobby-me"><span>Rating <b>${L.rating}</b></span><span>Games <b>${L.games}</b></span><span>Wins <b>${L.wins}</b></span></div>`;
+  $('home-hello').innerHTML = L.games ? `<div class="lobby-me">Rating ${L.rating} · ${L.games} games · ${L.wins} wins</div>` : '';
+  showIdentity();
   const b = me.board;
   // A game in progress comes first, with one button back into it.
   const playing = inGame();
@@ -2145,9 +2239,9 @@ function renderLobby() {
   if (b && b.status === 'open') {
     const humans = b.players.filter((p) => !p.bot).length;
     $('lobby-mine').innerHTML = `<h2>${escapeHtml(b.name)} · ${b.label}</h2>` +
-      `<p>${humans} of ${b.seats} seats taken. ${b.daySecs < 3600 ? `Starts in <b>${mmss(b.startsIn)}</b>, or as soon as it's full.` : `Starts within <b>${Math.ceil(b.startsIn / 3600000)} hours</b>, or as soon as it's full.`} Computer-run players take the empty seats.</p>` +
+      `<p>${humans} of ${b.seats} seats taken. ${b.daySecs < 3600 ? `Starts in <b>${mmss(b.startsIn)}</b>, or as soon as it's full.` : `Starts within <b>${Math.ceil(b.startsIn / 3600000)} hours</b> or when full. ${b.createdBy===me.id ? "You can start immediately below." : "You can close this tab and return later."}`} Computer-run players take the empty seats.</p>` +
       seatsHtml(b) + (b.code ? `<p>Invitation code</p><input aria-label="Your invitation code" readonly onclick="this.select()" value="${b.id}-${b.code}"><button id="copy-room" class="secondary">Copy invitation</button>` : '') +
-      (b.createdBy === me.id ? '<button id="lobby-start">Start now</button>' : '') +
+      (b.createdBy === me.id ? '<button id="lobby-start">Start now with computer players</button>' : '') +
       '<button id="lobby-leave" class="secondary">Leave this game</button>';
     $('lobby-new').classList.add('hidden');
     if ($('copy-room')) $('copy-room').onclick=async()=>{
@@ -2201,7 +2295,7 @@ function lastGameHtml(b) {
   const mine = b.results.players.find((p) => p.id === me.id);
   return `<h2>Your last game: ${escapeHtml(b.name)}</h2>` +
     (mine ? `<p>You came <b>${ordinal(mine.place)}</b> of ${b.results.players.length}, with ${mine.score} points (${TIER_LABEL[mine.tier] || mine.tier}). Rating ${mine.rating} → <b>${mine.after}</b>.</p>` : '') +
-    '<button id="see-results" class="secondary">See the full results</button>';
+    '<p class="hint">Find your previous settlement in Council → Ancestors after joining your next game.</p><button id="see-results" class="secondary">See the full results</button>';
 }
 
 async function lobbyAct(path, data) {
@@ -2213,12 +2307,29 @@ async function lobbyAct(path, data) {
     await refreshLobby();
   } catch (e) { say($('lobby-msg'), e.message, true); }
 }
-for (const kind of ['slow','quick','live']) {
-  $('play-'+kind).onclick = () => {
-    const priv = $('private').checked;
-    lobbyAct(priv ? '/api/board/create' : '/api/board/quick', {kind,private:priv,house:lobbyHouse,name:$('lobby-name').value});
-  };
+function showIdentity() {
+  const house = HOUSE_LIST().find(h=>h.id===lobbyHouse);
+  $('identity-summary').textContent = 'Change name or House · ' + ($('lobby-name').value.trim() || 'Choose name') + ' · ' + (house?.name || '');
 }
+$('lobby-name').oninput = showIdentity;
+async function chooseGame(kind, privateRoom=false, solo=false) {
+  const name = $('lobby-name').value.trim();
+  if(name.length<2) {
+    $('identity').open=true;
+    $('lobby-name').focus();
+    return say($('lobby-msg'),'Enter a name with at least two characters.',true);
+  }
+  const buttons=['play-quick','play-slow','host-room','find-room','accept-code'].map($);
+  buttons.forEach(b=>b.disabled=true);
+  try {
+    await lobbyAct(privateRoom ? '/api/board/create' : '/api/board/quick',
+      {kind,private:privateRoom,house:lobbyHouse,name,solo});
+  } finally { buttons.forEach(b=>b.disabled=false); }
+}
+$('play-quick').onclick=()=>chooseGame('quick',true,true);
+$('play-slow').onclick=()=>chooseGame('slow');
+$('host-room').onclick=()=>chooseGame($('match-speed').value,true);
+$('find-room').onclick=()=>chooseGame($('match-speed').value);
 $('accept-code').onclick = () => {
   const match = /^(\d+)-([a-f0-9]{16})$/i.exec($('invite-code').value.trim());
   if (!match) return say($('lobby-msg'),'Paste the full invitation code.',true);
@@ -2251,6 +2362,7 @@ function showResults(b) {
   if (mine) {
     const container=document.createElement('div');
     $('results-card').prepend(container);
+    container.insertAdjacentHTML('afterend','<p class="hint">In your next settlement, open Council → Ancestors to find your monument.</p>');
     story(container,me.chronicle || me.flood?.survival,TIER_LABEL[mine.tier]||mine.tier,mine.score,b.name+' · #'+mine.place);
   }
   $('results').classList.remove('hidden');
@@ -2258,49 +2370,62 @@ function showResults(b) {
   $('results-look').onclick = () => $('results').classList.add('hidden');
 }
 
-// On a board, a small clock in the top bar counts down to the next dawn, and the page catches up when it comes.
-let dawnAt = 0, dawnBusy = false;
+// Both clocks use the server's deadline, including the shared island.
+let dawnAt = 0, dawnBusy = false, retryDawn = 0;
 function renderDawn() {
-  const b = me && me.board;
-  const el = $('dawn');
-  if (!b || b.status !== 'live' || b.nextDawnIn == null) { el.classList.add('hidden'); return; }
-  el.classList.remove('hidden');
-  const left = dawnAt - Date.now();
-  el.textContent = b.daySecs < 3600 ? `Day ${b.day}/${b.days} · ${mmss(left)}` : `Day ${b.day}/${b.days}`;
-  el.classList.toggle('soon', left < 10000);
+  const clock = me?.dayClock;
+  $('today-open').classList.toggle('hidden',!clock);
+  if (!clock) return;
+  const left = clock.deadline - Date.now();
+  const time = left > 0 ? countdown(left) : 'Updating…';
+  $('dawn').textContent = (clock.final ? 'Flood ' : 'Dawn ') + time;
+  $('today-open').classList.toggle('soon', left < 10000);
+  $('day-timer').textContent = time;
 }
 async function catchUp() {
   if (dawnBusy || !me) return;
   dawnBusy = true;
   try {
     const before = me.movesLeft;
+    const prevWeek=seasonGuide(me,world)?.active;
     const oldMyth=me.myth?.myth?.id;
     me = await api('/api/me');
     if (!$('myth').classList.contains('hidden') && oldMyth!==me.myth?.myth?.id) openMyth();
     await refreshWorld();
     renderHud(); renderPanel();
+    if(council.open && tab===0)renderCouncil();
+    if(me.tutorial?.guided)renderKeeper();
     if (!$('plot').classList.contains('hidden')) renderPlot();
     if (me.board && me.board.status === 'done') { if (me.flood) api('/api/flood/seen', {}).catch(() => {}); showResults(me.board); return; }
-    // A disaster or a raid: show what happened. Otherwise just a word about the new day.
+    if (!me.board && me.flood) { closeToday(); showFlood(); return; }
+    const season=seasonGuide(me,world);
+    // A disaster or a raid takes precedence over the week announcement.
     if (me.report.some((r) => /\[strike:|raided your/.test(r.text))) showReport();
-    else if (me.movesLeft > before) toast(`Day ${me.board ? me.board.day : ''}`, `${me.movesLeft} ${me.movesLeft === 1 ? 'move' : 'moves'} to use. Your crews brought in a day's work.`);
+    else if (season && prevWeek!=null && season.active!==prevWeek && !$('season-book').open)
+      toast('Week '+(season.active+1)+' · '+season.current.label, season.current.purpose);
+    else if (me.movesLeft > before) toast('Day '+me.dayClock.day, moveWords(me.movesLeft)+' available. Open Today to plan your day.');
   } catch {} finally { dawnBusy = false; }
 }
 setInterval(() => {
-  if (!me || !me.board || me.board.status !== 'live' || $('hud').classList.contains('hidden')) return;
+  if (!me?.dayClock || document.hidden || $('hud').classList.contains('hidden')) return;
   renderDawn();
-  if (dawnAt && Date.now() > dawnAt + 600) { dawnAt = Date.now() + 5000; catchUp(); }
+  if (Date.now() >= me.dayClock.deadline && Date.now() >= retryDawn && !dawnBusy) {
+    retryDawn = Date.now()+3000;
+    catchUp();
+  }
 }, 1000);
 
 async function refreshWorld() {
   world = await api('/api/world');
   if (!islandImage) buildIslandImage();
-  requestAnimationFrame(draw);
+  requestMapDraw();
 }
 
 // "New on the island": once per update, a short card of what changed, for players who were here before.
-const NEWS_VERSION = 'living-shores-04';
+const NEWS_VERSION = 'today-063';
 const NEWS = [
+  'Tap Today for the next dawn, your saved moves and a suggested action. Each dawn adds three moves up to six.',
+  'Civilization days last 24 hours from the start of the game. The shared island still resets at 6 AM Mountain time.',
   'Visit your streets from Council. Steer your ship through storms and explore buried cities with the arrow keys or touch controls.',
   'Learn Sailing to explore offshore ruins. Look under Ancestors to excavate old settlements.',
   'In 28-day games Atlas gathers extra stone, Gadeirus extra timber and Azaes extra food. Mneseus reads the targets of upcoming disasters.',
@@ -2349,7 +2474,7 @@ function enterGame() {
   else if(!me.board || me.board.daySecs>=3600) setTimeout(showNews,1500);
   loadChat();
   if (me.liveRaid) raidUI.open(me.liveRaid, icons());
-  requestAnimationFrame(draw);
+  requestMapDraw();
 }
 
 function icons() {
@@ -2357,6 +2482,14 @@ function icons() {
 }
 
 raidUI.setup(api, async () => {
+  if (shorePlaying) {
+    const retry=shorePlaying==='retry';
+    shorePlaying=false;
+    if (retry) return renderKeeper();
+    try { await finishShoreStep('drill'); }
+    catch(err) { say($('keeper-msg'),err.message,true); }
+    return;
+  }
   if (demoActive) { demoActive=false; return lesson(3); }
   if (returnScreen) { $(returnScreen).classList.remove('hidden'); returnScreen=null; }
   try { me = await api('/api/me'); renderHud(); renderPanel(); await refreshWorld(); } catch {}
@@ -2461,6 +2594,10 @@ function connectLive() {
   ws.onmessage = (m) => {
     const data = JSON.parse(m.data);
     if (data.type === 'world') refreshWorld();
+    if (me?.civ && (data.type==='treaties' && data.board===(me.boardId||0) ||
+        data.type==='act' && data.kind==='haul' && data.pid!==me.id && data.house===me.house)){
+      refreshDiplomacy(data.type==='treaties');
+    }
     if (data.type === 'dawn' && me && me.board && data.board === me.board.id && !$('hud').classList.contains('hidden')) catchUp();
     if (data.type === 'presence') setPresence(data.list);
     if (data.type === 'act' && me && data.pid !== me.id && world) {
@@ -2492,8 +2629,9 @@ document.addEventListener('visibilitychange', async () => {
     if (!$('myth').classList.contains('hidden') && oldMyth!==me.myth?.myth?.id) openMyth();
     await refreshWorld();
     renderHud(); renderPanel();
+    if (me.board?.status === 'done') { showResults(me.board); return; }
     if (me.flood) showFlood(); else showReport();
-    if (me.movesLeft > before) say($('panel-msg'), `Dawn came while you were away: ${me.movesLeft} fresh moves.`);
+    if (me.movesLeft > before) say($('panel-msg'), `Dawn came while you were away. You have ${moveWords(me.movesLeft)} available.`);
   } catch {}
 });
 window.addEventListener('online', () => $('offline').classList.add('hidden'));
@@ -2503,7 +2641,7 @@ async function start() {
   await refreshWorld();
   centreOn(world.size / 2, world.size / 2);
   cam.zoom = Math.min(innerWidth / (world.size * TW), innerHeight / (world.size * TH)) * 1.6;
-  requestAnimationFrame(draw);
+  requestMapDraw();
   if (new URLSearchParams(location.search).get('link') === 'expired') {
     $('login').open=true; say($('signin-msg'), 'That sign-in link has expired or was already used. Ask for a new one.', true);
   }
@@ -2522,6 +2660,8 @@ async function start() {
   // Refresh resources every minute so gathering shows up without reloading.
   setInterval(async () => {
     if (!me || !me.house) return;
+    if (document.hidden || $('hud').classList.contains('hidden')) return;
+    if (me.dayClock && Date.now()+1500 >= me.dayClock.deadline) return;
     try { me = await api('/api/me'); renderHud(); } catch {}
   }, 60_000);
 }
@@ -2554,7 +2694,7 @@ const KEEPER = {
     button: 'Good',
   },
   moves: {
-    text: 'You get three moves a day, new every dawn at 6 AM Mountain time, and unused ones are saved (up to six). Moves change the island: starting a new crew, hauling the great stones, setting out to explore, raiding. Building, including your sea wall, never costs a move. Not sure what to do? The bar at the top always shows your next step.',
+    text: 'You get three moves a day, at each game dawn, and unused ones are saved (up to six). Moves change the island: starting a new crew, hauling the great stones, setting out to explore, raiding. Building, including your sea wall, never costs a move. Not sure what to do? The bar at the top always shows your next step.',
     button: 'Understood',
   },
   build: {
@@ -2573,11 +2713,126 @@ const KEEPER = {
   },
 };
 
+// Only the new prologue uses this card. Saved legacy lessons keep their original controls.
+let shoreBusy = false, shorePlaying = false;
+async function shoreAction(fn) {
+  if (shoreBusy) return;
+  shoreBusy = true;
+  const panel = $('shore');
+  panel.setAttribute('aria-busy','true');
+  try {
+    await fn();
+  } catch (err) {
+    say($('keeper-msg'),err.message,true);
+  } finally {
+    panel.removeAttribute('aria-busy');
+    shoreBusy = false;
+  }
+}
+async function finishShoreStep(step) {
+  me = await api('/api/tutorial',{step});
+  renderHud(); renderPanel(); renderKeeper();
+}
+function renderShore(t) {
+  const panel=$('shore');
+  panel.replaceChildren();
+  const node=(tag,txt,cls,parent=panel)=>{
+    const el=document.createElement(tag);
+    el.textContent=txt; el.className=cls; parent.append(el);
+    return el;
+  };
+  const bar=node('div','','shore-bar');
+  node('span','ENA  /  FIRST LANDFALL','shore-tag',bar);
+  node('span', (t.index+1)+' of '+t.total,'shore-count',bar);
+  const track=node('div','','shore-track');
+  for(let i=0;i<t.total;i++)node('i','',i<t.index?'passed':i===t.index?'here':'',track);
+  const badge=node('img','','shore-badge');
+  badge.alt='';
+  badge.src=cityAsset(me.house,me.civ?.stage||1,({home:'home',hire:'home',staff:'workshop',decode:'temple',drill:'seawall',launch:'landmark'})[t.step]);
+  const title=node('h3','','');
+  const body=node('p','','');
+  const actions=node('div','','shore-options');
+  const add=(txt,fn,cls='')=>{
+    const btn=node('button',txt,cls,actions);
+    btn.onclick=()=>shoreAction(fn);
+    return btn;
+  };
+  const fast=me.board && me.board.daySecs<3600;
+  if(t.step==='home'){
+    title.textContent='Make a home on the shore';
+    body.textContent='Your three villagers are gathering supplies. Build a home inland to make room for two more.';
+    add('Place a home  ·  2 stone + 4 timber',()=>$('btn-plot').click());
+  } else if(t.step==='hire'){
+    title.textContent='Welcome a fourth villager';
+    body.textContent='You have room for '+me.housing+' people. Spend food to bring another pair of hands to the settlement.';
+    add('Recruit  ·  '+me.nextRecruitCost+' food',()=>act('/api/recruit',{},'A new villager joins you.'));
+  } else if(t.step==='staff'){
+    title.textContent='Choose a crew';
+    body.textContent='Send an idle villager to an existing site. Stone builds sea walls, timber builds homes and food supports recruits.';
+    actions.classList.add('crew-options');
+    for(const crew of me.crews){
+      const label=RES_LABEL[crew.res] || crew.res;
+      add(label+' +1',()=>act('/api/gather',{x:crew.x,y:crew.y,villagers:crew.villagers+1},'Crew assigned.'),crew.res==='stone'?'':'secondary');
+    }
+    if (!me.crews.length) add('Open Gather',()=>$('btn-gather').click());
+  } else if(t.step==='decode'){
+    title.textContent='A tablet in the sand';
+    body.textContent='Your crews keep working while you’re away. They found four marks in the ruins. Match each one to a word.';
+    add('Read the tablet  ✶  ↺  ≈  ↺',openTablet);
+  } else if(t.step==='drill'){
+    const missing=Math.max(0,2-me.seaWall.height);
+    const price=missing*me.seawallCost;
+    const coast=me.seaWall.side==='right'?'east':'west';
+    title.textContent=missing?'The waters return':'Put the wall to the test';
+    body.textContent=missing?'“The star returns. The waters return.” Prepare the '+coast+' shore for a two-block practice wave. Your wall will stay in the settlement.':'A two-block wave is coming from the '+coast+'. Watch it hit your settlement safely. The final Flood will be stronger.';
+    const edge=coast==='east'?world.plotW-1:0;
+    const buildable=missing && !me.blocks.some(b=>b.bx===edge && b.by>=me.seaWall.height && b.by<2);
+    if(buildable && me.resources.stone>=price){
+      add('Build '+missing+' wall '+(missing===1?'block':'blocks')+'  ·  '+price+' stone',()=>act('/api/wall-plan',{count:missing,lesson:true},'The wall rises.'));
+    } else if(missing){
+      body.textContent+=buildable?' You need '+price+' stone.':' Clear the sea edge to build here.';
+      add('Open settlement',()=>$('btn-plot').click());
+    }
+    add(missing?'Test before building':'Watch the practice wave',async()=>{
+      const trial=await api('/api/rehearse',{lesson:true});
+      shorePlaying=trial.flooded>0 && me.seaWall.height<2 ? 'retry' : 'done';
+      trial.retry=shorePlaying==='retry';
+      try { await raidUI.playStrike(trial,icons()); }
+      catch(err){shorePlaying=false;throw err;}
+    },missing?'secondary':'');
+  } else if(t.step==='launch'){
+    const goal=me.goals.find(g=>g.id==='home');
+    const claim=goal?.done && !goal.claimed;
+    title.textContent='The island is yours to explore';
+    const next=nextThreat();
+    const warning=next && !next.spared ? next.label+' in '+next.inDays+' game '+(next.inDays===1?'day':'days')+'. ' : '';
+    body.textContent=warning+'You have '+moveWords(me.movesLeft)+'. Choose your next goal after First Landfall.';
+    add(claim?'Claim 8 stone + 4 timber':'Continue exploring',async()=>{
+      await finishShoreStep('launch');
+      showOpening(true,claim);
+    });
+  }
+  const foot=node('div','','shore-foot');
+  node('span',t.step==='launch'?'First landfall complete':fast?'No move · '+me.board.daySecs+'s per day':'No move required','',foot);
+  const skip=node('button','Skip guide','link',foot);
+  if(t.step==='launch')skip.hidden=true;
+  skip.onclick=()=>shoreAction(async()=>{
+    me=await api('/api/tutorial',{skip:true});
+    renderKeeper(); renderHud(); renderPanel();
+  });
+}
+
 function renderKeeper() {
   setTimeout(() => me && renderNext(), 0);
   const t = me && me.tutorial;
   $('keeper').classList.toggle('hidden', !t);
   if (!t) { document.querySelectorAll('.beckon').forEach((el) => el.classList.remove('beckon')); return; }
+  $('keeper').classList.toggle('guided',!!t.guided);
+  if(t.guided){
+    say($('keeper-msg'),'');
+    renderShore(t);
+    return;
+  }
   let k = KEEPER[t.step];
   // Players from before starter crews may have no stone crew yet: send them to the Gather sheet.
   if (t.step === 'gather' && !me.crews.some((c) => c.res === 'stone' && c.villagers > 0)) {
@@ -2607,7 +2862,7 @@ function startPulse() {
   if (pulseTimer) return;
   pulseTimer = setInterval(() => {
     if (!me || !me.tutorial || !me.tutorial.target) { clearInterval(pulseTimer); pulseTimer = null; }
-    requestAnimationFrame(draw);
+    requestMapDraw();
   }, 80);
 }
 
@@ -2630,6 +2885,7 @@ let reading = [];
 let activeGlyph = 0;
 
 function openTablet() {
+  $('tablet-msg').textContent='';
   reading = me.tutorial.tablet.glyphs.map(() => null);
   activeGlyph = 0;
   renderTablet();
@@ -2655,14 +2911,16 @@ function renderTablet() {
   $('tablet-check').disabled = reading.includes(null);
 }
 
+$('tablet-back').onclick=()=>$('tablet').classList.add('hidden');
 $('tablet-check').onclick = async () => {
   if (reading.includes(null)) return say($('tablet-msg'), 'Every mark needs a meaning first.', true);
   try {
-    me = await api('/api/tutorial', { answer: reading });
+    $('tablet-check').disabled=true;
+    me = await api('/api/tutorial', { answer: reading, step:'decode' });
     $('tablet').classList.add('hidden');
     say($('tablet-msg'), '');
     renderHud(); renderKeeper();
-  } catch (e) { say($('tablet-msg'), e.message, true); }
+  } catch (e) { say($('tablet-msg'), e.message, true); $('tablet-check').disabled=false; }
 };
 
 // ---------- the Codex: how to play ----------
@@ -2672,7 +2930,7 @@ const CODEX = [
     '<b>The season ahead</b> (above) lists every disaster still to come. Only the next one is known to all. The three expeditions on your House\'s lands each fill in more of it, and an observatory shows where they land.'],
   ['Every day', 'A good day takes five minutes. (At a computer: G gathers, S opens your settlement, W raises the sea wall, M the myth, R opens the raid list, T today\'s list, H takes you home, N shows the whole island, the arrow keys move around, Esc closes things. The ◈ button by the zoom buttons shows the whole island too; tap it to go anywhere.)<br><br> Read the myth (✶ at the top). Spend your 3 moves: the bar at the top always suggests the next one. Put idle villagers to work in Gather supplies. Build with what you have; building never costs a move. Send your work party if your stores are full.<br><br>' +
     '<b>Streak:</b> come back the next day and your streak grows. The Keepers send gifts at 3, 7, 14 and 28 days in a row. Tap the bar at the top to see it.<br><br>' +
-    '<b>The island keeps time:</b> it follows the clock in Mountain time. Night falls, windows light up, and dawn at 6 AM brings new moves and a new myth. In the last two weeks before the Flood, watch the sea creep over the beaches.'],
+    '<b>When does a day start?</b> The shared island resets at 6 AM Mountain time. Civilization resets every 24 hours from the start of the board. Quick and Live games follow their own countdowns. Tap Today for your local time. In the last two weeks before the Flood, watch the sea creep over the beaches.'],
   ['The land', 'What the squares on the island are. Tap any square to see its name.<br><br>' +
     [['quarry', 'Quarry', 'Light grey, with little rock piles. Gives <b>stone</b>.'],
      ['forest', 'Forest', 'Dark green, with pines. Gives <b>timber</b>.'],
@@ -2684,7 +2942,7 @@ const CODEX = [
      ['water', 'Sea', 'It will not stay where it is.']]
       .map(([k, n, d]) => `<span class="swatch" style="background:${COLORS[k][0]};border-color:${COLORS[k][1]}"></span><b>${n}</b>: ${d}`).join('<br>') +
     '<br><br><b>On the land:</b> pale grey towers with red flags are Priesthood strongholds (storm them with ⚔). Stone circles with a pennant are the Houses\' megaliths. Huts with a flag are players; yours has a white ring.'],
-  ['Moves', 'You get 3 new moves every morning at 6 AM Mountain time, the same moment for everyone. Unused moves are saved, up to 6, so missing a day costs you nothing. Moves change the shared island: starting a work crew, hauling great stones, setting out on an expedition and raiding. Decoding, reading and building on your own plot (the sea wall included) never cost a move.'],
+  ['Moves', 'Each game dawn adds 3 moves up to a total of 6. Open Today to see how many you will have at dawn. Moves change the shared island: starting a work crew, hauling great stones, setting out on an expedition and raiding. Decoding, reading and building on your own plot (the sea wall included) never cost a move.'],
   ['Gathering', 'Everything comes from your villagers. <b>The easy way: tap Gather supplies</b> at the bottom, pick food, timber, stone or orichalcum, and set how many villagers work on it. The game picks the nearest right land for you. (You can also tap a patch of your House\'s land on the map and start a crew there.)<br><br>' +
     '<b>Fields</b> give food · <b>Forest</b> gives timber · <b>Quarry</b> gives stone · <b>Orichalcum seams</b> (rare, flecked with gold) give orichalcum. Meadow, beach and high ground give nothing.<br><br>' +
     'Each villager brings in about 6 a day, day and night, while you are away, and <b>eats 1 food a day</b>. If the food runs out they stop work until the fields bring in more than they eat, so keep some of them on the fields. You can run several crews at once, say 2 on the fields and 1 in the quarry.<br><br>' +
@@ -2835,7 +3093,7 @@ function openGoals() {
         `<p class="hint">${b.status === 'done' ? 'The Flood has come.' : 'The game ends when the Great Flood comes, and everyone is ranked by how they came through.'}</p>` +
         (b.status === 'done' ? '<button id="game-results">See the results</button>' : '') +
         `<button id="game-lobby" class="secondary">${b.status === 'done' ? 'Play again' : 'Leave this game'}</button>`
-      : '<b>Play a game</b><p class="hint">Play Quick Flood (17 minutes), Live (35 minutes) or Civilization (four weeks) with up to 7 others, and see how you rank.</p><button id="game-lobby">Games and leaderboard</button>';
+      : '<b>Play a game</b><p class="hint">Play Quick Adventure (17 minutes), Live (35 minutes) or Civilization (four weeks) with up to 7 others, and see how you rank.</p><button id="game-lobby">Games and leaderboard</button>';
     if ($('game-results')) $('game-results').onclick = () => showResults(b);
     $('game-lobby').onclick = async () => {
       if (b && b.status === 'live') {
@@ -3013,7 +3271,7 @@ function renderMyth() {
   $('myth-body').innerHTML = html;
   $('offering').classList.toggle('hidden',t.done);
   $('myth-status').textContent = t.done
-    ? (me.board ? 'A new myth comes at the next game dawn.' : 'A new myth comes at 6 AM Mountain time.')
+    ? (me.dayClock?.final ? 'The Flood ends this game at dawn.' : me.board ? 'A new myth comes at the next game dawn.' : 'A new myth comes at 6 AM Mountain time.')
     : `${t.triesLeft} ${t.triesLeft === 1 ? 'try' : 'tries'} left · reward now: ${rewardText(t.offerings?.[$('reward-choice').value] || t.reward)}`;
   $('myth-check').classList.toggle('hidden', t.done);
   $('myth-check').textContent = m.kind === 'glyphs' ? 'Read it aloud' : 'Answer';
@@ -3054,7 +3312,7 @@ $('myth-check').onclick = async () => {
 };
 $('btn-myth').onclick = openMyth;
 // Map buttons for mice and for anyone who doesn't pinch: zoom in and out, and back home.
-const zoomBy = (f) => { cam.zoom = Math.min(4, Math.max(0.5, cam.zoom * f)); requestAnimationFrame(draw); };
+const zoomBy = (f) => { cam.zoom = Math.min(4, Math.max(0.5, cam.zoom * f)); requestMapDraw(); };
 $('zoom-in').onclick = () => zoomBy(1.25);
 $('zoom-out').onclick = () => zoomBy(0.8);
 $('go-home').onclick = () => { if (me && me.plot) jumpTo(me.plot.x, me.plot.y); };
@@ -3103,7 +3361,7 @@ $('minimap').addEventListener('click', (e) => {
   const mx = (e.clientX - r.left) / r.width * 160, my = (e.clientY - r.top) / r.height * 96;
   const sx = 160 / (2 * n), sy = 96 / (2 * n);
   cam.x = (mx / sx - n) * (TW / 2); cam.y = (my / sy) * (TH / 2);
-  requestAnimationFrame(draw);
+  requestMapDraw();
 });
 // ⚔: the raid list. Every stronghold and rival settlement, the ones you can raid now first, with what a scout sees.
 $('btn-raid').onclick = async () => {
@@ -3147,9 +3405,9 @@ window.addEventListener('keydown', (e) => {
   }
   if (!me || !me.house || [...document.querySelectorAll('section.screen')].some((s) => !s.classList.contains('hidden'))) return;
   if(e.key==='/'&&!$('hud').classList.contains('hidden')){e.preventDefault();$('wayfinder').click();return;}
-  const keys = { g: 'btn-gather', s: 'btn-plot', w: 'btn-fortify', m: 'btn-myth', r: 'btn-raid', h: 'go-home', n: 'btn-mini', '?': 'btn-help', '+': 'zoom-in', '=': 'zoom-in', '-': 'zoom-out', t: 'next-text' };
+  const keys = { g: 'btn-gather', s: 'btn-plot', w: 'btn-fortify', m: 'btn-myth', r: 'btn-raid', h: 'go-home', n: 'btn-mini', '?': 'btn-help', '+': 'zoom-in', '=': 'zoom-in', '-': 'zoom-out', t: 'today-open' };
   const pan = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
-  if (pan) { e.preventDefault(); cam.x += pan[0] * 80 / cam.zoom; cam.y += pan[1] * 60 / cam.zoom; requestAnimationFrame(draw); return; }
+  if (pan) { e.preventDefault(); cam.x += pan[0] * 80 / cam.zoom; cam.y += pan[1] * 60 / cam.zoom; requestMapDraw(); return; }
   const id = keys[e.key.toLowerCase()];
   if (id && $(id)) { e.preventDefault(); $(id).click(); }
 });
@@ -3261,6 +3519,19 @@ const council=$('council'), ranks=['','I','II','III','IV','V'];
 let tab=0,acting=false;
 $('council-open').onclick=()=>openCouncil(0);
 $('council-x').onclick=()=>council.close();
+async function refreshDiplomacy(notify){
+ const prior=me;
+ if(notify&&!(council.open&&tab===2))toast('Treaties updated','Open Council to review agreements.');
+ try{
+   const updated=await api('/api/me');
+   if(acting||prior!==me||!updated.civ||updated.boardId!==prior.boardId)return;
+   me=updated;renderHud();renderPanel();
+   if(council.open&&tab===2){
+     if(council.querySelector('.trade-editor[open]'))council.querySelector('p').textContent='New activity. Refresh when you finish editing.';
+     else renderCouncil(notify?'Treaties updated.':'House progress updated.');
+   }
+ }catch{}
+}
 function openCouncil(i){
  if(!me.civ)return;
  tab=i;renderCouncil();council.showModal();council.scrollTop=0;
@@ -3289,53 +3560,126 @@ function renderCouncil(note=''){
    refreshWorld().catch(()=>{});
  }
  const action=(r,label,op,args={},off=false)=>button(r,label,()=>send({op,...args}),off);
- ['City','Voyages','Treaties','Ancestors'].forEach((label,i)=>button(nav,label,()=>openCouncil(i),i===tab));
+ ['City','Voyages','Treaties'+(pending(me)?' · '+pending(me):''),'Ancestors'].forEach((label,i)=>button(nav,label,()=>openCouncil(i),i===tab));
  if(!tab){
-   button(row(''),'Visit settlement',()=>visit(me,()=>{council.close();$('btn-gather').click();}));
-   const next=['','Build 2 blocks','Build 5 blocks','Build 9 blocks including a temple or observatory','Build 14 blocks and haul 3 great stones'];
-   row((c.stage<5?'<b>Next · '+c.stages[c.stage]+'</b> '+next[c.stage]:'<b>Capital established</b>')+'<br>'+Math.floor(me.resources.stone)+' stone · '+Math.floor(me.resources.timber)+' timber · '+Math.floor(me.resources.ore)+' ore');
+   const {blocks,sacred,thresholds,haulTarget, hauled}=c.progress;
+   const path=row(c.stages.map((name,i)=>`<button class="era" aria-pressed="${i+1===c.stage}" aria-label="${name}"><img alt="" src="${cityAsset(me.house,i+1,'landmark')}">${ranks[i+1]}</button>`).join('')+'<div></div>');
+   path.className='eras';
+   function preview(i){
+     path.querySelectorAll('button').forEach((b,j)=>b.setAttribute('aria-pressed',i===j));
+     const tech=Object.values(c.tree).filter(t=>t[0]===i+1).map(t=>t[5]).join(' · ');
+     const needs=[blocks+' / '+thresholds[i]+' blocks'];
+     if(i>=3)needs.push((sacred?'✓ ':'')+'Temple or observatory');
+     if(i===4)needs.push(hauled+' / '+haulTarget+' stones hauled');
+     const state=i+1===c.stage?'Current':i<c.stage?'Reached':i===c.stage?'Next':'Later';
+     path.querySelector('div').innerHTML='<b>'+state+' · '+c.stages[i]+'</b>'+
+      (i>=c.stage?'<progress value="'+blocks+'" max="'+thresholds[i]+'"></progress>'+needs.join(' · '):'')+
+      '<small>'+(tech||'Gathering · Construction · Exploration')+'</small>';
+   }
+   path.querySelectorAll('button').forEach((b,i)=>b.onclick=()=>preview(i));
+   preview(Math.min(c.stage,4));
+   const {stocks,short}=outlook(me);
+   const economy=row('<b>Stores now → in one game day</b><div>'+stocks.map(({key,have,end,full})=>
+     `<span>${key==='ore'?'Ore':RES_LABEL[key]}<strong>${have} → ${+end.toFixed(1)}</strong>${full?'Full':''}</span>`).join('')+'</div>'+
+     '<small>Estimate with current crews after meals · Capacity '+me.storeCap+' each</small>');
+   economy.className='ledger';
+   const warning=short?'Food will run out. Add workers to the fields.':stocks.some(r=>r.full)?'Build a granary or spend supplies to make room.':me.idle?me.idle+' idle · Assign workers in Gather.':'';
+   if(warning) economy.insertAdjacentHTML('beforeend','<aside>'+warning+'</aside>');
+   const leave=go=>{council.close();doNext(go);};
+   button(economy,'Gather',()=>leave('gather'));
+   button(economy,'Build',()=>leave('settlement'));
+   if(c.stage===4 && hauled<haulTarget)button(economy,'Find megalith',()=>leave('haul'));
+   button(economy,'Visit settlement',()=>visit(me,()=>{council.close();$('btn-gather').click();}));
    if(knows('drill')){
     const r=row('<b>Formation</b> · Shields strengthen walls 30%. Towers gain 50% in tower formation.<br>');
     for(const key of ['standard','shields','towers'])action(r,key,'formation',{key},c.formation===key);
    }
    for(const [key,[stage,parent,s,t,o,title,desc]] of Object.entries(c.tree)){
     const r=row('<b>'+ranks[stage]+' · '+title+'</b> '+desc+'<br>');
-    action(r,knows(key)?'Learned':parent&&!knows(parent)?'Requires '+c.tree[parent][5]:s+' stone · '+t+' timber'+(o?' · '+o+' ore':''),'learn',{key},knows(key)||stage>c.stage||!!parent&&!knows(parent));
+    r.dataset.study=key;
+    const {price,reason}=research(me,key);
+    if(reason && !knows(key))r.insertAdjacentHTML('beforeend','<small>'+price+' · '+reason+'</small>');
+    action(r,reason?(knows(key)?'Learned':'Locked'):'Learn · '+price,'learn',{key},!!reason);
    }
  }else if(tab===1){
-   const r=row('<b>Fishing fleet</b> · Sailing opens at stage II. Scout for a full chart or sail through mist. Landing costs one move and earns a relic plus supplies.<br>');
+   const count=world.shores.reduce((n,x)=>n+(c.logbook?.[x.house]?.found.length||0),0);
+   const r=row('<b>Outer islands · '+c.visited.length+'/4 shores · '+count+'/8 discoveries</b><br><small>'+
+     (knows('sail')?'Sail through mist or scout for a full chart. Follow the gold diamonds to find lost sites.':'Learn Sailing at stage II to visit the outer islands.')+'</small>');
+   if(c.watch?.rough)r.insertAdjacentHTML('beforeend','<small>Storm until dawn · Half the catch and 4 fewer supplies on new landings.</small>');
    action(r,c.fished===c.day?'Returns at dawn':'Fish','fish',{},!knows('sail')||c.fished===c.day);
-   for(const s of world.shores){
-     const r=row('<b>'+s.name+'</b> · '+s.house+'<br>');
+   if(!knows('sail'))button(r,'View research',()=>openCouncil(0));
+   const atlas=document.createElement('div');atlas.className='atlas-cards';body.append(atlas);
+   for(const [index,s] of world.shores.entries()){
      const mapped=c.survey.includes(s.house)||me.house===s.house, visited=c.visited.includes(s.house);
-     action(r,mapped?'Charted':'Scout · 1 move','survey',{key:s.house},mapped);
-     button(r,visited?s.relic:'Set sail',()=>explore(chart(true,c.year+world.shores.indexOf(s)),s.name,{op:'sail',key:s.house},claim,{house:me.house,mapped,player:me.id,resource:c.climate[1],base:c.climate[2]}),visited||!knows('sail'));
-   }
- }else if(tab===2){
-   button(row('Alliances prevent raids. Villages exchange 10 for 10 on acceptance. '),'Refresh',()=>send());
-   if(!c.peers.length)row('No other human settlements in this game.');
-   for(const p of c.peers){
-     const r=row('<b>'+e(p.name)+'</b> · '+e(p.house)+'<br>'),peer=p.id;
-     const select=idx=>{const el=document.createElement('select');for(const v of ['stone','food','timber'])el.add(new Option(v,v));el.selectedIndex=idx;r.append(el);return el;};
-     for(const kind of ['pact','offer']){
-       const o=c.offers.find(o=>o.kind===kind&&[o.receiver,o.sender].includes(peer));
-       if(o){
-         const mine=o.sender===me.id;
-         r.append(o.active?'Allied':(mine?'Sent · ':'Received · ')+(kind==='pact'?'Alliance':o.give+' for '+o.want));
-         if(!o.active&&!mine)action(r,'Accept','accept',{peer,id:o.id});
-         action(r,o.active?'End alliance':mine?'Cancel':'Decline','cancel',{peer,id:o.id});
-       }else if(kind==='pact')action(r,'Propose alliance','pact',{peer});
-       else {r.append('Give ');const give=select(0);r.append(' for ');const want=select(1);
-         button(r,'Offer',()=>send({op:'offer',peer,give:give.value,want:want.value}),c.stage<2);}
-       r.append(document.createElement('br'));
+     const log=c.logbook?.[s.house],isle=islands[s.house];
+     const card=row(panorama(s.house)+'<div><small>'+(visited?'Landed':mapped?'Charted':'In mist')+' · '+(log?.found.length||0)+'/2 sites</small><b>'+e(s.name)+'</b>'+
+      '<small>'+(visited?e(s.relic):'Land · 1 move · relic + '+c.climate[1])+'</small></div>');
+     atlas.append(card);
+     const panel=card.querySelector('div');
+     if(!visited&&!mapped)action(panel,'Scout · 1 move','survey',{key:s.house},!me.movesLeft);
+     button(panel,visited?'Revisit free':'Set sail',()=>explore(chart(true,c.year+index),s.name,
+       {op:visited?'retrace':'sail',key:s.house},claim,{house:me.house,mapped,player:me.id,resource:c.climate[1],base:c.climate[2]-(c.watch?.rough?4:0),
+       site:s,found:log?.found||[],revisit:visited}),!knows('sail'));
+     if(visited){
+       const book=document.createElement('details');
+       book.innerHTML='<summary>Ship’s log</summary><p>'+isle.tale+'</p>'+
+         (log?'<small>Last voyage · '+log.steps+' steps · '+log.hull+'/4 hull · '+log.corsairs+' victories</small>':'')+
+         isle.sites.map(([, ,name,note],i)=>log?.found.includes(i)?'<p><b>'+name+'</b> '+note+'</p>':'<small>Missing site · revisit to discover</small>').join('');
+       card.append(book);
      }
    }
+ }else if(tab===2){
+   renderTreaties(me,{row,button,send,haul:async party=>{
+     if(acting)return;
+     acting=true;
+     try{
+       me=await api(party?'/api/haul/party':'/api/haul',{});
+       play('haul');renderHud();renderPanel();renderCouncil('One stone delivered to your House.');
+       refreshWorld().catch(()=>{});
+     }catch(err){council.querySelector('p').textContent=err.message;}
+     finally{acting=false;}
+   }});
  }else{
+   const history=row('');
+   history.className='dynasty';
+   const line=c.dynasty||[];
+   function remember(i){
+     const record=line[i], n=c.generations+1;
+     history.innerHTML='<small>YOUR DYNASTY · GENERATION '+n+'</small>';
+     if(!record){
+       history.innerHTML+='<h3>First foundations</h3>After the Flood, return with this account to see your settlement’s record. Excavating a monument can recover lost knowledge.';
+       return;
+     }
+     const site=c.ruins.find(m=>m.id===record.id);
+     const {stage,score,tier,tech,outcome:o}=record;
+     const target=site.buildings.filter(([, ,k])=>k!=='banner'&&k!=='ruin').length;
+     const now=c.progress.blocks;
+     const missing=tech.filter(k=>!knows(k)).map(k=>c.tree[k]?.[5]||k);
+     history.innerHTML+='<img alt="" src="'+cityAsset(site.house,stage,'landmark')+'">'+
+       '<h3>'+e(site.name)+' · '+e(site.house)+'</h3><b>Generation '+(n-i-1)+' · '+e(c.stages[stage-1])+'</b><br>'+
+       e(tier)+' · '+score+' points'+
+       (o?'<div class="heirs">'+o.saved+' of '+o.population+' people saved · '+o.lost+' structures lost<br>Wave height '+o.wave+' · '+(o.wallHeld?'Wall held':'Water broke through')+(o.vault?' · Seed vault stood':'')+'</div>':'<small>Survivor counts were not recorded.</small>')+
+       (missing.length?'<small>Knowledge to recover · '+e(missing.join(', '))+'</small>':'')+
+       (target?'<b>'+(now>=target?'Town size matched':'Match their town')+' · '+now+' / '+target+' blocks</b><progress aria-label="Town size" value="'+Math.min(now,target)+'" max="'+target+'"></progress>':'');
+     if(line.length>1){
+       button(history,'Older',()=>remember(i+1),i===line.length-1);
+       button(history,'Newer',()=>remember(i-1),i===0);
+     }
+     button(history,'Build',()=>{council.close();$('btn-plot').click();});
+     button(history,'Find monument',()=>{
+       const monument=body.querySelector('[data-site="'+site.id+'"]');
+       monument.tabIndex=-1;
+       monument.focus({preventScroll:true});
+       monument.scrollIntoView({block:'center'});
+     });
+   }
+   remember(0);
    row('<b>Collection</b> · '+(c.collection.map(e).join(' · ')||'Sail or excavate to find artifacts.')+'<br>Excavations left this season · '+(3-c.dug.length));
    if(!c.ruins.length)row('After the Flood, records of earlier settlements appear here.');
    for(const m of c.ruins){
      const dug=c.dug.includes(m.id);
      const r=row('<b>'+e(m.name)+'</b> · '+e(m.house)+' · Season '+m.season+(m.own?' · Your dynasty':' · Foreign monument')+'<br>');
+     r.dataset.site=m.id;
      if(!dug)button(r,'Explore ruins',()=>explore(chart(false,m.id,m.buildings),m.name+' · '+m.house,{op:'dig',id:m.id},claim,{house:m.house,buildings:m.buildings,season:m.season,year:c.year,player:me.id}),c.dug.length>=3);
      else{
        r.append(ranks[m.stage]+' · '+m.score+' points · '+m.tier+(m.archive?' · Underground archive':'')+' · '+m.tech.map(k=>c.tree[k][5]).join(', '));
@@ -3347,6 +3691,8 @@ function renderCouncil(note=''){
  }
 }
 
+let skyTop=0;
+new ResizeObserver(([entry])=>{skyTop=entry.target.getBoundingClientRect().bottom;}).observe($('hud'));
 function drawCoasts(time){
  const g=ctx;
  g.save();
@@ -3357,8 +3703,19 @@ function drawCoasts(time){
    for(let j=0;j<9;j++)g.fillRect(x-3+j%6,y-17+(time*20+j*5)%14,1,4);
    g.beginPath();g.ellipse(x,y-2,5+Math.sin(time*4),1.7,0,0,7);g.fill();
  }
+ const tide=omenDay(me);
  for(const s of world.shores){
    const [x,y]=iso(s.x,s.y);
+   if(tide>=8){
+     g.save();g.translate(x,y);
+     for(let i=0;i<2+Math.floor(tide/7);i++){
+       const f=(time*(.09+tide*.004)+i*.381)%1;
+       g.globalAlpha=Math.sin(f*Math.PI)*tide/40;
+       g.strokeStyle='#c7fbff';g.lineWidth=1+tide/14;
+       g.beginPath();g.ellipse(0,0,135-90*f,67-45*f,0,.25+i%2*3,2.5+i%2*3);g.stroke();
+     }
+     g.restore();
+   }
    g.save();g.translate(x,y+5);
    for(let i=0;i<4;i++){
      g.fillStyle=['#9a795b','#fee6b9'][i%2];g.fillRect(-14+i*2,-i*2,28-i*4,2);
@@ -3402,7 +3759,31 @@ function drawCoasts(time){
 }
 
 // Launch existing game actions so costs and prerequisites stay in one place.
+function showHarbour(){
+ if(!me?.dayClock||me.tutorial)return;
+ const day=challenge(me),hub=$('leisure');
+ hub.querySelector('small').textContent='Day '+me.dayClock.day+' · '+moveWords(me.movesLeft);
+ const pairs=best(day.key),sea=best(day.key+'/sea');
+ $('play-pairs').querySelector('span').textContent=pairs?'Best today · '+pairs+' turns':'Find six pairs';
+ $('play-crossing').querySelector('span').textContent=sea?'Best today · '+sea+' commands':'Reach the harbour in as few commands as possible';
+ if(!hub.open)hub.showModal();
+}
+$('leisure-open').onclick=showHarbour;
+$('pairs-back').onclick=()=>{$('pairs').close();showHarbour();};
+function activity(id,fn){
+ $(id).onclick=()=>{
+  $('leisure').close();closeToday();
+  if(me?.dayClock&&!me.tutorial)fn(challenge(me));
+ };
+}
+activity('play-pairs',playPairs);
+activity('play-walk',()=>visit(me,()=>$('btn-gather').click()));
+activity('play-drill',()=>rehearse(true));
+activity('play-crossing',day=>explore(chart(true,day.seed),'Practice voyage',{key:'practice'},null,
+ {house:me.house,player:day.key,mapped:true,practice:n=>best(day.key+'/sea',n)}));
 const destinations=[
+ ['Harbour','Free daily challenges and practice','leisure-open'],
+ ['Today','Moves, reset countdown and daily plan','today-open'],
  ['Gather','Assign workers and exchange supplies','btn-gather'],
  ['Settlement','Build and rehearse the Flood','btn-plot'],
  ['Research','Develop your city and learn Sailing',0],
@@ -3421,6 +3802,7 @@ function listActions(){
  const list=actions.querySelector('div');
  list.replaceChildren();
  for(const [title,description,target] of destinations){
+  if(target==='leisure-open' && (me.tutorial||!me.dayClock))continue;
   if(!(title+' '+description).toLowerCase().includes(filter.value.trim().toLowerCase()))continue;
   const b=document.createElement('button'),hint=document.createElement('span');
   b.textContent=title;hint.textContent=description;b.append(hint);
@@ -3447,3 +3829,71 @@ function reflectFold(){
 }
 new MutationObserver(reflectFold).observe($('panel'),{attributes:true,attributeFilter:['class']});
 reflectFold();
+
+// Keep returning players and skipped guides out of the opening flow.
+
+function updateOpening(start=false){
+ const entry=$('first-open'), dialog=$('first-steps'), key=openingKey(me);
+ entry.hidden=true;
+ if(!key||!world){if(dialog.open)dialog.close();return;}
+ if(!openingStates.has(key)){
+   let ids=[];
+   try{ids=JSON.parse(localStorage.getItem(key)||'null');}catch{ids=null;}
+   openingStates.set(key,Array.isArray(ids)?new Set(ids):null);
+ }
+ if(start&&!openingStates.get(key))openingStates.set(key,new Set());
+ const saved=openingStates.get(key);
+ if(!saved){if(dialog.open)dialog.close();return;}
+ const tasks=milestones(me,world);
+ const before=saved.size;
+ for(const task of tasks){
+   if(task.done)saved.add(task.id);
+   task.done=saved.has(task.id);
+ }
+ const count=tasks.filter(t=>t.done).length;
+ if(start||before!==saved.size){
+   try{localStorage.setItem(key,JSON.stringify([...saved]));}catch{}
+   if(!start)toast(count===3?'First steps complete':'First steps · '+count+' / 3',count===3?'Your people are ready to explore.':'Choose another goal in Today.');
+ }
+ entry.hidden=false;
+ entry.textContent='First steps · '+count+' / 3 complete ›';
+ if(dialog.open&&before!==saved.size)drawOpening(tasks,count);
+ return {tasks,count};
+}
+function drawOpening(tasks,count){
+ $('first-status').textContent='FIRST STEPS  ·  '+count+' / 3  ·  '+moveWords(me.movesLeft);
+ $('first-title').textContent=count===3?'Your village is ready':count?'Choose your next goal':'What will you do first?';
+ const box=$('first-options');
+ const focused=document.activeElement?.dataset.mission;
+ box.replaceChildren();
+ for(const t of tasks){
+   const b=document.createElement('button');
+   b.dataset.mission=t.id;b.disabled=t.done;
+   const art=t.id==='sea'?'/assets/sunship.svg':cityAsset(me.house,me.civ.stage,t.id==='people'?'home':'shelter');
+   b.innerHTML='<img alt="" src="'+art+'"><span><b>'+t.title+'</b><small>'+t.why+'</small><strong>'+(t.done?'✓ Complete':t.text+' ›')+'</strong></span>';
+   b.onclick=()=>{
+     $('first-steps').close();closeToday();doNext(t.go);
+     if(t.go==='research'){
+       const target=council.querySelector('[data-study="sail"] button');
+       target?.focus();target?.scrollIntoView({block:'center'});
+     }
+   };
+   box.append(b);
+ }
+ if(focused)(box.querySelector('button:enabled')||$('first-close')).focus();
+}
+function showOpening(start=false,claimed=false){
+ const info=updateOpening(start);
+ if(!info)return;
+ drawOpening(info.tasks,info.count);
+ $('first-intro').textContent=(claimed?'Home reward received · +8 stone and +4 timber. ':'')+
+   (info.count===3?'Try a voyage in Council or visit the Harbour for practice.':'Spend supplies, save your moves. Return through Today.');
+ $('first-close').textContent=info.count===3?'Back to the island':'Explore on my own';
+ $('first-steps').showModal();
+}
+$('first-open').onclick=()=>showOpening();
+$('first-close').onclick=()=>$('first-steps').close();
+$('town-walk').onclick=()=>visit(me,()=>{
+ $('plot').classList.add('hidden');
+ $('btn-gather').click();
+});
