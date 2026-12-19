@@ -50,6 +50,13 @@ export function applyDamage(ctx, step, hits) {
       if (lvl > (state.wear[id] || 0)) { state.wear[id] = lvl; if (record) record.events.push([step, 'crack', id, lvl]); }
     }
     if (state.hp[id] <= 0) {
+      // Capture the departing block before removing its physics body. These
+      // replay-only values never feed back into damage or disaster simulation.
+      if(ctx.siege){
+        const body=bodies.get(id),p=body.getPosition(),v=body.getLinearVelocity();
+        state.poses.set(id,{x:p.x,y:p.y,a:body.getAngle()});
+        if(record)(record.breaks??={})[id]=[p.x,p.y,v.x,v.y,body.getAngularVelocity()].map(n=>Math.round(n*100)/100);
+      }
       world.destroyBody(bodies.get(id));
       bodies.delete(id);
       state.burning.delete(id);
@@ -88,9 +95,12 @@ export function burn(ctx, hits) {
 }
 
 // One frame for the replay: only what moved since the last frame, plus what is burning and anything extra.
+export function needsFrame(ctx, step) {
+  return !!ctx.record && step % FRAME_EVERY === 0;
+}
 export function recordFrame(ctx, step, movers, extra) {
   const { record, bodies, state } = ctx;
-  if (!record || step % FRAME_EVERY) return;
+  if (!needsFrame(ctx, step)) return;
   ctx.last = ctx.last || new Map();
   const f = [];
   const push = (key, body) => {

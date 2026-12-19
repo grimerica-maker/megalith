@@ -1,0 +1,116 @@
+{
+  "runs": [
+    {
+      "version": "0.5.0-alpha.7",
+      "node": "v24.24.0",
+      "outputDigest": "79c1fde8d3bb7c8933657e23b4c69addff4d15ff80af4b0242255884a8ad1be1",
+      "milliseconds": {
+        "island128": {
+          "count": 100,
+          "median": 7.69,
+          "p95": 15.93
+        },
+        "shot": {
+          "count": 36,
+          "median": 31.23,
+          "p95": 157.64
+        },
+        "raidTotal": {
+          "count": 9,
+          "median": 141.05,
+          "p95": 270.16
+        },
+        "flood": {
+          "count": 20,
+          "median": 100.53,
+          "p95": 113.33
+        }
+      }
+    },
+    {
+      "version": "0.5.0-alpha.7",
+      "node": "v24.24.0",
+      "outputDigest": "79c1fde8d3bb7c8933657e23b4c69addff4d15ff80af4b0242255884a8ad1be1",
+      "milliseconds": {
+        "island128": {
+          "count": 100,
+          "median": 6.72,
+          "p95": 9.72
+        },
+        "shot": {
+          "count": 36,
+          "median": 30.81,
+          "p95": 77.04
+        },
+        "raidTotal": {
+          "count": 9,
+          "median": 141.93,
+          "p95": 265.15
+        },
+        "flood": {
+          "count": 20,
+          "median": 103.56,
+          "p95": 125.57
+        }
+      }
+    },
+    {
+      "version": "0.5.0-alpha.7",
+      "node": "v24.24.0",
+      "outputDigest": "79c1fde8d3bb7c8933657e23b4c69addff4d15ff80af4b0242255884a8ad1be1",
+      "milliseconds": {
+        "island128": {
+          "count": 100,
+          "median": 6.48,
+          "p95": 8.32
+        },
+        "shot": {
+          "count": 36,
+          "median": 30.99,
+          "p95": 76.32
+        },
+        "raidTotal": {
+          "count": 9,
+          "median": 143.96,
+          "p95": 249.04
+        },
+        "flood": {
+          "count": 20,
+          "median": 101.62,
+          "p95": 130.05
+        }
+      }
+    }
+  ],
+  "medianOfRunsMs": {
+    "island128": {
+      "median": 6.72,
+      "p95": 9.72
+    },
+    "shot": {
+      "median": 30.99,
+      "p95": 77.04
+    },
+    "raidTotal": {
+      "median": 141.93,
+      "p95": 265.15
+    },
+    "flood": {
+      "median": 101.62,
+      "p95": 125.57
+    }
+  },
+  "diskBurst": {
+    "node": "v24.24.0",
+    "count": 64,
+    "blocks": 1701,
+    "elapsedMs": 7272,
+    "perSecond": 8.8,
+    "p50Ms": 100,
+    "p95Ms": 179,
+    "p95IncludingQueueMs": 6933,
+    "maxTimerDelayMs": 207,
+    "peakSampledRssMiB": 145,
+    "integrity": "ok"
+  }
+}

@@ -17,11 +17,11 @@
     <div class="landing">
       <div class="sunmark" aria-hidden="true">✦</div>
       <h1>MEGALITH</h1><div class="subtitle">Before the Flood</div>
-      <h2>28 days until the sea rises.</h2>
-      <p>Read the ancient warnings. Raise a city with your House. Decide what survives the Great Flood.</p>
-      <button id="guest">Play free <span>→</span></button>
+      <h2>Can your people survive the Flood?</h2>
+      <p>Raise a settlement, read the warnings and protect your people before the sea rises.</p>
+      <button id="guest">Start your adventure <span>→</span></button>
       <button id="learn" class="secondary">First Dawn · Try a wave</button>
-      <p class="fine">Three moves a day · No account required</p>
+      <p class="fine">Free to play · No account required</p>
       <details id="login"><summary>Already a Keeper? Sign in</summary>
       <form id="signin-form">
         <label for="email">Your email</label>
@@ -67,23 +67,32 @@
       <div id="lobby-mine"></div>
       <div id="home-newbar"></div>
       <div id="lobby-new">
-        <h2>Play a game</h2>
-        <p class="hint">Up to 8 players, two to each House, from the first dawn to the Great Flood. Computer-run players take any empty seats, so you can start alone.</p>
+        <h2>Choose your adventure</h2>
+        <p class="hint">Survive 28 game days. Choose how fast they pass.</p>
         <p id="home-island-warn" class="hint warn hidden">Joining a game puts your island settlement away, just as it is. When the game is over, Back to the island on this page brings it back.</p>
+        <div class="lobby-kinds">
+          <button id="play-quick"><small class="recommended">Recommended first game</small>Quick Adventure <small>17 minutes · Start now with computer players</small><small>One day every 36 seconds</small></button>
+          <button id="play-slow" class="secondary">Build a Civilization <small>28 real days · About 5 minutes a day</small><small>Four weeks · Settle, explore, fortify and survive</small><small>Public game · A new day every 24 hours from the start</small></button>
+        </div>
+        <details id="identity"><summary id="identity-summary">Choose name and House</summary>
         <label for="lobby-name">Your name</label>
         <input id="lobby-name" maxlength="24" placeholder="e.g. Ilun of the Shore">
         <p class="lobby-label">Your House</p>
         <div id="lobby-house" class="lobby-house"></div>
         <p class="hint" id="gift"></p>
-        <label class="private"><input type="checkbox" id="private"> Host an invitation-only game</label>
-        <div class="lobby-kinds">
-          <button id="play-slow">Civilization <small>28 days · five minutes a day</small></button>
-          <button id="play-quick" class="secondary">Quick Flood <small>17 minutes · a new day every 36 seconds</small></button>
-          <button id="play-live" class="secondary">Live game <small>about 35 minutes · a new day every 75 seconds</small></button>
-          <button id="island-new" class="secondary">The Great Cycle <small>Shared island · ongoing 84-day seasons</small></button>
-        </div>
-        <details><summary>Join by invitation code</summary>
-          <input aria-label="Invitation code" id="invite-code" placeholder="Paste code"><button id="accept-code">Join this game</button></details>
+        </details>
+        <details id="friends"><summary>Play with friends or find a game</summary>
+          <p class="hint">Choose your name and House above. Invite friends to a private game or join an open table. Up to eight players.</p>
+          <select id="match-speed" aria-label="Game length"><option value="quick">Quick Adventure · 17 minutes</option><option value="live">Live game · 35 minutes</option><option value="slow">Civilization · 28 real days</option></select>
+          <button id="host-room">Host a private game</button>
+          <button id="find-room" class="secondary">Find a public game</button>
+          <label for="invite-code">Have an invitation?</label>
+          <input id="invite-code" placeholder="Paste the full code"><button id="accept-code">Join this game</button>
+        </details>
+        <details id="long-cycle"><summary>Advanced · The Great Cycle</summary>
+          <p class="hint">Join a shared island already in progress. Seasons last 84 real days. Dawn is at 6 AM Mountain time. You may arrive partway through.</p>
+          <button id="island-new" class="secondary">Visit the shared island</button>
+        </details>
       </div>
       <p id="lobby-msg" class="msg" role="status"></p><div id="lobby-open"></div>
       <div class="home-how">
@@ -107,6 +116,13 @@
   </section>
   <div id="results" class="screen hidden"><div class="card" id="results-card"></div></div>
 
+  <dialog id="first-steps" aria-labelledby="first-title">
+    <small id="first-status"></small>
+    <h2 id="first-title">What will you do first?</h2>
+    <p id="first-intro"></p>
+    <div id="first-options"></div>
+    <button id="first-close">Explore on my own</button>
+  </dialog>
   <dialog id="council"><button id="council-x" aria-label="Close">×</button><h2></h2><nav></nav><p role="status"></p><article></article></dialog>
   <div id="mapctl" class="mapctl hidden">
     <button id="zoom-in" aria-label="Zoom in">+</button>
@@ -120,12 +136,52 @@
 
   <!-- In-game interface -->
   <dialog id="actions" aria-labelledby="actions-title"><button id="actions-x" aria-label="Close actions">×</button><small>ISLAND GUIDE</small><h2 id="actions-title">Where next?</h2><input type="search" placeholder="Find a place or action" aria-label="Filter actions"><div></div><p role="status"></p></dialog>
+  <dialog id="leisure" class="harbour" aria-label="Harbour activities">
+    <form method="dialog"><button aria-label="Close">×</button></form>
+    <small></small><h2>At the harbour</h2>
+    <p>No moves or supplies needed. The game clock keeps running.</p>
+    <button id="play-pairs">Match the monuments <span>Find six pairs</span></button>
+    <button id="play-crossing">Practice voyage <span>Reach the harbour in as few commands as possible</span></button>
+    <button id="play-walk">Walk through town <span>Visit your own settlement</span></button>
+    <button id="play-drill">Rehearse the Flood <span>Test your defences without damage</span></button>
+    <aside>Daily challenges change at dawn. Personal bests stay on this device. Practice pays no loot.</aside>
+  </dialog>
+  <dialog id="pairs" class="harbour" aria-label="Match the monuments">
+    <form method="dialog"><button aria-label="Close">×</button></form>
+    <small>Daily challenge</small><h2>Match the monuments</h2>
+    <p>Turn over two tiles at a time. Find all six pairs in as few turns as possible.</p>
+    <output aria-live="polite"></output><article></article>
+    <footer><button>Restart</button><button id="pairs-back">Harbour</button></footer>
+  </dialog>
+  <dialog id="season-book" aria-labelledby="season-title">
+    <header>
+      <div><small id="book-day"></small><h2 id="season-title">The four chapters</h2></div>
+      <button id="book-close" aria-label="Close season guide">×</button>
+    </header>
+    <nav aria-label="Season chapters">
+      <button><small></small><b></b><span></span></button>
+      <button><small></small><b></b><span></span></button>
+      <button><small></small><b></b><span></span></button>
+      <button><small></small><b></b><span></span></button>
+    </nav>
+    <div class="chapter-landscape">
+      <img id="book-art" alt="">
+      <div><small id="book-week"></small><h3 id="book-title"></h3><p id="book-purpose"></p></div>
+    </div>
+    <div class="chapter-body">
+      <div class="book-line"><strong>Objectives</strong><span id="book-status"></span></div>
+      <ul id="book-list"></ul>
+      <p id="book-note"></p>
+      <footer><span id="book-end"></span><button id="book-advance"></button></footer>
+    </div>
+  </dialog>
   <header id="hud" class="hidden">
     <div class="res" id="res"></div>
     <div class="hud-right">
       <div id="online" class="online hidden" title="Players on the island right now"></div>
-      <div id="dawn" class="dawn hidden" title="When the next day begins"></div>
-      <div class="moves" id="moves" title="Moves left today"></div>
+      <button id="today-open" aria-controls="today" title="Today's plan (T)">
+        <span>Today · <b id="moves"></b></span><span id="dawn"></span>
+      </button>
       <button id="wayfinder" aria-haspopup="dialog">Actions</button>
       <button id="btn-home" class="icon" aria-label="Home page">☰</button>
       <button id="btn-raid" class="icon" aria-label="Raid list">⚔</button>
@@ -134,8 +190,8 @@
       <button id="btn-chat" class="icon" aria-label="House chat">❝<i class="dot hidden" id="chat-dot"></i></button>
       <button id="btn-help" class="icon" aria-label="The Keeper's Codex">?</button>
     </div>
-    <button id="dragon" class="dragon"></button>
-    <div id="nextbar" class="nextbar hidden"><button id="next-text" class="next-text"></button><button id="next-go">Go</button></div>
+    <div class="watch-row"><button id="dragon" class="dragon"></button><button id="weather-chip" aria-haspopup="dialog" hidden></button></div>
+    <div id="nextbar" class="nextbar hidden"><button id="week-chip" hidden aria-haspopup="dialog"><b></b><span></span></button><button id="next-text" class="next-text"></button><button id="next-go">Go</button></div>
   </header>
 
   <section id="panel" class="hidden">
@@ -158,7 +214,7 @@
   <!-- Plot editor -->
   <section id="plot" class="screen hidden">
     <div class="card wide">
-      <h2>Settlement &amp; defences</h2>
+      <h2>Settlement &amp; defences</h2><button id="town-walk" aria-haspopup="dialog"></button>
       <div class="plot-wrap"><div id="plot-sea" class="plot-sea" aria-hidden="true"></div><div id="plot-grid" class="plot-grid"></div></div>
       <div id="plot-threat" class="plot-threat"></div>
       <div id="plot-fix" class="plot-fix"></div>
@@ -187,6 +243,7 @@
   <section id="keeper" class="hidden">
     <div class="keeper-face" aria-hidden="true">✶</div>
     <div class="keeper-body">
+      <div id="shore" aria-live="polite"></div>
       <p class="keeper-name">Old Ena, Keeper of the Shore <span id="keeper-step"></span></p>
       <p id="keeper-text"></p>
       <div class="keeper-actions">
@@ -206,6 +263,7 @@
       <div id="tablet-lexicon" class="lexicon"></div>
       <p id="tablet-reading" class="reading"></p>
       <button id="tablet-check">Read it aloud</button>
+      <button id="tablet-back" class="secondary">Back to the island</button>
       <p id="tablet-msg" class="msg"></p>
     </div>
   </section>
@@ -249,15 +307,34 @@
     </div>
   </section>
 
-  <section id="today" class="screen hidden">
+  <section id="today" class="screen hidden" role="dialog" aria-modal="true" aria-labelledby="today-title">
     <div class="card wide">
-      <h2>Today</h2>
-      <p class="hint" id="today-sub"></p>
-      <p class="streak" id="streak"></p>
-      <ul id="today-list" class="today"></ul>
-      <label class="remind"><input type="checkbox" id="remind-on"> Email me a short note each morning when my moves are back</label>
-      <p class="hint" id="remind-note"></p>
-      <button id="today-close">Close</button>
+      <header>
+        <div><small id="today-mode"></small><h2 id="today-title">Today</h2></div>
+        <button id="today-close" aria-label="Close today’s plan">×</button>
+      </header>
+      <div class="day-scroll">
+        <div class="day-view">
+          <div class="day-stats">
+            <div><small>Available moves</small><strong id="bank-count"></strong><div id="bank-slots" aria-hidden="true"></div></div>
+            <div><small id="reset-label"></small><strong id="day-timer" role="timer"></strong><span id="reset-local"></span></div>
+          </div>
+          <p id="today-sub"></p>
+          <div id="season-length"></div>
+        </div>
+        <div id="today-threat"></div>
+        <button id="week-summary" aria-haspopup="dialog" hidden><span><b></b><small></small></span><span>Chapters ›</span></button>
+        <button hidden id="first-open" aria-haspopup="dialog"></button>
+        <button id="leisure-open" aria-haspopup="dialog">Between moves · Play at the harbour ›</button>
+        <div id="day-focus"></div>
+        <div id="today-list"></div>
+        <p id="streak"></p>
+        <details id="day-help"><summary>How days and moves work</summary><p></p></details>
+        <div id="day-email">
+          <label class="remind"><input type="checkbox" id="remind-on"> Email me after the shared island resets</label>
+          <p class="hint" id="remind-note"></p>
+        </div>
+      </div>
     </div>
   </section>
 
@@ -357,6 +434,7 @@
     </div>
   </section>
 
+  <dialog id="watch" aria-label="Island watch"></dialog>
   <script type="module" src="/app.js"></script>
 </body>
 </html>

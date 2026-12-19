@@ -14,15 +14,45 @@ export const STEPS = [
   { id: 'farewell', kind: 'ack' },
 ];
 export const DONE = STEPS.length;
-// A live game moves too fast for the whole prologue (a day every 75 seconds), so a newcomer there gets three short
-// lessons instead, stored from LIVE_BASE up so the island's own prologue is untouched.
+// Preserve the shorter prologue for saves already in progress.
 export const LIVE_STEPS = [
   { id: 'live', kind: 'ack' },
   { id: 'build', kind: 'check' },
   { id: 'live_end', kind: 'ack' },
 ];
 export const LIVE_BASE = 100;
+// Separate range so an existing player resumes the exact legacy lesson.
+export const SHORE = 200;
+const SHORE_STEPS = [
+  { id: 'home', kind: 'check' },
+  { id: 'hire', kind: 'check' },
+  { id: 'staff', kind: 'check' },
+  { id: 'decode', kind: 'answer' },
+  { id: 'drill', kind: 'ack' },
+  { id: 'launch', kind: 'ack' },
+];
+export const inDrill = p => SHORE_STEPS[p.tutorial_step - SHORE]?.id === 'drill';
+export const SHORE_DONE = SHORE + SHORE_STEPS.length;
+export function begin(db, pid) {
+  db.prepare('UPDATE players SET tutorial_step=? WHERE id=? AND tutorial_step=0 AND npc=0 AND bot=0').run(SHORE,pid);
+}
+
+// Reconcile with actual game state. Also recovers from a reload between an action and its response.
+export function progress(db, p, view) {
+  const initial = p.tutorial_step;
+  let step = initial;
+  if (step === SHORE && view.blocks.some(b => b.kind === 'home')) step++;
+  if (step === SHORE + 1 && view.villagers >= 4) step++;
+  if (step === SHORE + 2 && view.idle === 0 && view.villagers > 0) step++;
+  if (step !== initial) db.prepare('UPDATE players SET tutorial_step=? WHERE id=?').run(step,p.id);
+  return step;
+}
+
 export function lessonsOf(step) {
+  if (step >= SHORE) {
+    const i = step - SHORE;
+    return i < SHORE_STEPS.length ? { list: SHORE_STEPS, i, guided: true } : null;
+  }
   if (step >= LIVE_BASE) { const i = step - LIVE_BASE; return i >= LIVE_STEPS.length ? null : { list: LIVE_STEPS, i }; }
   return step >= DONE ? null : { list: STEPS, i: step };
 }
@@ -72,19 +102,28 @@ function done(db, p, step) {
 }
 
 // Move the prologue on one step, if the player has done what the step asks.
-export function advance(db, playerId, answer, now = Date.now()) {
+export function advance(db, playerId, answer, now = Date.now(), expected) {
   const p = db.prepare('SELECT * FROM players WHERE id = ?').get(playerId);
   if (!p.house) throw new GameError('Join a House first.');
   const at = lessonsOf(p.tutorial_step);
   if (!at) return p.tutorial_step;
   const step = at.list[at.i];
+  if (at.guided && (step.id !== expected || step.kind === 'check')) {
+    throw new GameError('Complete the current task on your island first.');
+  }
+  if (step.id === 'launch') {
+    const goal = goalsView(db,p).find(g => g.id === 'home');
+    if (goal?.done && !goal.claimed) claimGoal(db,playerId,'home',now);
+  }
   if (step.kind === 'check' && !done(db, p, step)) throw new GameError('Not yet. Follow the Keeper\'s words.');
   if (step.kind === 'answer') {
     const given = Array.isArray(answer) ? answer.map(String) : [];
     if (given.join('|') !== FIRST_TABLET.answer.join('|')) {
       throw new GameError('The Keeper frowns. "Look again at the marks, and at the list."');
     }
-    db.prepare('UPDATE players SET stone = stone + 5, food = food + 10 WHERE id = ?').run(playerId);
+    // Retain the original island / long-game tablet award. Fast matches use the normal home goal.
+    const fast = p.board_id && db.prepare('SELECT day_secs FROM boards WHERE id=?').get(p.board_id)?.day_secs < 3600;
+    if (!at.guided || !fast) db.prepare('UPDATE players SET stone = stone + 5, food = food + 10 WHERE id = ?').run(playerId);
     db.prepare('INSERT INTO events (player_id, at, text) VALUES (?, ?, ?)').run(playerId, now, FIRST_FRAGMENT);
     db.prepare(`INSERT OR IGNORE INTO lore (player_id, key, at) VALUES (?, 'first', ?)`).run(playerId, now);
   }
@@ -94,8 +133,10 @@ export function advance(db, playerId, answer, now = Date.now()) {
 
 // Let a returning player skip the prologue.
 export function skip(db, playerId) {
-  db.prepare('UPDATE players SET tutorial_step = ? WHERE id = ?').run(DONE, playerId);
-  return DONE;
+  const p = db.prepare('SELECT tutorial_step FROM players WHERE id=?').get(playerId);
+  const end = p.tutorial_step >= SHORE ? SHORE_DONE : DONE;
+  db.prepare('UPDATE players SET tutorial_step = ? WHERE id = ?').run(end, playerId);
+  return end;
 }
 
 // First-week goals: something to aim for, each with a small reward.

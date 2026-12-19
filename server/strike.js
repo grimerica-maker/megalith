@@ -1,7 +1,7 @@
 // Disasters striking a real settlement: a wave from the sea, an earthquake, and fire rain.
 // Each runs in the same physics as raids, against the player's own buildings. Deterministic: the same level,
 // event and seed always give the same result, which is how replays and rehearsals work.
-import { planck, buildWorld, applyDamage, burn, recordFrame, startHp, STEP, DMG_PER_IMPULSE } from './physics.js';
+import { planck, buildWorld, applyDamage, burn, needsFrame, recordFrame, startHp, STEP, DMG_PER_IMPULSE } from './physics.js';
 import { BUILDINGS, PLOT_W, PLOT_H, hpOf, firmCells } from './settlement.js';
 import { rng } from './world.js';
 
@@ -26,14 +26,16 @@ const seaU = (x, side) => (side === 'right' ? PLOT_W - x : x);
 
 // Walk the water in from the sea, column by column. Each column's stack either stops the water (if it stands
 // at least as high as the water) or takes some of its force off as it spills over.
-function waterLevels(bodies, side, W, front) {
-  const tops = new Array(PLOT_W).fill(0);
+function waterLevels(bodies, side, W, front, tops, lin, lout) {
+  // The front can recede or be stopped early. Clear even columns we won't reach.
+  tops.fill(0);
+  lin.fill(0);
+  lout.fill(0);
   for (const body of bodies.values()) {
     const p = body.getPosition();
     const c = Math.floor(seaU(p.x, side));
     if (c >= 0 && c < PLOT_W) tops[c] = Math.max(tops[c], p.y + 0.5);
   }
-  const lin = new Array(PLOT_W).fill(0), lout = new Array(PLOT_W).fill(0);
   let L = W;
   for (let c = 0; c < PLOT_W; c++) {
     if (front < c || L <= 0.02) break;
@@ -41,21 +43,22 @@ function waterLevels(bodies, side, W, front) {
     lout[c] = tops[c] >= L - 0.05 ? 0 : (L - 0.5 * tops[c]) * 0.97;
     L = lout[c];
   }
-  return { lin, lout, beyond: L };
+  return L;
 }
 
-function simWave(ctx, ev, record) {
+function simWave(ctx, ev) {
   const { world, bodies, state, level } = ctx;
   const dir = ev.side === 'right' ? -1 : 1;
   const hold = ev.flood ? 4.5 : 2.8;
   const hits = [];
   hookImpacts(ctx, hits);
+  const tops = new Float64Array(PLOT_W), lin = new Float64Array(PLOT_W), lout = new Float64Array(PLOT_W);
   let peakFlooded = 0, end = MAX_STEPS;
   for (let step = 0; step < end; step++) {
     const t = step * STEP;
     const W = ev.height * waveEnvelope(t, hold);
     const front = -4 + 7 * t;
-    const { lin, lout, beyond } = waterLevels(bodies, ev.side, W, front);
+    const beyond = waterLevels(bodies, ev.side, W, front, tops, lin, lout);
     let flooded = 0;
     for (let c = 0; c < PLOT_W; c++) if (lout[c] > 0.25) flooded++;
     peakFlooded = Math.max(peakFlooded, flooded);
@@ -88,9 +91,10 @@ function simWave(ctx, ev, record) {
     world.step(STEP, 8, 3);
     applyDamage(ctx, step, hits.splice(0));
     // The water drawn in the replay: its height in every column, and where the front has got to.
-    const waterCols = [];
-    for (let c = 0; c < PLOT_W; c++) waterCols.push(Math.round(lout[c] * 100) / 100);
-    recordFrame(ctx, step, [], { w: [Math.round(W * 100) / 100, Math.round(front * 100) / 100, waterCols, Math.round(beyond * 100) / 100] });
+    if (needsFrame(ctx, step)) {
+      const waterCols = Array.from(lout, h => Math.round(h * 100) / 100);
+      recordFrame(ctx, step, [], { w: [Math.round(W * 100) / 100, Math.round(front * 100) / 100, waterCols, Math.round(beyond * 100) / 100] });
+    }
     if (W <= 0 && step > 120 && end === MAX_STEPS) end = Math.min(MAX_STEPS, step + 90); // let things settle once it drains
   }
   return { flooded: peakFlooded / PLOT_W };
@@ -115,8 +119,10 @@ function simQuake(ctx, ev) {
     for (const [b, home] of anchored) b.setLinearVelocity(planck.Vec2((home.x + x1 - b.getPosition().x) / STEP, (home.y + y1 - b.getPosition().y) / STEP));
     world.step(STEP, 8, 3);
     applyDamage(ctx, step, hits.splice(0));
-    const g = ground.getPosition();
-    recordFrame(ctx, step, [], { g: [Math.round(g.x * 100) / 100, Math.round(g.y * 100) / 100] });
+    if (needsFrame(ctx, step)) {
+      const g = ground.getPosition();
+      recordFrame(ctx, step, [], { g: [Math.round(g.x * 100) / 100, Math.round(g.y * 100) / 100] });
+    }
     if (t > dur + 1.5 && !moving(bodies)) break;
   }
   ground.setLinearVelocity(planck.Vec2(0, 0));
@@ -158,9 +164,11 @@ function simFire(ctx, ev, seed) {
     struck.clear();
     burn(ctx, hits);
     applyDamage(ctx, step, hits.splice(0));
-    const flying = stones.filter((s) => s.body && (s.landed < 0 || step - s.landed < 40));
     for (const s of stones) if (s.body && s.landed >= 0 && step - s.landed === 40) { world.destroyBody(s.body); s.body = null; }
-    recordFrame(ctx, step, flying.map((s) => [s.key, s.body]), { s: flying.map((s) => s.key) });
+    if (needsFrame(ctx, step)) {
+      const flying = stones.filter((s) => s.body && (s.landed < 0 || step - s.landed < 40));
+      recordFrame(ctx, step, flying.map((s) => [s.key, s.body]), { s: flying.map((s) => s.key) });
+    }
     const allDown = stones.every((s) => s.landed >= 0 || (s.body && s.body.getPosition().y < -2));
     quiet = allDown && !state.burning.size && !moving(bodies) ? quiet + 1 : 0;
     if (quiet > 30) break;
@@ -215,7 +223,7 @@ export function simulateStrike(level, ev, seed, withRecord = false) {
   const { world, bodies, ground } = buildWorld(level, state.destroyed, state.poses, { shakeGround: ev.kind === 'quake', anchored });
   const record = withRecord ? { events: [], frames: [] } : null;
   const ctx = { world, bodies, ground, state, level, record, fireTimer: 0 };
-  const out = ev.kind === 'surge' ? simWave(ctx, ev, record) : ev.kind === 'quake' ? simQuake(ctx, ev) : simFire(ctx, ev, seed);
+  const out = ev.kind === 'surge' ? simWave(ctx, ev) : ev.kind === 'quake' ? simQuake(ctx, ev) : simFire(ctx, ev, seed);
   // Anything that moved well off its spot or tipped over has fallen, even if it didn't break.
   const lost = new Set(state.destroyed);
   let burned = 0;

@@ -1,3 +1,4 @@
+import {islands} from './discoveries.js';
 import {styles} from './architecture.js';
 const bay=new Image();bay.src='/assets/bay.webp';
 const {PI,sin,cos}=Math;
@@ -280,6 +281,18 @@ export function chartView(g,map,s,t,px,py,info){
   if(labels[k]&&i!==s.x+15*s.y)label(g,labels[k],0,29);
   g.restore();
  }
+ if(info.site) islands[info.site.house].sites.forEach(([x,y],i)=>{
+   const k=x+15*y;
+   if(visible&&!visible.has(k))return;
+   const seen=info.found.includes(i)||s.used.has(k);
+   g.save();g.translate(x*70+35,y*70+35);
+   dot(g,0,0,24,seen?'#0e574f':'#553421');
+   g.strokeStyle=seen?'#a1ffde':'#ffd870';g.lineWidth=2;g.stroke();
+   curve(g,'M0 -18L13 0L0 18L-13 0Z',seen?'#78dfc3':'#ffc75c');
+   curve(g,'M0 -15L10 0L0 2Z','#fffae5');
+   if(seen)curve(g,'M-6 0L-1 6L8 -5','#063542',3);
+   g.restore();
+ });
  for(const [x,y] of [[-1,0],[1,0],[0,-1],[0,1]]){
   const a=s.x+x,b=s.y+y;
   if(a<0||a>=15||b<0||b>=9||map.at(a,b)==='reef')continue;

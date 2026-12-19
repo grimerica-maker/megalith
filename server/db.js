@@ -270,6 +270,12 @@ export function migrate(db) {
   ]) {
     try { db.exec(sql); } catch { /* already there */ }
   }
+  // ALTER preserves the terms of already pending trades. Fail visibly on
+  // migration errors so the service never accepts half-migrated proposals.
+  const columns=db.prepare('PRAGMA table_info(diplomacy)').all();
+  for(const name of ['give_qty','want_qty']){
+    if(!columns.some(c=>c.name===name))db.exec(`ALTER TABLE diplomacy ADD COLUMN ${name} INTEGER NOT NULL DEFAULT 10`);
+  }
   // The first builds allowed one gather order per player, in an "orders" table. Move those into crews.
   const old = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'orders'").get();
   if (old) {
@@ -277,7 +283,7 @@ export function migrate(db) {
              DROP TABLE orders;`);
   }
   // Players who read the first tablet before fragments were kept get it in their list.
-  db.exec(`INSERT OR IGNORE INTO lore (player_id, key, at) SELECT id, 'first', created_at FROM players WHERE tutorial_step >= 6 AND npc = 0`);
+  db.exec(`INSERT OR IGNORE INTO lore (player_id, key, at) SELECT id, 'first', created_at FROM players WHERE tutorial_step >= 6 AND tutorial_step < 200 AND npc = 0`);
   // Plots from the first build used flat blocks. Map them onto settlement buildings.
   db.exec(`UPDATE OR IGNORE plot_blocks SET kind = 'wall_stone' WHERE kind = 'stone';
            UPDATE OR IGNORE plot_blocks SET kind = 'wall_timber' WHERE kind = 'timber';

@@ -1,6 +1,6 @@
 {
   "name": "megalith",
-  "version": "0.5.0-alpha.7",
+  "version": "0.7.0-alpha.6",
   "description": "Megalith: Before the Flood. Prototype server and client.",
   "type": "module",
   "private": true,

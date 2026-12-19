@@ -23,6 +23,7 @@ import * as works from './works.js';
 import * as boards from './boards.js';
 import { backupNow } from './backup.js';
 
+const { version } = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
 const PORT = Number(process.env.PORT || 3000);
 const DEV = process.env.DEV === '1' && process.env.MEGALITH_PRODUCTION !== '1';
 const BASE_URL = process.env.BASE_URL || `http://localhost:${PORT}`;
@@ -160,10 +161,10 @@ function fullView(pid, now = boards.nowFor(db, game.getPlayer(db, pid))) {
     gathered: Object.fromEntries(Object.entries(game.incomeOf(db, pid)).map(([k, v]) => [k, Math.floor(v * Math.min(hours, 72))]).filter(([, n]) => n > 0)),
   } : null;
   const p = db.prepare('SELECT * FROM players WHERE id = ?').get(pid);
-  const step = p.tutorial_step;
+  const step = tut.progress(db, p, view);
   const at = tut.lessonsOf(step);
   view.tutorial = !at ? null : {
-    step: at.list[at.i].id,
+    step: at.list[at.i].id, guided: !!at.guided,
     index: at.i,
     total: at.list.length,
     target: at.list[at.i].id === 'gather' ? tut.tutorialQuarry(p) : null,
@@ -179,12 +180,14 @@ function fullView(pid, now = boards.nowFor(db, game.getPlayer(db, pid))) {
     const result = db.prepare('SELECT survival FROM season_results WHERE player_id=? ORDER BY season DESC LIMIT 1').get(pid);
     view.chronicle = result?.survival ? JSON.parse(result.survival) : null;
   }
-  view.civ=p.house?civ.view(db,p,now):null;
+  view.civ=p.house?civ.view(db,p,now,!view.tutorial):null;
   view.guest = p.email.startsWith('guest:');
   view.admin = admin.isAdmin(db, pid);
   view.reminders = !!db.prepare('SELECT reminders FROM players WHERE id = ?').get(pid).reminders;
   view.emailReady = !!process.env.RESEND_API_KEY;
   view.board = p.board_id ? boards.boardSummary(db, boards.get(db, p.board_id)) : null;
+  view.dayClock = boards.dayClock(boards.get(db, p.board_id), view, now);
+  view.raidCost = raid.raidCostFor(p);
   view.rating = p.rating; view.games = p.games; view.wins = p.wins;
   const today = game.gameDay(now);
   view.raidedToday = db.prepare('SELECT defender_id, created_at FROM raids WHERE attacker_id = ? ORDER BY id DESC LIMIT 20').all(pid)
@@ -196,12 +199,16 @@ function fullView(pid, now = boards.nowFor(db, game.getPlayer(db, pid))) {
 const rehearsedAt = new Map();
 
 const actions = {
-  'POST /api/join': (pid, b, now) => { game.joinHouse(db, pid, b.name, b.house, now); return game.starterCrews(db, pid, now); },
+  'POST /api/join': (pid, b, now) => { game.joinHouse(db, pid, b.name, b.house, now); tut.begin(db,pid); return game.starterCrews(db, pid, now); },
   'POST /api/gather': (pid, b, now) => game.gather(db, pid, b.x, b.y, b.villagers, now),
   'POST /api/flood/seen': (pid) => game.floodSeen(db, pid),
   'POST /api/reminders': (pid, b) => reminders.setReminders(db, pid, !!b.on),
   'POST /api/gather/resource': (pid, b, now) => game.gatherResource(db, pid, b.res, b.villagers, now),
-  'POST /api/wall-plan': (pid,b,now) => game.buildWallPlan(db,pid,b.count,now),
+  'POST /api/wall-plan': (pid,b,now) => {
+    if (!b.lesson) return game.buildWallPlan(db,pid,b.count,now);
+    if (!tut.inDrill(game.getPlayer(db,pid))) throw new game.GameError('This lesson is no longer active.');
+    return game.buildPracticeWall(db,pid,b.count,now);
+  },
   'POST /api/fortify': (pid, b, now) => game.fortify(db, pid, now),
   'POST /api/recruit': (pid, b, now) => game.recruit(db, pid, now),
   'POST /api/haul': (pid, b, now) => game.haul(db, pid, now),
@@ -210,11 +217,18 @@ const actions = {
   'POST /api/brace': (pid, b, now) => game.brace(db, pid, now),
   'POST /api/haul/party': (pid, b, now) => game.haul(db, pid, now, { party: true }),
   'POST /api/block': (pid, b, now) => game.placeBlock(db, pid, b.bx, b.by, b.kind, now),
-  'POST /api/tutorial': (pid, b, now) => (b.skip ? tut.skip(db, pid) : tut.advance(db, pid, b.answer, now)),
+  'POST /api/tutorial': (pid, b, now) => (b.skip ? tut.skip(db, pid) : tut.advance(db, pid, b.answer, now, b.step)),
   'POST /api/goal': (pid, b, now) => tut.claimGoal(db, pid, b.id, now),
   // Boards: join a game, start one, leave one.
   'POST /api/board/quick': (pid, b) => boards.quickPlay(db, pid, b.kind, b.house, b.name),
-  'POST /api/board/create': (pid, b) => { const bd = boards.create(db, pid, b.kind, Date.now(), !!b.private); return boards.join(db, pid, bd.id, b.house, b.name, Date.now(), db.prepare('SELECT code FROM rooms WHERE board=?').get(bd.id)?.code); },
+  'POST /api/board/create': (pid, b) => {
+    const now = Date.now();
+    const bd = boards.create(db, pid, b.kind, now, !!b.private);
+    const code = db.prepare('SELECT code FROM rooms WHERE board=?').get(bd.id)?.code;
+    const joined = boards.join(db, pid, bd.id, b.house, b.name, now, code);
+    return b.solo === true && b.private === true && b.kind === 'quick'
+      ? boards.start(db, bd.id, now) : joined;
+  },
   'POST /api/board/join': (pid, b) => boards.join(db, pid, b.id, b.house, b.name, Date.now(), b.code),
   'POST /api/board/start': (pid) => { const me = game.getPlayer(db, pid); const bd = boards.get(db, me.board_id); if (!bd || bd.created_by !== pid) throw new game.GameError('Only whoever set up the game can start it early.'); return boards.start(db, bd.id); },
   'POST /api/board/leave': (pid) => boards.leave(db, pid),
@@ -319,8 +333,7 @@ async function handleApi(req, res, url) {
   }
   if (key === 'POST /api/raid/finish') {
     const b = await body(req);
-    raid.finish(db, b.id, pid, now);
-    return send(res, 200, raid.view(db, b.id, pid));
+    return send(res, 200, raid.finish(db, b.id, pid, now, { withView: true }));
   }
   // Disasters: rehearse the next one against your settlement (changes nothing), or watch one that struck you.
   if (key === 'POST /api/rehearse') {
@@ -328,6 +341,10 @@ async function handleApi(req, res, url) {
     const last = rehearsedAt.get(pid) || 0;
     if (Date.now() - last < 1500) return send(res, 429, { error: 'One moment: the last rehearsal is still settling.' });
     rehearsedAt.set(pid, Date.now());
+    if (b.lesson === true) {
+      if (!tut.inDrill(me0)) throw new game.GameError('This lesson is no longer active.');
+      return send(res,200,game.shoreTrial(db,pid,now));
+    }
     return send(res, 200, game.rehearse(db, pid, now, { flood: !!b.flood }));
   }
   if (req.method === 'GET' && url.pathname.startsWith('/api/strike/')) {
@@ -369,13 +386,17 @@ async function handleApi(req, res, url) {
     let note;
     try { note=civ.act(db,pid,b,now); db.exec('COMMIT'); }
     catch(e){db.exec('ROLLBACK');throw e;}
+    if(wss&&['pact','offer','counter','accept','cancel'].includes(b.op)){
+      for(const client of wss.clients)if(client.readyState===1&&client.pid===Number(b.peer))
+        client.send(JSON.stringify({type:'treaties',board:myBoard}));
+    }
     broadcastWorld(myBoard);
     return send(res,200,{...fullView(pid,now),note});
   }
   const action = actions[key];
   if (!action) return send(res, 404, { error: 'Not found.' });
   const b = await body(req);
-  if (key.startsWith('POST /api/board/') || key === 'POST /api/wall-plan') {
+  if (key.startsWith('POST /api/board/') || key === 'POST /api/wall-plan' || key === 'POST /api/tutorial') {
     db.exec('BEGIN IMMEDIATE');
     try { action(pid,b,now); db.exec('COMMIT'); }
     catch (err) { db.exec('ROLLBACK'); throw err; }
@@ -440,7 +461,7 @@ const server = http.createServer(async (req, res) => {
     }
     if (url.pathname === '/api/client-error' && req.method === 'POST') return await clientError(req, res);
     if (url.pathname.startsWith('/api/')) return await handleApi(req, res, url);
-    if (url.pathname === '/health') return send(res, 200, { ok: true });
+    if (url.pathname === '/health') return send(res, 200, { ok: true, version });
     if (url.pathname === '/unsubscribe') {
       const ok = reminders.unsubscribe(db, url.searchParams.get('t'));
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
@@ -485,6 +506,8 @@ setInterval(runBackup, 6 * 3600_000); // checked every 6 hours; one file per day
 // Daily reminders: check every 5 minutes; they go out a little after the 6 AM reset.
 setInterval(() => { reminders.run(db, BASE_URL).catch((e) => console.error(e)); }, 5 * 60000);
 
-server.listen(PORT, () => {
-  console.log(`Megalith listening on ${BASE_URL}${DEV ? ' (dev mode: sign-in links are shown on screen)' : ''}`);
+// A zero port lets local release checks use an isolated loopback listener.
+server.listen(PORT, PORT === 0 ? '127.0.0.1' : undefined, () => {
+  const address = PORT === 0 ? 'http://127.0.0.1:' + server.address().port : BASE_URL;
+  console.log(`Megalith listening on ${address}${DEV ? ' (dev mode: sign-in links are shown on screen)' : ''}`);
 });

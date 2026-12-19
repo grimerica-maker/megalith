@@ -304,8 +304,10 @@ test('a raid costs a move, fires five shots, and its damage and loot stick', () 
   const now = Date.parse('2026-12-11T18:00:00Z');
   const { a, d } = twoRivals(db, now);
   const t = now + 15 * 86400000;
+  const balance = () => game.movesLeft(game.getPlayer(db, a), t);
+  assert.equal(balance(), 6, 'the untouched first day banked while waiting out the shield');
   const r = raid.start(db, a, d, t);
-  assert.equal(game.movesLeft(db.prepare('SELECT * FROM players WHERE id = ?').get(a), t), 2);
+  assert.equal(balance(), 5, 'the raid spent exactly one move');
   assert.throws(() => raid.start(db, a, d, t), /current raid|already raided/);
   let v;
   for (let i = 0; i < 5; i++) {

@@ -1,13 +1,31 @@
-# Megalith 0.5.0-alpha.7 · Island guide
+# Megalith 0.7.0-alpha.6 · Dynamic disasters
 
-This standalone release includes checkpoints 1–7. The changes from alpha.6 are client-side and need no migration. Deploy the complete package and refresh browser tabs. Check First Dawn and open Actions on a phone-sized screen after upgrading.
+This cumulative build includes v0.6 and v0.7 checkpoints 1 through 6. Include both server/watch.js and public/watch.js. No new schema migration from alpha.5. The first live forecast starts with future events only. Back up the database before upgrading. Install the server and client together, including public/treaties.js and public/terms.js. Refresh open tabs. When upgrading from before alpha.5, startup adds give_qty and want_qty to diplomacy. Existing offers retain ten for ten. Older clients must refresh to accept a negotiated quantity. If rolling back, restore the matching pre-upgrade database and code together.
+Include public/discoveries.js in the release. Both the browser and server import it. Each civilization keeps its seasonal voyage log in the existing saved state.
 
-This version keeps the 0.3 database layout. On an existing 0.3 server, the coastline changes are visual only. Refresh all clients after upgrading. Old instant voyage and excavation requests now require a completed route. Deploy the entire release together, including public/routes.js, which the server imports to check player commands. See PERFORMANCE.md before scheduling large events.
+On staging, join a Civilization game and start it. Finish or skip First Landfall. Open the Week button, preview another chapter, then return to the current week. Confirm that the day, resources and moves stay the same while browsing. Check an existing save and compare the day shown in Today. Quick Adventure, Live and the shared island should have no weekly controls. See PERFORMANCE.md for earlier measurements and remaining Flood queue limits.
+
+The coastline changes are visual only. Refresh all clients after upgrading. Old instant voyage and excavation requests now require a completed route. Deploy the entire release together, including public/routes.js, which the server imports to check player commands. See PERFORMANCE.md before scheduling large events.
 
 **Plan a maintenance window between games and finish active raids first.** When upgrading from earlier than 0.3, New Horizons changes the island layout and raid simulation. On that first upgrade, settlements stranded at sea move to free land in their original region. Crews move to the same resource type on the new map. Travel distances and river bonuses can change. Saved island settlements are migrated too. A marker prevents duplicate migrations. Old raid replays use the new physics and may play out differently.
 
 Take a snapshot and trial the release on a separate copy of your database before upgrading production. Do not run both versions against the same files. Keep players out until the upgrade checks pass.
  
+## Verify the archive before the maintenance window
+
+Run the following in a clean staging directory with the ZIP. Use a non-production shell and a disposable database. Internet access to the npm registry or an equivalent configured cache is required for dependency installation.
+
+```bash
+unzip -tq Megalith-0.7.0-alpha.6.zip
+unzip Megalith-0.7.0-alpha.6.zip
+cd megalith
+sha256sum -c SHA256SUMS
+npm ci --ignore-scripts
+npm test
+```
+
+The checksum manifest verifies extracted files against this package. Keep an independent backup before running the installer. The next instructions start in a separate empty upload directory.
+
 ## Upgrade a server installed with the original Ubuntu installer
 
 Keep your current deployment and its data. Upload the archive into a new empty folder on the server, outside /opt/megalith. Schedule a quiet moment between live matches. The game clock continues during restarts.
@@ -17,7 +35,7 @@ The included installer expects the original systemd service, /usr/bin/node versi
 Take an independent snapshot first. Then run these commands from the upload folder.
 
 ```bash
-unzip Megalith-0.5.0-alpha.7.zip
+unzip Megalith-0.7.0-alpha.6.zip
 cd megalith
 sudo bash deploy/install-zip.sh
 ```
@@ -34,7 +52,9 @@ curl -fsS http://127.0.0.1:3000/health
 sudo journalctl -u megalith -n 30 --no-pager
 ```
 
-Open the public URL in a private window. Check First Dawn, both defence choices, and Play free. Start a private Quick Flood, copy its code to a second browser, join, and press Start now. Open Council, study Sailing in a village, inspect a returning player’s work crews, and try a practice raid. Verify a returning account and an email save using a separate new address. A guest has a 60-day browser cookie. Open the save link in that same browser. Signing out before saving loses access. The admin dashboard at /admin uses ADMIN_EMAILS from the existing environment.
+Expect the health response to contain `"ok":true` and `"version":"0.7.0-alpha.6"`. The installer checks both the exact release and the guest entry point. If the version differs, check the active systemd working directory and the proxy target before admitting players.
+
+Open the public URL in a private window. Check First Dawn, both defence choices, and Start your adventure. Start a private Quick Adventure, copy its code to a second browser, join, and press Start now. Open Council, study Sailing in a village, inspect a returning player’s work crews, and try a raid against the Priesthood on the test board. Verify a returning account and an email save using a separate new address. A guest has a 60-day browser cookie. Open the save link in that same browser. Signing out before saving loses access. The admin dashboard at /admin uses ADMIN_EMAILS from the existing environment.
 
 ## Roll back
 

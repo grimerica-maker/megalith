@@ -1,3 +1,5 @@
+import {islands,discoveries,panorama} from './discoveries.js';
+import {trades,roster,worker,output} from './workday.js';
 import {citySprite,styles,numerals} from './architecture.js';
 import {engagement,chartView} from './naval.js';
 import {play} from './sound.js';
@@ -111,7 +113,7 @@ function open(title,sub,draw){
  cancelAnimationFrame(frame);frame=requestAnimationFrame(tick);
  q('#leave-field').onclick=()=>dialog.close();
  dialog.onclose=()=>{cancelAnimationFrame(frame);dialog.onkeydown=null;canvas.onclick=null;
-  dialog.classList.remove('voyage');canvas.removeAttribute('aria-label');dialog.oncancel=null;
+  dialog.classList.remove('voyage','streets');canvas.removeAttribute('aria-label');dialog.oncancel=null;
  };
 }
 function button(label,fn){
@@ -119,7 +121,9 @@ function button(label,fn){
 }
 export function explore(map,title,data,claim,info={}){
  let route='',xx=105,yy=315,busy=false,fx=null,timer;
- const key=map.sea?'helm55:'+info.player+':'+map.seed+':'+data.key:'dig56:'+info.player+':'+info.year+':'+map.seed;
+ if(info.practice)dialog.dataset.practice='1';
+ else delete dialog.dataset.practice;
+ const key=map.sea?(info.revisit?'return74:':'helm55:')+info.player+':'+map.seed+':'+data.key:'dig56:'+info.player+':'+info.year+':'+map.seed;
  {
   try{const path=sessionStorage.getItem(key);if(path&&travel(map,path))route=path;}catch{}
   dialog.classList.add('voyage');
@@ -150,8 +154,10 @@ export function explore(map,title,data,claim,info={}){
   else if(s.pending)engagement(g,s,info.house,t,fx);
   else chartView(g,map,s,t,xx,yy,info);
  });
+ const shore=document.createElement('section');
+ shore.className='arrival';shore.hidden=true;canvas.after(shore);
  const cleanup=dialog.onclose;
- dialog.onclose=()=>{clearTimeout(timer);cleanup();};
+ dialog.onclose=()=>{shore.remove();canvas.style.display='';delete dialog.dataset.practice;clearTimeout(timer);cleanup();};
  function step(cmd){
   if(busy)return;
   const next=travel(map,route+cmd);
@@ -174,7 +180,7 @@ export function explore(map,title,data,claim,info={}){
  function update(){
   canvas.focus({preventScroll:true});
   q('footer div').replaceChildren();
-  q('strong').textContent=map.sea?'Hull '+s.hp+'/4  ·  Cargo +'+s.bonus:'Seals '+s.keys+'/3  ·  Shards '+s.bonus+'/2';
+  q('strong').textContent=map.sea?'Hull '+s.hp+'/4  ·  '+(info.revisit?'Free revisit':'Cargo +'+s.bonus):'Seals '+s.keys+'/3  ·  Shards '+s.bonus+'/2';
   if(map.sea){
    const heading=s.battle?'Corsair battle':s.pending==='wreck'?'Shipwreck':s.pending==='trader'?'Merchant':s.won?'Landfall':info.mapped?'Charted waters':'Uncharted waters';
    q('small').textContent=heading+'  /  '+(100-route.length)+' commands left';
@@ -185,8 +191,24 @@ export function explore(map,title,data,claim,info={}){
   const help=map.sea?'Steer with arrows or tap a direction. Storms cost 1 hull. Watch for red and purple corsairs.':'Walk through the ruins. Gold seals unlock the stair. Blue caches hold ore.';
   q('p').textContent=map.sea&&!route?help:s.msg||help;
   if(!map.sea&&!route)q('p').textContent='Collect three gold seals. Two optional blue shards open the inner chamber before the vault.';
-  if(s.won){
-   if(map.sea)q('p').textContent='Relic secured · '+info.base+' + '+s.bonus+' '+info.resource+' up to storage capacity. Land to claim.';
+  if(info.site){
+   const island=islands[info.site.house],found=new Set([...info.found,...discoveries(info.site.house,s.trail)]);
+   const mark=island.sites.find(([x,y])=>s.x===x&&s.y===y);
+   q('strong').textContent+=' · Sites '+found.size+'/2';
+   if(!route)q('p').textContent='Reach the golden harbour. Visit gold diamonds for optional discoveries. Storms cost 1 hull.';
+   if(mark&&!s.pending)q('p').textContent=mark[2]+' · '+mark[3];
+   shore.hidden=!s.won;canvas.style.display=s.won?'none':'';
+   if(s.won){
+     shore.innerHTML=panorama(info.site.house)+'<article><h3>'+info.site.relic+'</h3><aside>'+island.tale+'</aside>'+
+       island.sites.map(([, ,name,story],i)=>found.has(i)?'<div>◆ <b>'+name+'</b> · '+story+'</div>':'').join('')+'</article>';
+   }
+  }
+  if(s.won && info.practice){
+   const score=info.practice(route.length);
+   q('p').textContent='Practice complete · '+route.length+' commands · Best '+score+'. No loot or moves spent.';
+   button('Finish',()=>{save('');dialog.close();});
+  }else if(s.won){
+   if(map.sea)q('p').textContent=info.revisit?'Save your discoveries for free. No additional cargo or relic.':'Relic secured · '+info.base+' + '+s.bonus+' '+info.resource+' up to storage capacity. Land to claim.';
    const take=(label,legacy)=>button(label,async()=>{
     if(busy)return;busy=true;
     q('#leave-field').disabled=true;
@@ -198,7 +220,7 @@ export function explore(map,title,data,claim,info={}){
    if(s.chamber){
     q('p').textContent='One move. Scroll grants an extra eligible technology or 1 ore. Hammer adds up to 12 stone. Both include the tablet.';
     take('Architect’s scroll','plans');take('Mason’s hammer','tools');
-   }else take(map.sea?'Land · 1 move':'Enter archive · 1 move');
+   }else take(info.revisit?'Save log · Free':map.sea?'Land · 1 move':'Enter archive · 1 move');
   }else if(!s.hp||route.length>=100)q('p').textContent=s.hp?'Command limit reached. Restart for free.':'Ship lost. No move spent. Restart for free.';
   else if(s.pending){
    const b=s.battle;
@@ -268,9 +290,41 @@ function label(x,y,str){
  const w=12+str.length*8.4;
  box(x-w/2,y-17,w,25,'#0e2828dd');text(str,x,y,'#ffe3a1',15);
 }
-const workers=[];
-function town(m,t,jobs){
- workers.length=0;
+function artisan(p,t,chosen){
+ const {x,y,i,job,work,load,face}=p, beat=t*6+i;
+ const skin=['#c8794e','#edb583','#945233','#d8935a'][i%4];
+ const swing=work?Math.sin(beat):0, stride=work?0:Math.sin(beat)*4;
+ at(x,y,()=>{
+  if(chosen){disk(0,0,22,'#ffd86b',8);disk(0,0,19,'#30796e',6);}
+  disk(0,0,14,'#36231877',4);
+  g.scale(face,1);
+  for(const k of [-1,1]){
+   path('M'+(3*k)+' -14L'+(k*(4+stride))+' -2','#472e27',5);
+   box(k*(4+stride)-2,-3,7,3,'#33251f');
+  }
+  g.translate(0,work?swing*2:Math.abs(stride)*-.45);
+  path('M-7 -28Q-1 -32 6 -27L10 -10L-10 -10Z',trades[job][2]);
+  box(-8,-18,16,3,'#ebbc5f');box(-8,-12,17,2,'#ffdda0');
+  disk(0,-34,7,skin,8);disk(6,-33,2,skin);disk(4,-35,1,'#261516');
+  path('M-7 -29Q-13 -43 2 -43L8 -38H-2L-4 -29Z','#39261e');
+  if(job==='food'){disk(0,-40,12,'#d6a251',3);disk(0,-42,7,'#ffdd8a',5);}
+  else{box(-8,-40,16,3,'#f6dfa2');box(-10,-38,4,7,'#d49845');}
+  if(load){
+   if(job==='timber')for(let j=0;j<3;j++){box(-16,-27+j*5,30,5,'#774022');disk(14,-25+j*5,3,'#ffce84');}
+   else{
+    for(let j=0;j<5;j++)disk(j*4-4,-24-j%2*3,5,job==='ore'?'#63dbc9':job==='stone'?'#9caab4':'#ffc744',job==='food'?10:5);
+    path('M-7 -22H18L14 -11H-3Z','#985830');box(-7,-22,25,3,'#e9b764');box(-4,-16,19,2,'#d39241');
+   }
+  }
+  if(work)at(9,-20+4*swing,()=>{
+   g.rotate(-.46+swing*.99);box(-3,-2,26,4,'#5d3525');
+   path(({food:'M20 0Q37 -23 12 -17Q28 -14 17 0Z',timber:'M18 -6L23 -6L29 8L15 8Z'})[job]||'M18 -12Q27 -4 20 14L19 2L16 -1Z','#dcf3ec');
+   if(swing>.62)for(let n=0;n<3;n++)disk(24+n*3,7-n*5,1.4,'#fff0a6');
+  });
+  path('M-5 -24L0 -17L10 '+(-20+swing*4),skin,4);
+ });
+}
+function town(m,t,people,selected){
  seaFloor(t);
  const {stage}=m.civ,style=styles[m.house];
  const draw=(kind,x,y,size)=>citySprite(g,m.house,stage,kind,x,y,size);
@@ -349,32 +403,47 @@ function town(m,t,jobs){
    path('M-8 5L-5 -7L5 -11L12 5Z',x===812?'#777166':'#804933');
    path('M-8 5L-5 -7L5 -11L1 1Z',x===812?'#b6b2a3':'#e4af58');
  });
- const dest={food:105,stone:812,timber:934,ore:688};
- for(let i=0;i<jobs.length;i++){
-  const job=jobs[i],progress=(t*.075+i*.37)%1,u=Math.min(1,(1-Math.abs(2*progress-1))*1.35);
-  const x=job?510+(dest[job]-510)*u+(i%3-1)*12:135+i*42%290+Math.sin(t*.56+i)*28;
-  const y=365+12*Math.sin(x*.012)+i%3*11-(job?Math.max(0,u-.82)*270:0);
-  workers.push([x,y]);sailor(x,y,t+i,['#ac4128','#175f66','#3d4575'][i%3],.92);
-  if(job&&u===1)at(x,y-17,()=>{
-    g.rotate(-.6+Math.sin(t*6+i)*.68);
-    box(0,-2,24,4,'#583523');
-    if(job==='food')path('M20 -2Q37 -22 15 -14Q30 -10 16 -2Z','#fce4a0');
-    else box(18,-9,7,15,'#bcd0c7');
-  });
-  if(job&&progress>.5&&u<1)box(x+4,y-18,13,11,({food:'#f1b138',stone:'#bdb4a7',ore:'#58cfbb',timber:'#7b4424'})[job]);
+ for(let j=0;j<4;j++){
+   box(920,335+j*6,44,6,'#784526');disk(963,338+j*6,4,'#fcc179');
  }
+ for(const p of [...people].sort((a,b)=>a.y-b.y))artisan(p,t,p.i===selected);
+ label(812,274,'Quarry');label(688,274,'Mine');
  label(512,stage>=4?210:268,stage>=2?'Market':'Camp');label(112,186,'Fields');label(118,407,'Pasture');label(945,205,'Forest');if(stage>=2)label(525,617,'Harbour');
 }
 export function visit(m,manage){
- const jobs=m.crews.flatMap(c=>Array(c.villagers).fill(c.res));
- while(jobs.length<m.villagers)jobs.push(null);
- open(m.name+' · '+m.civ.stageName,'House of '+styles[m.house].name+'  /  Stage '+numerals[m.civ.stage],t=>town(m,t,jobs));
- q('strong').textContent=m.villagers+' villagers · '+m.idle+' idle';
- q('p').textContent=['food','stone','timber','ore'].map(k=>k+' × '+jobs.filter(j=>j===k).length).join('   ·   ')+'   ·   Select a worker to inspect their job.';
+ const jobs=roster(m);
+ let selected=-1,people=[],left=0,top=0,zoom=1,previous='';
+ const buttons=new Map();
+ function choose(i){
+   selected=i;
+   for(const [key,b] of buttons)b.setAttribute('aria-pressed',String(key===(jobs[i]||'all')));
+ }
+ function draw(t){
+   people=jobs.map((job,i)=>worker(job,i,reduced?16*(1-(i*.317)%1):t,m.hungry));
+   const p=people[selected];
+   zoom=p?2.6:1;
+   left=p?Math.max(0,Math.min(1050-1050/zoom,p.x-525/zoom)):0;
+   top=p?Math.max(0,Math.min(630-630/zoom,p.y-375/zoom)):0;
+   g.save();g.scale(zoom,zoom);g.translate(-left,-top);
+   town(m,t,people,selected);g.restore();
+   const info=p?'Villager '+(selected+1)+' · '+p.state+' · '+output(m,p.job):
+     'Select a villager or a crew to follow their work. Select the same crew again to switch workers.';
+   if(info!==previous){q('p').textContent=info;previous=info;}
+ }
+ dialog.classList.add('streets');
+ canvas.setAttribute('aria-label','Settlement and crew routes. Use the crew buttons below to follow a villager.');
+ open(m.name+' · '+m.civ.stageName,'House of '+styles[m.house].name+'  /  Stage '+numerals[m.civ.stage],draw);
+ q('strong').textContent=m.villagers+' villagers · '+m.idle+' idle'+(m.hungry?' · Food shortage':'');
+ buttons.set('all',button('Overview',()=>choose(-1)));
+ for(const [job,[label]] of Object.entries(trades)){
+   const ids=jobs.map((k,i)=>k===job?i:-1).filter(i=>i>=0);
+   if(ids.length)buttons.set(job,button(label+' · '+ids.length,()=>choose(ids[(ids.indexOf(selected)+1)%ids.length])));
+ }
+ choose(-1);
  canvas.onclick=e=>{
-  const r=canvas.getBoundingClientRect(),x=(e.clientX-r.left)*1050/r.width,y=(e.clientY-r.top)*630/r.height;
-  const i=workers.findIndex(p=>Math.hypot(x-p[0],y-p[1]+15)<26);
-  if(i>=0)q('p').textContent='Villager '+(i+1)+' · '+({stone:'Quarrying stone',food:'Harvesting grain',ore:'Mining orichalcum',timber:'Cutting timber'}[jobs[i]]||'Available for assignment');
+   const r=canvas.getBoundingClientRect(),x=left+(e.clientX-r.left)*1050/r.width/zoom,y=top+(e.clientY-r.top)*630/r.height/zoom;
+   const nearest=people.map(p=>[Math.hypot(x-p.x,y-p.y+18),p.i]).sort((a,b)=>a[0]-b[0])[0];
+   choose(nearest&&nearest[0]<32?nearest[1]:-1);
  };
- button('Crews & market',()=>{dialog.close();manage();});
+ button('Manage crews',()=>{dialog.close();manage();});
 }

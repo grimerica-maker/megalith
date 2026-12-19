@@ -48,3 +48,30 @@ export function battery(cells, gone, round) {
   const towers=cells.filter(b=>b.kind==='tower'&&!gone.has(b.id)).sort((a,b)=>a.bx-b.bx||b.by-a.by);
   return towers.slice(0,2).map((_,i)=>towers[(round*2+i)%towers.length].id);
 }
+
+// Invert the same semi-implicit flight at whole ticks. Aim through the requested
+// point, leaving cover, grazing contacts and the decision to fire to the player.
+export function sight(catapult,wind,x,y,preferred){
+  let best=null,score=Infinity;
+  for(let i=1;i<=420;i++){
+    const t=i*DT,accel=t*(t+DT)/2;
+    const vx=(x-catapult.x-wind*accel)/t,vy=(y-catapult.y+10*accel)/t;
+    const deg=Math.round(Math.atan2(vy,vx)*180/Math.PI);
+    const power=Math.round((Math.hypot(vx,vy)-9)*100/13);
+    if(deg<5||deg>85||power<10||power>100)continue;
+    const v=launchVelocity(deg*Math.PI/180,power/100);
+    const cost=Math.hypot(v.vx-vx,v.vy-vy)*t+.035*Math.abs(deg-preferred);
+    if(cost<score){best={deg,power};score=cost;}
+  }
+  return best;
+}
+
+// Convert a tap in either the main camera or the enlarged fortress window.
+export function sightPoint(px,py,scale,origin,ground,inset){
+  const r=inset;
+  if(r&&px>=r.dx&&py>=r.dy&&px<=r.dx+r.dw&&py<=r.dy+r.dh){
+    px=r.srcX+(px-r.dx)*r.srcW/r.dw;
+    py=r.srcY+(py-r.dy)*r.srcH/r.dh;
+  }
+  return [(px-origin)/scale,(ground-py)/scale];
+}

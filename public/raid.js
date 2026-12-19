@@ -1,7 +1,7 @@
 import {floodFilm} from './flood.js';
 // Catapult raid screen: aim, fire, and watch the server's physics play out.
 // Also plays replays of raids on your own settlement.
-import {forecast,battery} from './ballistics.js';
+import {forecast,battery,sight,sightPoint} from './ballistics.js';
 import {crest} from './keepers.js';
 import {citySprite,cityImage,styles} from './architecture.js';
 import { drawCatapult, CATAPULT_ART_WIDTH } from './catapult.js';
@@ -60,6 +60,7 @@ let engineStone = null;   // the defenders' answering stone in flight
 let fxTimer = null;
 let arrows = [];          // tower shots flying back at the catapult
 let aim = null;           // { sx, sy, x, y } while dragging
+let inset=null, predicted=null, lastContact=null;
 let busy = false;
 let replayMode = false;
 
@@ -79,6 +80,22 @@ export function setup(apiFn, done) {
   };
   hold('ang-up', () => turn(1, 0)); hold('ang-down', () => turn(-1, 0));
   hold('pow-up', () => turn(0, 1)); hold('pow-down', () => turn(0, -1));
+  c.addEventListener('click',e=>{
+    if(!canAim()||isStrike()||!guide)return;
+    const m=metrics(),r=c.getBoundingClientRect();
+    const [x,y]=sightPoint(e.clientX-r.left,e.clientY-r.top,m.scale,m.sx(0),m.groundY,inset);
+    const target=raid.level.cells.filter(b=>!gone.has(b.id)).map(b=>{
+      const [u,v]=poses.get(b.id)||[b.bx+.5,b.by+.5];
+      return {b,u,v,d:Math.hypot(x-u,y-v)};
+    }).sort((a,b)=>a.d-b.d)[0];
+    if(!target||target.d>.86)return;
+    const next=sight(raid.catapult,raid.wind,target.u,target.v,setting.deg);
+    if(!next){$('raid-msg').textContent='Out of range. Try a nearer target.';return;}
+    Object.assign(setting,next);showSetting();draw();
+    const name=LABEL[target.b.kind]||target.b.kind;
+    $('raid-msg').textContent=predicted===target.b.id?'Aiming at '+name+'. Press Fire to launch.':
+      'Aiming at '+name+'. Cover is in the way. Try a higher angle.';
+  });
   $('raid-fire').onclick = () => { if (!canAim()) return nudgeBusy(); fire(); };
   window.addEventListener('keydown', (e) => {
     if (!raid || $('raid').classList.contains('hidden')) return;
@@ -155,7 +172,7 @@ function showSetting() {
 // Where the last stone first came down compared with their walls: short, long, or among them. (A boulder can
 // roll on a long way after it lands; this is where it landed, which is what the next aim should correct.)
 function landingNote() {
-  if (!lastLand || !raid) return '';
+  if (!lastLand || !raid || lastContact!=null) return '';
   const xs = raid.level.cells.map((c) => c.bx + 0.5), lo = Math.min(...xs) - 0.6, hi = Math.max(...xs) + 0.6;
   const x = lastLand[0];
   if (x < lo) return `Landed ${Math.max(1, Math.round(lo - x))} m short. `;
@@ -163,7 +180,7 @@ function landingNote() {
   return 'Landed right among their buildings. ';
 }
 function landingGap() {
-  if (!lastLand || !raid) return '';
+  if (!lastLand || !raid || lastContact!=null) return '';
   const xs = raid.level.cells.map((c) => c.bx + 0.5), lo = Math.min(...xs) - 0.6, hi = Math.max(...xs) + 0.6;
   const x = lastLand[0];
   return x < lo ? `${Math.max(1, Math.round(lo - x))} m short` : x > hi ? `${Math.max(1, Math.round(x - hi))} m long` : '';
@@ -317,6 +334,7 @@ function draw() {
   if (isStrike() && (groundOff[0] || groundOff[1])) { g.save(); g.translate(groundOff[0] * scale, -groundOff[1] * scale); drawGround(g, w, h, groundY); g.restore(); }
   else drawGround(g, w, h, groundY);
   if (!raid) return;
+  inset=null;predicted=null;
   $('raid-aim').hidden=isStrike() || !guide || !canAim();
   if (!isStrike()) drawSiege(g, scale, sx, sy);
   drawSettlement(g, w, h, scale, sx, sy, c, dpr);
@@ -359,11 +377,14 @@ function drawSiege(g, scale, sx, sy) {
       g.fillStyle='#fff6c4';g.fill();
     }
     const target=raid.level.cells.find(b=>b.id===path.id);
+    predicted=path.id;
     const X=sx(path.x),Y=sy(path.y);
     g.strokeStyle=target?'#75ffdc':'#ffbd74';g.lineWidth=2;
     g.beginPath();g.arc(X,Y,Math.max(6,scale*.22),0,7);g.stroke();
     g.restore();
-    const msg=target ? 'Likely hit · '+(LABEL[target.kind]||target.kind) :
+    const hp=target&&raid.integrity?.[target.id];
+    const condition=hp===null?' · Protected':hp===undefined?'':' · '+hp+'% intact';
+    const msg=target ? 'Likely hit · '+(LABEL[target.kind]||target.kind)+condition :
       'Ground · '+(path.x-raid.catapult.x).toFixed(1)+' m';
     if($('raid-aim').textContent!==msg)$('raid-aim').textContent=msg;
   }
@@ -420,16 +441,7 @@ function drawSiege(g, scale, sx, sy) {
   }
 }
 
-function drawSettlement(g, w, h, scale, sx, sy, c, dpr) {
-  // Buildings
-  { // the long shadow the settlement casts away from the Dragon
-    const xs = raid.level.cells.filter((cl) => !gone.has(cl.id)).map((cl) => cl.bx + 0.5);
-    if (xs.length) {
-      const x0 = sx(Math.min(...xs) - 1.2), x1 = sx(Math.max(...xs) + 0.6);
-      g.fillStyle = 'rgba(20,10,8,.35)'; g.beginPath(); g.ellipse((x0 + x1) / 2 - scale * 0.8, sy(0) + 2, (x1 - x0) / 2 + scale, scale * 0.22, 0, 0, Math.PI * 2); g.fill();
-    }
-    if (!isStrike()) { g.fillStyle = 'rgba(20,10,8,.35)'; g.beginPath(); g.ellipse(sx(raid.catapult.x) - scale * 0.3, sy(0) + 2, scale * 1.8, scale * 0.2, 0, 0, Math.PI * 2); g.fill(); }
-  }
+function drawBuildings(g,scale,sx,sy){
   const house=raid.keeper || raid.defenderHouse;
   const ready=raid.keeper && canAim()?battery(raid.level.cells,gone,raid.shotsFired):[];
   for (const cell of raid.level.cells) {
@@ -453,6 +465,10 @@ function drawSettlement(g, w, h, scale, sx, sy, c, dpr) {
       if(ready.includes(cell.id)){
         g.fillStyle='#ff553a';g.strokeStyle='#ffe9af';g.lineWidth=1.3;
         g.beginPath();g.moveTo(-s*.23,-s*.49);g.lineTo(0,-s*.21);g.lineTo(s*.23,-s*.49);g.closePath();g.fill();g.stroke();
+      }
+      if(predicted===cell.id){
+        g.shadowBlur=0;g.strokeStyle='#78ffde';g.lineWidth=Math.max(1.7,s*.052);
+        g.strokeRect(-s*.49,-s*.49,s*.98,s*.98);
       }
       const wr = wear.get(cell.id);
       if (wr && FX[`crack${wr}`]) { // turned a little per block, so no two cracks look the same
@@ -507,6 +523,20 @@ function drawSettlement(g, w, h, scale, sx, sy, c, dpr) {
       else { g.fillStyle = k % 2 ? col : '#6e665e'; g.fillRect(Math.round(rx + ox - sz / 2), Math.round(ry - sz), Math.ceil(sz), Math.ceil(sz)); }
     }
   }
+}
+
+function drawSettlement(g, w, h, scale, sx, sy, c, dpr) {
+  // Buildings
+  { // the long shadow the settlement casts away from the Dragon
+    const xs = raid.level.cells.filter((cl) => !gone.has(cl.id)).map((cl) => cl.bx + 0.5);
+    if (xs.length) {
+      const x0 = sx(Math.min(...xs) - 1.2), x1 = sx(Math.max(...xs) + 0.6);
+      g.fillStyle = 'rgba(20,10,8,.35)'; g.beginPath(); g.ellipse((x0 + x1) / 2 - scale * 0.8, sy(0) + 2, (x1 - x0) / 2 + scale, scale * 0.22, 0, 0, Math.PI * 2); g.fill();
+    }
+    if (!isStrike()) { g.fillStyle = 'rgba(20,10,8,.35)'; g.beginPath(); g.ellipse(sx(raid.catapult.x) - scale * 0.3, sy(0) + 2, scale * 1.8, scale * 0.2, 0, 0, Math.PI * 2); g.fill(); }
+  }
+  const house=raid.keeper || raid.defenderHouse;
+  drawBuildings(g,scale,sx,sy);
   // Burning buildings throw up embers and smoke; the particles live in screen space.
   for (const cell of raid.level.cells) {
     if (!burning.has(cell.id) || gone.has(cell.id)) continue;
@@ -591,17 +621,35 @@ function drawSettlement(g, w, h, scale, sx, sy, c, dpr) {
     let dw = tall ? w - 24 : Math.min(w * 0.42, 380), dh = Math.min(tall ? h * 0.3 : sy(0) * 0.42, dw * srcH / srcW);
     dw = Math.min(dw, dh * srcW / srcH);
     const dx = tall ? 12 : w - dw - 14, dy = tall ? 110 : 90;
-    // Take the picture first: on a wide screen the window can overlap the part of the scene it shows.
-    const snap = drawSettlement.snap || (drawSettlement.snap = document.createElement('canvas'));
-    snap.width = Math.max(1, Math.round(srcW * dpr)); snap.height = Math.max(1, Math.round(srcH * dpr));
-    snap.getContext('2d').drawImage(c, srcX * dpr, srcY * dpr, srcW * dpr, srcH * dpr, 0, 0, snap.width, snap.height);
+    inset={dx,dy,dw,dh,srcX,srcY,srcW,srcH};
+    // Re-render in world coordinates instead of enlarging a small raster crop.
     g.save();
-    g.fillStyle = 'rgba(15,9,7,.55)'; g.fillRect(dx - 3, dy - 3, dw + 6, dh + 6);
-    g.imageSmoothingEnabled = false;
-    g.drawImage(snap, dx, dy, dw, dh);
+    g.fillStyle='#16262d';g.fillRect(dx-3,dy-3,dw+6,dh+6);
+    g.save();g.beginPath();g.rect(dx,dy,dw,dh);g.clip();
+    const z=dw/(x1-x0),mx=x=>dx+(x-x0)*z,my=y=>dy+(top-y)*z;
+    const tint=g.createLinearGradient(0,dy,0,dy+dh);
+    tint.addColorStop(0,'#132d3d');tint.addColorStop(1,'#54676a');
+    g.fillStyle=tint;g.fillRect(dx,dy,dw,dh);
+    g.strokeStyle='#c0f8ff1c';g.lineWidth=1;
+    g.beginPath();
+    for(let x=Math.ceil(x0);x<x1;x++){g.moveTo(mx(x),dy);g.lineTo(mx(x),my(0));}
+    for(let y=0;y<top;y++){g.moveTo(dx,my(y));g.lineTo(dx+dw,my(y));}
+    g.stroke();
+    g.fillStyle='#957044';g.fillRect(dx,my(0),dw,dh);
+    g.fillStyle='#aac59c';g.fillRect(dx,my(0),dw,2);
+    drawBuildings(g,z,mx,my);
+    if(guide&&canAim()){
+      const key=raid.nextAmmo==='bolt'&&plainBolt?'boulder':raid.nextAmmo;
+      const line=forecast(raid,aimShot(),raid.ammo[key],poses,gone);
+      g.fillStyle='#ffebaa';
+      for(const [x,y] of line.dots){g.beginPath();g.arc(mx(x),my(y),2,0,7);g.fill();}
+      g.strokeStyle='#ffe399';g.lineWidth=2;
+      g.beginPath();g.arc(mx(line.x),my(line.y),6,0,7);g.stroke();
+    }
+    g.restore();
     g.strokeStyle = 'rgba(217,178,76,.7)'; g.lineWidth = 1.5; g.strokeRect(dx - 1.5, dy - 1.5, dw + 3, dh + 3);
     g.fillStyle = 'rgba(243,230,207,.75)'; g.font = '11px Georgia, serif'; g.textAlign = 'left';
-    g.fillText('The stronghold, up close', dx + 6, dy + dh - 6);
+    g.fillText(guide&&canAim()?'Tap a building to aim':'Stronghold', dx + 7, dy + 15);
     g.restore();
   }
 }
@@ -771,7 +819,7 @@ function renderStrikeHud() {
   $('raid-retreat').classList.add('hidden');
   $('raid-controls').classList.add('hidden');
   $('raid-close').classList.remove('hidden');
-  $('raid-close').textContent = d.demo ? 'Skip to the lesson' : d.rehearsal ? 'Back to my settlement' : 'Continue';
+  $('raid-close').textContent = d.lesson ? 'End practice' : d.demo ? 'Skip to the lesson' : d.rehearsal ? 'Back to my settlement' : 'Continue';
 }
 
 const LABEL = { seawall: 'sea wall', wall_stone: 'stone wall', wall_timber: 'timber wall', home: 'home', granary: 'granary', workshop: 'workshop',
@@ -798,10 +846,10 @@ function showStrikeResult() {
     `<p>${fell}${water}${took ? ` It took ${took} from your stores.` : ''}</p>` +
     (d.rehearsal ? '<p class="tip">This was a rehearsal: nothing has changed. If it struck today, this is what would happen.</p>' : '') +
     (lost.length && d.defence ? `<p class="tip">${d.defence}</p>` : '') +
-    `<button id="raid-done">${d.demo ? 'Finish First Dawn' : d.rehearsal ? 'Change my settlement' : 'Continue'}</button>` +
+    `<button id="raid-done">${d.retry ? 'Try a sea wall' : d.lesson ? 'Return to Ena' : d.demo ? 'Finish First Dawn' : d.rehearsal ? 'Change my settlement' : 'Continue'}</button>` +
     `<button id="raid-again" class="secondary">Watch again</button>`;
   el.classList.remove('hidden');
-  $('raid-done').onclick = () => { const r = d.rehearsal; close(); if (r) window.dispatchEvent(new CustomEvent('megalith:open-plot')); };
+  $('raid-done').onclick = () => { const r = d.rehearsal && !d.lesson; close(); if (r) window.dispatchEvent(new CustomEvent('megalith:open-plot')); };
   $('raid-again').onclick = () => { el.classList.add('hidden'); playStrike(d, raid.icons); };
 }
 
@@ -841,7 +889,7 @@ function stepParts(dt) {
       q.vy+=dt*6;
     }
     q.x += q.vx * dt; q.y += q.vy * dt;
-    if (q.grav) { q.vy -= GRAV * dt; if (q.y < q.size) { q.y = q.size; q.vy *= -0.3; q.vx *= 0.6; } }
+    if (q.grav) { q.vy -= GRAV * dt; if (q.y < q.size) { q.y = q.size; q.vy *= -(q.bounce??.3); q.vx *= 0.6; } }
     q.life -= dt * (q.grav ? 0.5 : 1.1);
   }
   parts = parts.filter((q) => q.life > 0);
@@ -861,7 +909,7 @@ function playRecord(rec) {
     const events = rec.events.slice();
     camera.follow=!isStrike()&&!calm&&events.some(e=>e[1]==='destroy'||e[1]==='crack');
     let i = 0;
-    landAt = null;
+    landAt = null;lastContact=null;
     const tick = () => {
       if (raid !== active) return resolve();
       if (i >= rec.frames.length) {
@@ -895,7 +943,14 @@ function playRecord(rec) {
         const [, type, id, lvl] = events.shift();
         if (type === 'land') {
           landAt = [id, lvl];
-          if(!replayMode)$('raid-msg').textContent='Impact · '+(id-raid.catapult.x).toFixed(1)+' m';
+          lastContact=rec.impact?.id;
+          const struck=raid.level.cells.find(b=>b.id===lastContact);
+          if(!isStrike())$('raid-msg').textContent=(struck?'Hit · '+(LABEL[struck.kind]||struck.kind):'Ground contact')+
+            (rec.impact?' · '+rec.impact.speed+' m/s':'');
+          if(struck&&!calm){
+            const m=metrics();
+            raidFx.emit(WOODEN.has(struck.kind)?'dust':'sparks',m.sx(id),m.sy(lvl),14,m.scale/22);
+          }
           if(raid.rules===2 && raid.currentAmmo==='firepot'){
             proj=null;
             const m=metrics();raidFx.emit('embers',m.sx(id),m.sy(lvl),25,m.scale/22);
@@ -915,12 +970,22 @@ function playRecord(rec) {
           const kind=raid.level.cells.find(b=>b.id===id)?.kind;
           $('raid-msg').textContent=(LABEL[kind]||kind)+' destroyed';
         }
-        const p = poses.get(id);
+        const fracture=rec.breaks?.[id];
+        if(fracture)poses.set(id,[fracture[0],fracture[1],0]);
+        const p = fracture||poses.get(id);
         if (p) {
           puffs.push({ x: p[0], y: p[1], life: 1 });
           const kind = raid.level.cells.find((c) => c.id === id)?.kind;
           const col = COLORS[kind] || '#8c857a';
           for (let k = 0; k < 12; k++) {
+            if(fracture&&kind!=='banner'){
+              const dx=(k%4-1.5)/4,dy=(1-Math.floor(k/4))/3;
+              const light=WOODEN.has(kind),spin=Math.max(-5,Math.min(5,p[4]));
+              parts.push({x:p[0]+dx,y:p[1]+dy,vx:p[2]-dy*spin+dx*(light?8:5),
+                vy:p[3]+dx*spin+2.4+dy*5,life:1,size:.15,color:col,grav:1,
+                masonry:kind,index:k,spin:spin*.25+dx*2,bounce:light?.38:.19});
+              continue;
+            }
             parts.push({ x: p[0] + (Math.random() - 0.5) * 0.6, y: p[1] + (Math.random() - 0.5) * 0.6,
               vx: (Math.random() - 0.5) * 7, vy: 2 + Math.random() * 6, life: 1, size: 0.12 + Math.random() * 0.16, color: col, grav: 1,
               ...(kind !== 'banner' ? { masonry:kind,index:k,size:.145+Math.random()*.06,spin:Math.random()*2-1 } : {}) });
@@ -1009,11 +1074,11 @@ function show(r, replay) {
   plainBolt = false;
   wear = new Map(replay ? [] : Object.entries(r.wear || {}).map(([k, v]) => [Number(k), v]));
   setPoses(replay ? {} : r.poses);
-  burning = new Set(); proj = null; puffs = []; arrows = []; aim = null; parts = []; shake = 0; lastShot = null; lastLand = null; engineStone = null; camera.follow=false; camera.z = 1; camera.target = 1; showSetting();
+  burning = new Set(); proj = null; puffs = []; arrows = []; aim = null; parts = []; shake = 0; lastShot = null; lastLand = null; lastContact=null; engineStone = null; camera.follow=false; camera.z = 1; camera.target = 1; showSetting();
   $('raid').classList.remove('hidden'); setTrack('raid');
   const portrait = window.innerHeight > window.innerWidth;
   if (r.mode === 'strike') { $('raid-result').classList.add('hidden'); requestAnimationFrame(draw); return; }
-  $('raid-msg').textContent = replay ? '' : `Set the angle and power, then Fire.${portrait ? ' Turn your phone sideways for a bigger view.' : ' Keys: ↑↓ angle, ←→ power, Space fires.'}`;
+  $('raid-msg').textContent = replay ? '' : `Tap a building with Guide on, or set angle and power. Press Fire.${portrait ? ' Turn your phone sideways for a bigger view.' : ' Keys: ↑↓ angle, ←→ power, Space fires.'}`;
   renderHud();
   // A fresh raid opens close on their stronghold, then pulls back to your catapult.
   if (!replay && !r.shotsFired && !calm && window.innerWidth > window.innerHeight) { // (an upright phone has its close-up window instead)
@@ -1032,7 +1097,7 @@ function firstRaidTips() {
   if (!el) {
     el = document.createElement('div'); el.id = 'raid-tips'; el.className = 'raid-tips';
     el.innerHTML = '<b>How a raid works</b><ol>' +
-      '<li><b>Aim:</b> ▲▼ set the angle, − + the power. The dotted guide estimates first contact. A cross marks your last landing.</li>' +
+      '<li><b>Aim:</b> Tap a building to aim with Guide on. ▲▼ change angle, − + change power. The dotted guide estimates first contact. A cross marks your last landing.</li>' +
       '<li><b>Check the ammo order.</b> boulders smash timber, fire pots burn wooden buildings, the bolt pierces stone.</li>' +
       '<li><b>Fire.</b> You have 5 shots. In keeper raids, break red-marked towers to cancel their arrows. The engine fires every second shot while the banner stands.</li>' +
       '<li><b>Topple the banner</b> for the biggest haul, or retreat any time and keep what you knocked down.</li></ol>' +
@@ -1087,12 +1152,21 @@ async function fire() {
     kickAt = performance.now(); shake = calm ? 0 : Math.max(shake, 3);
     for (let k = 0; k < 8; k++) parts.push({ x: raid.catapult.x + (Math.random() - 0.5) * 1.6, y: 0.15, vx: (Math.random() - 0.5) * 2.5, vy: 0.3 + Math.random() * 0.8, life: 1, size: 0.35 + Math.random() * 0.3, color: 'dust', grav: 0 });
     settleFx();
+    const session=raid;
     const r = await api('/api/raid/shoot', { id: raid.id, angle: shot.angle, power: shot.power, plain });
-    const before = gone.size;
+    if(raid!==session)return;
+    const before = gone.size,activeHp=raid.catapultHp;
     await playRecord(r.shot);
+    if(raid!==session)return;
     if (r.destroyed.length > before) play('hit'); else play('knock');
     const broken=r.destroyed.length-before;
-    $('raid-msg').textContent = landingNote() + (broken?broken+' destroyed. ':'') + (r.shot.engine||r.shot.towersFiring?$('raid-msg').textContent:'No return fire.');
+    const hit=raid.level.cells.find(b=>b.id===lastContact);
+    const hp=r.integrity?.[lastContact];
+    const report=hit?'Hit '+(LABEL[hit.kind]||hit.kind)+(hp===null?' · protected':hp!=null?' · '+hp+'% intact':''):
+      landingNote().trim();
+    const lost=activeHp-r.catapultHp;
+    $('raid-msg').textContent=[report,broken?broken+' destroyed':'',lost?'Catapult −'+lost+' HP':
+      r.shot.engine==='miss'?'Engine missed':'No return fire'].filter(Boolean).join(' · ');
     showSetting();
     const icons = raid.icons;
     raid = { ...r, icons };

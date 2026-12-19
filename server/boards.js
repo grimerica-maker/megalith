@@ -7,6 +7,7 @@ import { randomBytes } from 'node:crypto';
 import { HOUSES, rng } from './world.js';
 import * as game from './game.js';
 import * as priesthood from './priesthood.js';
+import {enableWatch} from './civilization.js';
 import * as bots from './bots.js';
 import { BOARD_START, boardCalendar } from './season.js';
 import * as season from './season.js';
@@ -14,17 +15,17 @@ import * as tut from './tutorial.js';
 
 const DAY = 86400000;
 // The first dawn of every board, on its own clock: the moment BOARD_START's game day begins (6 AM Mountain time,
-// whatever the clocks in Alberta say that year), plus a second to be safe.
+// exactly aligned with move and myth resets).
 export const EPOCH = (() => {
   let t = Date.parse(`${BOARD_START}T00:00:00Z`);
   while (game.gameDay(t) !== BOARD_START) t += 60000;
-  return t + 1000;
+  return t;
 })();
 
 export const KINDS = {
-  quick: { label: 'Quick Flood', daySecs: 36, days: 28, every: 3, seats: 8, about: '28 days in 16 minutes 48 seconds.' },
+  quick: { label: 'Quick Adventure', daySecs: 36, days: 28, every: 3, seats: 8, about: '28 days in 16 minutes 48 seconds.' },
   live: { label: 'Live game', daySecs: Number(process.env.LIVE_DAY_SECS || 75), days: 28, every: 3, seats: 8, about: 'About 35 minutes. A day passes every 75 seconds.' },
-  slow: { label: 'Civilization', daySecs: 86400, days: 28, every: 3, seats: 8, about: 'Four weeks. A day passes every real day, at 6 AM Mountain time.' },
+  slow: { label: 'Civilization', daySecs: 86400, days: 28, every: 3, seats: 8, about: 'Four weeks. Each day lasts 24 hours from the start of the game.' },
 };
 // How long a live board waits for players before computer-run players fill the empty seats.
 export const LIVE_WAIT_MS = 90 * 1000;
@@ -58,9 +59,26 @@ export function nowFor(db, p, real = Date.now()) {
 // How long, in real milliseconds, until the board's next dawn.
 export function nextDawnIn(b, real = Date.now()) {
   if (!b || !b.starts_at) return null;
-  const v = virtualNow(b, real);
-  const sinceDawn = ((v - EPOCH) % DAY + DAY) % DAY;
-  return Math.ceil(((DAY - sinceDawn) * b.day_secs) / 86400);
+  const length = b.day_secs * 1000;
+  const elapsed = Math.floor((real - b.starts_at) / length);
+  if (elapsed >= b.days || b.status === 'done') return null;
+  return b.starts_at + (elapsed + 1) * length - real;
+}
+
+// One deadline for both the HUD and daily plan. Use the day actually
+// settled, so a response crossing dawn cannot silently skip a refresh.
+export function dayClock(b, view, now, serverNow = Date.now()) {
+  if (!view.house || (b && b.status !== 'live')) return null;
+  const day = b ? Math.min(b.days, boardCalendar(b).seasonDay(game.gameDay(now))) : view.dragon.day;
+  const days = b?.days ?? view.dragon.days;
+  const nextAt = b ? b.starts_at + day * b.day_secs * 1000 : game.islandDawn(now);
+  const final = !!b && day === days;
+  return {
+    day, days, serverNow, nextAt, final,
+    floodAt: b ? b.starts_at + days*b.day_secs*1000 : game.islandDawn(now,view.dragon.floodIn),
+    saved: Math.max(0, view.movesLeft - view.movesPerDay),
+    projected: final ? null : Math.min(view.movesMax, view.movesLeft + view.movesPerDay)
+  };
 }
 
 // ---------- joining ----------
@@ -172,8 +190,12 @@ export function join(db, playerId, boardId, house, name, real = Date.now(), code
   db.prepare('UPDATE players SET board_id = ? WHERE id = ?').run(b.id, playerId);
   game.joinHouse(db, playerId, name || me.name, house, EPOCH);
   game.starterCrews(db, playerId, EPOCH);
-  // A newcomer in a live game gets the three short lessons, not the island's long prologue.
-  if (b.day_secs < 3600 && tut.lessonsOf(game.getPlayer(db, playerId).tutorial_step)) {
+  // Do not carry a half-finished task into a different settlement.
+  if (tut.lessonsOf(me.tutorial_step)?.guided) {
+    db.prepare('UPDATE players SET tutorial_step=? WHERE id=?').run(tut.SHORE,playerId);
+  }
+  tut.begin(db, playerId);
+  if (b.day_secs < 3600 && me.tutorial_step > 0 && me.tutorial_step < tut.DONE) {
     db.prepare('UPDATE players SET tutorial_step = ? WHERE id = ?').run(tut.LIVE_BASE, playerId);
   }
   const full = db.prepare('SELECT COUNT(*) AS n FROM players WHERE board_id = ? AND npc = 0').get(b.id).n >= b.seats;
@@ -208,7 +230,7 @@ export function leave(db, playerId, real = Date.now()) {
   resetSeat(db, playerId);
   // Someone who learned in a live game has played a whole one: the island won't teach them from the start again.
   if (!restoreIsland(db, playerId) && game.getPlayer(db, playerId).tutorial_step >= tut.LIVE_BASE) {
-    db.prepare('UPDATE players SET tutorial_step = ? WHERE id = ?').run(tut.DONE, playerId);
+    tut.skip(db, playerId);
   }
   if (b && b.status === 'open' && !people(db, b.id).some((p) => !p.bot)) db.prepare('DELETE FROM boards WHERE id = ?').run(b.id);
   return null;
@@ -226,6 +248,9 @@ export function start(db, boardId, real = Date.now()) {
   }
   priesthood.ensureStrongholds(db, EPOCH, b.id);
   db.prepare(`UPDATE boards SET status = 'live', starts_at = ? WHERE id = ?`).run(real, b.id);
+  if(b.kind==='slow'){
+    for(const bot of people(db,b.id).filter(p=>p.bot))enableWatch(db,bot,EPOCH);
+  }
   return get(db, b.id);
 }
 
