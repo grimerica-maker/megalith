@@ -224,11 +224,24 @@ def pick(ep, video):
                     f"{'Work out the layouts from the frames above.' if want_layout else 'Layouts are already set; leave them out.'}"
                     f"{' It is sound only: use layout full for every Short.' if preset == 'audio' else ''}\n\n"
                     f"TRANSCRIPT (timestamps are hours:minutes:seconds)\n{transcript}"})
-    text = posters.claude([{"role": "user", "content": content}], PICK_RULES)
-    m = re.search(r"\{.*\}", text, re.S)
-    if not m:
-        raise RuntimeError("Claude's answer had no clip list in it.")
-    spec = json.loads(m.group(0))
+    messages = [{"role": "user", "content": content}]
+    text = posters.claude(messages, PICK_RULES)
+    for attempt in range(3):
+        Path(str(video.with_suffix("")) + ".pick-answer.txt").write_text(text, encoding="utf-8")   # kept for a look if it goes wrong
+        m = re.search(r"\{.*\}", text, re.S)
+        try:
+            if not m:
+                raise ValueError("there was no JSON object in it")
+            spec = json.loads(m.group(0))
+            break
+        except ValueError as e:              # json.JSONDecodeError is a ValueError
+            if attempt == 2:
+                raise RuntimeError(f"Claude's clip list wasn't valid JSON after 3 tries ({e}).")
+            # Usually a stray quote mark inside a title. Ask Claude to send it again, corrected; cheap next to a re-read.
+            text = posters.claude(messages + [{"role": "assistant", "content": text}, {"role": "user", "content":
+                    f"That answer isn't valid JSON ({e}). Send the same clip list again as valid JSON only: escape any "
+                    'double quote inside a title or description as \\" (or use single quotes there), and add no other text.'}],
+                    PICK_RULES)
     words = json.loads(p["words"].read_text(encoding="utf-8"))
     _, _, dur = clipper.probe(video)
     clips = []
