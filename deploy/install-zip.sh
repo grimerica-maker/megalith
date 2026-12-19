@@ -12,6 +12,7 @@ drop=$dropdir/90-zip.conf
 grep -qx "DB_FILE=$db" "$cfg" && grep -qx 'PORT=3000' "$cfg" || { echo 'Custom database path or port. Follow DEPLOY.md.'; exit 1; }
 systemctl is-active --quiet "$unit" || { echo 'Start the current service and confirm it works first.'; exit 1; }
 /usr/bin/node -e "require('node:sqlite')" 
+version=$(/usr/bin/node -p "require('./package.json').version")
 stamp=$(date -u +%Y%m%d-%H%M%S)
 dir=/opt/megalith-releases/$stamp
 backup=/var/lib/megalith/releases/$stamp
@@ -58,10 +59,15 @@ systemctl daemon-reload
 systemctl start "$unit"
 healthy=false
 for i in {1..25}; do
-  if curl -fsS --max-time 2 http://127.0.0.1:3000/health 2>/dev/null | grep '"ok":true' >/dev/null && curl -fsS http://127.0.0.1:3000/ | grep 'id="guest"' >/dev/null; then healthy=true; break; fi
+  if curl -fsS --max-time 2 http://127.0.0.1:3000/health 2>/dev/null |
+      grep -Fx "{\"ok\":true,\"version\":\"$version\"}" >/dev/null &&
+      curl -fsS --max-time 4 http://127.0.0.1:3000/ | grep -F 'id="guest"' >/dev/null; then
+    healthy=true
+    break
+  fi
   sleep 1
 done
 "$healthy"
 trap - ERR
-echo "Release active at $dir. Pre-upgrade files at $backup."
+echo "Release $version active at $dir. Pre-upgrade files at $backup."
 if ! grep -Eq '^RESEND_API_KEY=.+' "$cfg"; then echo 'Guest play is available. Configure email before inviting returning players.'; fi
