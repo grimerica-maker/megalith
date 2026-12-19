@@ -569,7 +569,7 @@ export function open(db, playerId, id, now = Date.now()) {
   let s = load(db, playerId, id);
   if (!s) {
     // Setting out costs a move.
-    useMove(db, p, now, 'Setting out takes a move, and you have none left today. New ones come at 6 AM Mountain time.');
+    useMove(db, p, now, 'Setting out takes a move, and you have none left today. Open Today to check the next dawn.');
     s = { scene: exp.start, items: [], flags: {}, done: false };
     save(db, playerId, id, s);
     db.prepare('INSERT INTO events (player_id, at, text) VALUES (?, ?, ?)').run(playerId, now, `You set out for ${exp.title}.`);

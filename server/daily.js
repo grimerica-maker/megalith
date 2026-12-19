@@ -45,7 +45,7 @@ export function answer(db, playerId, given, now = Date.now(), choice = 'balanced
   const r = row(db, playerId, day) || { tries: 0, done: 0 };
   if (expected && expected !== m.id) throw new GameError('A new day has begun. Reopen the myth for the new reading.');
   if (!['balanced','masonry','harvest'].includes(choice)) throw new GameError('Choose one of the three offerings.');
-  if (r.done) throw new GameError('You have finished today\'s myth. A new one comes at 6 AM Mountain time.');
+  if (r.done) throw new GameError('You have finished today\'s myth. A new one comes at the next dawn.');
   const right = myths.check(m, given);
   const tries = r.tries + (right ? 0 : 1);
   const done = right || tries >= myths.MAX_TRIES;

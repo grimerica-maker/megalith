@@ -4,7 +4,7 @@
 import {launchVelocity,battery} from '../public/ballistics.js';
 import {state as civilization} from './civilization.js';
 import {calOf} from './game.js';
-import { planck, buildWorld, applyDamage, burn, recordFrame, savePoses, startHp, STEP, DMG_PER_IMPULSE } from './physics.js';
+import { planck, buildWorld, applyDamage, burn, needsFrame, recordFrame, savePoses, startHp, STEP, DMG_PER_IMPULSE } from './physics.js';
 import { BUILDINGS, PLOT_W, hpOf, protectedFood, storeCap } from './settlement.js';
 import { gameDay, cellsOf, GameError, movesLeft, useMove, MOVES_PER_DAY, settle, rememberFallen, dropFloating, REPAIR_TIMBER } from './game.js';
 import { rng } from './world.js';
@@ -64,7 +64,7 @@ export function powerFor(angle, tx, ty, wind) {
 // Fire one shot into the world and record what happens.
 function simulateShot(level, state, shot, wind, record) {
   const { world, bodies } = buildWorld(level, state.destroyed, state.poses);
-  const ctx = { world, bodies, state, level, record, fireTimer: 0 };
+  const ctx = { world, bodies, state, level, record, fireTimer: 0, siege: true };
   const hp = state.hp;
   const ammo = AMMO[shot.ammo];
   const { vx, vy } = launchVelocity(shot.angle, shot.power);
@@ -80,6 +80,12 @@ function simulateShot(level, state, shot, wind, record) {
     if (touched || (contact.getFixtureA().getBody()!==proj && contact.getFixtureB().getBody()!==proj)) return;
     const {x,y}=proj.getPosition();
     touched=[x,y];
+    if(record){
+      const a=contact.getFixtureA().getBody(),b=contact.getFixtureB().getBody();
+      const other=(a===proj?b:a).getUserData();
+      const v=proj.getLinearVelocity();
+      record.impact={id:other?.kind==='cell'?other.id:null,speed:Math.round(v.length()*10)/10};
+    }
     ignited=shot.ammo==='firepot';
   });
   // Resting weight produces support impulses on every tick. Only closing impacts may damage masonry.
@@ -141,12 +147,17 @@ function simulateShot(level, state, shot, wind, record) {
     burn(ctx, hits);
     applyDamage(ctx, step, hits.splice(0));
     if (proj.getPosition().y < -3 || proj.getPosition().x > PLOT_W + 30) proj.setActive(false);
-    recordFrame(ctx, step, proj.isActive() ? [['p', proj]] : []);
+    if (needsFrame(ctx, step)) recordFrame(ctx, step, proj.isActive() ? [['p', proj]] : []);
 
     const moving = [...bodies.values()].some((b) => b.isAwake() && b.getLinearVelocity().length() > 0.05);
     const projMoving = proj.isActive() && proj.getLinearVelocity().length() > 0.2;
     quietSteps = !moving && !projMoving && !state.burning.size ? quietSteps + 1 : 0;
     if (step > 60 && quietSteps > 30) break;
+  }
+  // A break on either unsampled tick after the final frame must still play.
+  if(record && record.events.length && record.events.at(-1)[0]>record.frames.at(-1)[0]){
+    const tick=record.events.at(-1)[0];
+    record.frames.push([tick,[],[...state.burning]]);
   }
   // Remember where everything came to rest, for the next shot.
   savePoses(ctx);
@@ -180,7 +191,9 @@ export function simulate(level, shots, seed, recordAll = false) {
   });
   const poses = Object.fromEntries([...state.poses].map(([id, p]) => [id, [Math.round(p.x * 100) / 100, Math.round(p.y * 100) / 100, Math.round(p.a * 100) / 100]]));
   const wear = Object.fromEntries(Object.entries(state.wear).filter(([id]) => !state.destroyed.has(Number(id))));
-  return { destroyed: [...state.destroyed], catapultHp: Math.max(0, catapultHp), wind, records, poses, wear };
+  const integrity=Object.fromEntries(level.cells.filter(c=>!state.destroyed.has(c.id))
+    .map(({id})=>[id,Number.isFinite(hp[id])?Math.max(1,Math.round(100*hp[id]/state.hp0[id])):null]));
+  return { integrity, destroyed: [...state.destroyed], catapultHp: Math.max(0, catapultHp), wind, records, poses, wear };
 }
 
 // ---------- the rules around a raid ----------
@@ -269,6 +282,11 @@ export function view(db, raidId, playerId, replay = false) {
   const raid = loadRaid(db, raidId);
   if (playerId !== raid.attacker_id && playerId !== raid.defender_id) fail('That raid isn\'t yours to see.');
   const sim = simulate(raid.level, raid.shots, raid.seed, replay);
+  return describeRaid(db, raid, sim, replay);
+}
+
+// Use the simulation from this request only. Read balances after spending ore or awarding loot.
+function describeRaid(db, raid, sim, replay = false) {
   const defender = getPlayer(db, raid.defender_id);
   const attacker = getPlayer(db, raid.attacker_id);
   return {
@@ -278,7 +296,7 @@ export function view(db, raidId, playerId, replay = false) {
     level: publicLevel(raid.level), catapult: CATAPULT, ammo: AMMO,
     shotsFired: raid.shots.length, nextAmmo: SHOTS[raid.shots.length] || null, shotsTotal: SHOTS.length, order: SHOTS,
     ore: Math.floor(attacker.ore), boltOre: BOLT_ORE,
-    destroyed: sim.destroyed, poses: sim.poses, wear: sim.wear, catapultHp: sim.catapultHp, catapultMaxHp: CATAPULT.hp,
+    integrity: sim.integrity, destroyed: sim.destroyed, poses: sim.poses, wear: sim.wear, catapultHp: sim.catapultHp, catapultMaxHp: CATAPULT.hp,
     records: replay ? sim.records : [], result: raid.result,
   };
 }
@@ -298,18 +316,25 @@ export function shoot(db, raidId, attackerId, angle, power, now = Date.now(), { 
   db.prepare('UPDATE raids SET shots = ? WHERE id = ?').run(JSON.stringify(raid.shots), raid.id);
   const sim = simulate(raid.level, raid.shots, raid.seed);
   const over = raid.shots.length >= SHOTS.length || sim.catapultHp <= 0;
-  if (over) finish(db, raid.id, attackerId, now);
-  const v = view(db, raid.id, attackerId);
+  if (over) completeRaid(db, raid, sim, now);
+  const v = describeRaid(db, raid, sim);
   v.shot = sim.records[0];
   return v;
 }
 
 // End the raid: work out the loot and make the damage stick.
-export function finish(db, raidId, attackerId, now = Date.now()) {
+export function finish(db, raidId, attackerId, now = Date.now(), { withView = false } = {}) {
   const raid = loadRaid(db, raidId);
   if (raid.attacker_id !== attackerId) fail('That raid isn\'t yours.');
-  if (raid.status !== 'live') return raid.result;
+  if (raid.status !== 'live' && !withView) return raid.result;
   const sim = simulate(raid.level, raid.shots, raid.seed);
+  if (raid.status === 'live') completeRaid(db, raid, sim, now);
+  return withView ? describeRaid(db, raid, sim) : raid.result;
+}
+
+// Only called with an authorized live raid and the exact shots persisted for it.
+function completeRaid(db, raid, sim, now) {
+  const attackerId = raid.attacker_id;
   const destroyed = new Set(sim.destroyed);
   const lost = raid.level.cells.filter((c) => destroyed.has(c.id));
   const bannerDown = lost.some((c) => c.kind === 'banner');
@@ -365,7 +390,8 @@ export function finish(db, raidId, attackerId, now = Date.now()) {
     : `You raided ${defender.name}: ${buildingsLost.length} buildings down${bannerDown ? ', banner toppled' : ''}. Loot: ${lootText}.` +
     (secret ? ` In the inner room you found a sealed text: "${secret.title}". It is in your Codex, with 3 orichalcum.` : ''));
   if (!defender.npc) log.run(raid.defender_id, now, `${attacker.name} raided your settlement: ${buildingsLost.length} buildings lost${bannerDown ? ', your banner fell and your villagers fled their work' : ''}. ${wrecked ? `Your defenders wrecked their catapult: they took nothing and left behind ${RAID_COST.timber} timber and ${RAID_COST.food} food, now yours` : `They took ${lootText}`}.${buildingsLost.length ? ` What fell can be put back for ${REPAIR_TIMBER} timber each in your Settlement.` : ''} [replay:${raid.id}]`);
-  return result;
+  raid.result = result;
+  raid.status = 'done';
 }
 
 // Everyone you might raid in your game (or on the island): the Priesthood's strongholds and the settlements of the

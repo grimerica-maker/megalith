@@ -40,7 +40,7 @@ export function compose(db, playerId, baseUrl, now = Date.now()) {
   if (v.idle > 0) lines.push(`${v.idle} of your villagers ${v.idle === 1 ? 'is' : 'are'} standing idle.`);
   const raids = db.prepare('SELECT COUNT(*) AS n FROM raids WHERE defender_id = ? AND created_at > ?').get(playerId, now - 86400000).n;
   if (raids) lines.push(`You were raided ${raids === 1 ? 'once' : `${raids} times`} since yesterday.`);
-  lines.push('You have 3 fresh moves.');
+  lines.push(`You have ${v.movesLeft} moves available. Each dawn brings up to 3 fresh moves, with room for ${v.movesMax} in total.`);
   const subject = myth && !myth.done ? `Megalith: today's myth, "${myth.myth.title}"` : 'Megalith: your moves are back';
   const text = `${p.name || 'Apprentice'},\n\n${lines.map((l) => `- ${l}`).join('\n')}\n\nPlay: ${baseUrl}\n\n` +
     `Stop these emails: ${baseUrl}/unsubscribe?t=${p.remind_token}`;
