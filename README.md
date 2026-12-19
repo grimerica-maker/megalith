@@ -1,42 +1,46 @@
-> **ZIP release 0.5.0-alpha.7 · Island guide** Read [DEPLOY.md](DEPLOY.md) first. The old GitHub installer below installs a different build.
+# Megalith · Before the Flood
 
-# Megalith: Before the Flood
+**0.7.0-alpha.6 · Checkpoint 6 of 9**  
+A multiplayer island strategy game. Found a settlement, guide your House through 28 days, and find out what survives the Great Flood.
 
-A shared-island browser game. A comet called the Dragon returns every 13,000 years; players decode
-ancient texts, gather, build and fortify before the Great Flood ends the season.
+In Civilization, tap the local forecast beside the comet bar to open Island watch. Select a day, check the risk and decide whether to prepare.
+Open Council → Treaties to check the House megalith, contribute stone, form alliances and negotiate trades once you reach a fishing village.
+Choose Council → Voyages for the four island routes. Gold diamonds mark optional discoveries. Return to a visited island for free to fill the ship’s log.
+With Guide on, tap a fortress building to set your aim. Press Fire to launch.
+Open Settlement → Visit village to follow workers, check production and manage crews.
+After First Landfall, choose a goal and use Today → First steps to return. The checklist is optional. See CHECKPOINT.md for the current pause point.
+In a 28-day Civilization game, finish or skip First Landfall and select the **Week** button on the map. Four chapters guide the settlement from its first home to the final Flood rehearsal. Each week has three objectives you can check at any point.
 
-This is the first build piece of the prototype:
+Open **Today** or press **T** to see the next dawn, move bank, upcoming danger and actions you can afford. Civilization days last 24 hours from the start of the game.
 
-- One island with four House regions (Atlas, Gadeirus, Mneseus, Azaes), identical land for each House
-- Email sign-in links, no passwords
-- 3 moves a day, reset at 6 AM Mountain time for everyone
-- Villagers: start with 3, recruit more with food, each one costing more
-- Gathering: send villagers to a tile; they keep working while you're away
-- Fortify (a move) and free plot building with materials
-- A "while you were away" report and live map updates
+## Start here
 
-## Run it locally
+- [Deploy or upgrade](DEPLOY.md) covers backups, the standard Ubuntu service, custom hosting and rollback. Use the ZIP installer for an existing standard installation. The legacy GitHub installer fetches a different build.
+- [Gameplay guide](GAMEPLAY.md) explains raids, village progression, sea routes, ancestors and the Flood.
+- [v0.6 playtest](PLAYTEST.md) covers season balance and final Flood guidance.
+- [Release checks](RELEASE-CHECKS.md) records the v0.5 baseline.
+- [Checkpoint record](CHECKPOINT.md) tracks the current milestone.
+- [Performance](PERFORMANCE.md) includes reproducible benchmarks.
+- [Proposed v0.6 roadmap](ROADMAP-0.6.md) prioritizes follow-up work.
 
-```
-npm install
-npm run dev      # http://localhost:3000, sign-in links shown on screen
+## Run a local trial
+
+Use Node 22.13 or newer and npm. Extract the archive in a new directory. Open a terminal in the extracted megalith directory and use a fresh database path for local play.
+
+```bash
+npm ci --ignore-scripts
 npm test
+DB_FILE="$PWD/trial.db" npm run dev
 ```
 
-## Put it on a server
+Open http://localhost:3000 and try First Dawn or Start your adventure. Development mode can show email sign-in links on screen. Use it only on an isolated development machine. Stop the server with Ctrl+C.
 
-On a fresh Ubuntu 24.04 droplet, as root:
+To run only the release checks against a disposable server, use the following command after installing dependencies.
 
+```bash
+node --no-warnings --test test/release.test.js
 ```
-curl -fsSL https://raw.githubusercontent.com/grimerica-maker/megalith/main/deploy/setup.sh | bash
-```
 
-Run the same command again to update. Settings are in `/etc/megalith.env`.
-Set `RESEND_API_KEY` and remove `DEV=1` to send real sign-in emails.
+## Release contents
 
-
-## Updates
-
-After the first setup, the server checks GitHub every 5 minutes (`megalith-update.timer`) and,
-if `main` has new commits, pulls them, installs packages and restarts the game. To update by hand
-instead: `bash /opt/megalith/deploy/setup.sh`. To see update history: `journalctl -u megalith-update`.
+The archive includes the server, browser client, art, sound, tests, deployment scripts, dependency lockfile and documentation. The separate comparison gallery is for review. Keep it outside the web server. See [credits](CREDITS.md) and the audio licence in public/assets.

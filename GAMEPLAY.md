@@ -1,3 +1,105 @@
+# Island watch · 0.7.0-alpha.6
+
+In Civilization, finish or skip First Landfall. Open the forecast beside the comet bar. Select any upcoming day to see the risk at your current settlement. You can spend 3 stone or timber for protection before that dawn, without spending a move. Preparation applies only to the selected local hazard. Check the comet bar separately for House disasters and the Great Flood.
+
+- A volcanic eruption spoils up to 8 timber above a reserve of 5. Cover the woodpile with stone.
+- Drought costs up to 12 food above a reserve of 20. Line a cistern with stone. A seed vault protects all food. A granary cuts the maximum loss in half for either drought or ash.
+- A coastal storm halves fishing yields and reduces first-landing supplies by 4 for the day. Rig storm sails with timber or wait until dawn. Bonus cargo, relics and free revisits are unaffected.
+- A local earthquake can drop the highest exposed unstable block. Widen its row, brace loose stone walls, or spend timber on temporary supports. Protected buildings stay safe.
+
+Reopen a past forecast to review the result. Recover lost supplies by assigning crews or trading. Open Settlement to repair a fallen block for 3 timber within the usual repair window, or build on its spot. Completed recovery goals stay checked.
+
+# Treaties · 0.7.0-alpha.5
+
+Open Council → Treaties in a game with other players. At stage II choose New trade, then offer 1–30 stone, food or timber for 1–30 of another resource. Check the projected balances before sending. The recipient can accept, decline or propose a counteroffer. Supplies stay available until acceptance. Both towns need sufficient stock and storage when the deal closes. Trading costs no moves.
+
+Accept an alliance to prevent raids between the two settlements. Either side can end it. Housemates already share protection. Under Contribute a stone, compare the one-move haul with the daily work party. Each successful delivery brings your House closer to its next bonus.
+
+# Island discoveries · 0.7.0-alpha.4
+
+Learn Sailing in Council at stage II. Open Voyages to select a coast. A scout spends one move to reveal the chart. Sailing through mist is free. Visit gold diamonds along the way. Each island has two sites. Reach the harbour and choose Land to spend one move and collect your relic and supplies. Return to Voyages for the ship’s log.
+
+Missed a site? Revisit and choose Save log after reaching the harbour. Repeats award no additional supplies or relics. Logs last for this season. Previously earned artifacts remain in your collection.
+
+# Raid controls · 0.7.0-alpha.3
+
+With Guide on, tap a building in the main scene or the enlarged stronghold. The aim uses the current angle as a preference. The highlighted building is the likely first contact. Cover can stop a shot. Raise the angle and tap again to try a higher arc. Fire launches the shot. Check the percentage left before deciding whether to repeat or change targets. The red markers indicate the towers preparing to fire.
+
+# Living settlements · 0.7.0-alpha.2
+
+Choose Settlement → Visit village. Select a villager or crew to follow their route. Press the same crew again to switch workers. Overview restores the full scene. Manage crews opens Gather.
+
+Rates describe the whole village when you opened the view. Food includes meals. The depicted trips illustrate work and never grant extra supplies. Reduced motion shows the workers at their posts.
+
+# First steps · 0.7.0-alpha.1
+
+After claiming the First Landfall reward, pick a goal or explore freely. Reopen the checklist from Today. Recruiting immediately spends the displayed food. Building lets you choose a site. Sailing opens Council for you to confirm the research. No goal needs a move when you have the supplies. Completed goals stay checked on this browser for the season.
+
+# Final preparations · 0.6.0-alpha.9
+
+When the Great Flood is next, Today and Next put affordable defences first. Check Today for the number of missing blocks across all required columns. Build adds one block. Use Settlement for a larger wall plan. Rehearsals are free.
+
+# Generational continuity · 0.6.0-alpha.8
+
+Use the same account after a Flood. Under Council → Ancestors, browse the latest twelve earlier generations. Match a previous settlement’s size, review lost knowledge or choose Find monument to begin an excavation. Reviewing records is free. Excavation costs, limits and rewards are unchanged. Earlier saves have no survivor counts on their monuments.
+
+# Signs in the sky · 0.6.0-alpha.7
+
+After First Landfall, the Civilization map shifts from a pale comet to golden swells, copper skies and finally windblown ash. Open Week for a description. These signs follow the settled day. Use the forecast for actual hazards. Reduced motion freezes the new effects.
+
+# Between moves · 0.6.0-alpha.6
+
+After First Landfall, open Today or Actions → Harbour. Match six monument pairs or practise a crossing, even without Sailing. Fewer turns or commands give better scores. Daily boards change at game dawn. Scores stay in this browser when storage is available. Practice awards no supplies and does not count as a real landing. Walk through town or rehearse the Flood to review your actual settlement. The clock continues throughout.
+
+# Civilization and economy · 0.6.0-alpha.5
+
+Open Council → City and select any landmark to see its requirements and discoveries. Stages are permanent within a settlement. Banners and ruins do not count. Stage IV needs nine blocks including a temple or observatory. Stage V needs fourteen, a standing temple or observatory and three great stones hauled.
+
+The stores forecast covers 24 game hours from now. It uses rounded balances, current crews, food consumption and storage limits. Spending, raids and disasters can change the result. Gather changes staffing. Build opens construction. Research shows the full cost and the next unmet requirement.
+
+# The four chapters · 0.6.0-alpha.4
+
+In **Build a Civilization**, finish or skip First Landfall. Tap **Week** on the map or **Chapters** in Today. Each week lasts seven game days. The clock starts when the board starts, and each day lasts 24 hours. Check the date in the guide to see when the next week starts in your local time.
+
+| Days | Chapter | What to work on |
+|---|---|---|
+| 1–7 | Settle · First hearths | Build a home, grow to five villagers and keep food, timber and stone crews working. |
+| 8–14 | Explore · Beyond the bay | Learn Sailing in the Council, land on an offshore island and collect three lore fragments. Scouting alone does not count as a landing. |
+| 15–21 | Fortify · Stone and shield | Raise a watchtower, haul three great stones and build two adjacent sea wall columns at least four blocks high on the sea side. |
+| 22–28 | Survive · The last tide | Build a shelter and a seed vault. Meet the final wave target, then use **Test the Flood** to watch a rehearsal. |
+
+The guide counts what your settlement has now. You can build early, finish an objective later and repair damage. An empty crew site needs workers again. A tall wall in the first column cannot make up for a gap in the second. Your House’s stone ring lowers the final wall target from three columns of six to two columns of five. Only the actual Flood determines the result.
+
+Switching chapters never changes the date, pays a reward or spends a move. Use the buttons beside objectives to reach the appropriate controls. **Hire** immediately recruits one villager for the displayed food price. Standard costs still apply when you build, research or travel. Claim existing goal rewards in **Goals**. Chapter progress is optional and does not unlock or limit any activity. The guide applies only to the 28-day Civilization game.
+
+# Today · 0.6.0-alpha.3
+
+Tap **Today** above the map or press **T**. The top of the plan shows the game day and the next reset. In longer games you also see the local time of dawn and the Flood date. The warning below it describes the next hazard. If the introduction is still in progress, choose **Resume** to return to the lesson.
+
+| Game | Day length | When to come back |
+|---|---|---|
+| Quick Adventure | 36 seconds | Stay for a short game. Check the countdown as you play. |
+| Live game | 75 seconds by default | Watch the board clock. Hosts can configure the duration. |
+| Civilization | 24 hours | Each day begins a multiple of 24 hours after the board starts. The game ends after 28 days. |
+| Shared island | One local day in Edmonton | Dawn is 6 AM Mountain time. A new season starts after 84 days. |
+
+You start with three moves. Every dawn adds three up to six in total, even if you never spent your first move. For example, spend one today and two carry over. At dawn you will have five. The extra diamonds beyond the first three show banked moves. At six, you can spend three and still be full at the next dawn. On the last day of a 28-day game the Flood ends the game and unused moves expire.
+
+Pick the suggested action or scroll for alternatives. **No move** actions can still cost supplies. Hire spends food and Build on the sea wall spends stone immediately. Open takes you to the relevant panel. Find locates a site before you commit. Starting a new work site costs one move. Restaffing a site you already opened costs none. If you are out of moves, try the myth, test your defences or adjust crews.
+
+# First Landfall · 0.6.0-alpha.2
+
+Start a fresh guest settlement through Start your adventure. Quick Adventure starts immediately with computer players. Build a Civilization runs for 28 real days. Hosts can start the board early. The clock keeps running during lessons.
+
+1. Tap **Place a home** and choose a gold square inland. The home costs 2 stone and 4 timber. Coastal space stays clear for later walls.
+2. Recruit a fourth villager for 10 food.
+3. Choose an existing crew. The worker joins it immediately and produces more supplies over time.
+4. Match the tablet symbols to the Keeper’s words. You can retry. Slow games and the shared island retain the original tablet bonus of 5 stone and 10 food.
+5. Choose **Test before building** for a risk-free preview. A two-block wall costs 8 stone from an empty shoreline. Build it and repeat the test. Only the construction is permanent. The practice wave has its own height and does not predict the final Flood.
+6. Collect the existing first-home reward of 8 stone and 4 timber if still available. Watch the Next bar for a task and the warning strip for your next actual disaster.
+
+These steps use no strategic moves. Skip guide leaves existing changes in place. If you close the tab, return on the same account and choose Continue. The guide resumes at the current task while the world continues to advance.
+
 # Island guide · 0.5.0-alpha.7
 
 Choose **First Dawn** before signing in. Try the inland tower and the coastal wall to compare their recorded losses. The comparison resets on page reload.
@@ -120,11 +222,11 @@ First Dawn is a short practice exercise. Read the water marks, choose a defence 
 | Mode | Pace | When to choose it |
 |---|---|---|
 | Civilization | 28 real days | Daily planning with friends |
-| Quick Flood | 28 turns of 36 seconds | A 16 minute 48 second match |
+| Quick Adventure | 28 turns of 36 seconds | A 16 minute 48 second match |
 | Live | 28 turns of 75 seconds by default | A longer session for exploring and raiding |
 | The Great Cycle | Shared 84-day seasons | A settlement that carries on across Floods |
 
-The host can start early with computer players. Quick Flood waits up to 30 seconds for public games. Public Live games wait up to 90 seconds. Private timed games allow five minutes for invitations. Civilization allows a day. Full games start immediately. Automatic matching now respects the selected House.
+The host can start early with computer players. Quick Adventure waits up to 30 seconds for public games. Public Live games wait up to 90 seconds. Private timed games allow five minutes for invitations. Civilization allows a day. Full games start immediately. Automatic matching now respects the selected House.
 
 ## Decisions that matter
 
