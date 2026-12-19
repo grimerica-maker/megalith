@@ -17,6 +17,7 @@ DEFAULT_LAYOUTS = {            # boxes are [x, y, w, h] as fractions of the sour
     "screen": [0.0, 0.0, 0.75, 1.0],
     "cam":    [0.75, 0.0, 0.25, 0.5],
 }
+MAX_LONG_H = None   # set by the server: long cuts from a taller video are scaled down to this height
 FOLDERS = {"short": "shorts", "ehlist": "ehlist", "highlight": "highlights"}
 
 
@@ -265,7 +266,7 @@ def render(video):
                     graph += ";[v0]null[v]"
                 mid = ["-filter_complex", graph, "-map", "[v]", "-map", "0:a:0?"]
             elif sw:
-                mid = ["-map", "0:v:0", "-map", "0:a:0?"]
+                mid = ["-map", "0:v:0", "-map", "0:a:0?"] + (["-vf", f"scale=-2:{MAX_LONG_H}"] if MAX_LONG_H and sh > MAX_LONG_H else [])
             else:   # a sound-only episode: a landscape waveform video for the cuts and highlights
                 mid = ["-filter_complex", audio_graph(1280, 720, end - start, 360) + ";[v0]null[v]",
                        "-map", "[v]", "-map", "0:a:0"]

@@ -35,6 +35,9 @@ PRESET_BOXES = {
     "grid3": {"left": [0.0, 0.0, 0.333, 1.0], "right": [0.667, 0.0, 0.333, 1.0], "screen": [0.333, 0.0, 0.334, 1.0],
               "cam": [0.0, 0.0, 0.333, 1.0]},
 }
+MAX_PICKUPS = 3
+CHUNK_SECS = 600      # the sound is transcribed ten minutes at a time, so a long episode never needs more memory than a short one
+SR = 16000
 _wake = threading.Event()
 
 
@@ -53,8 +56,15 @@ def episode_dir(eid):
 # ------------------------------------------------------------------ the worker
 def worker():
     clipper.FFMPEG, clipper.FFPROBE = clipper.find_tool("ffmpeg"), clipper.find_tool("ffprobe")
+    clipper.MAX_LONG_H = 1080                # long cuts from a 4K episode come out at 1080p: 4K is too slow on this server
     for e in store.q("SELECT id FROM episodes WHERE status IN ('transcribing', 'picking', 'cutting')"):
-        store.set_episode(e["id"], status="queued", note="Picked up again after a restart.")
+        n = store.get(f"pickups_{e['id']}", 0) + 1
+        store.put(f"pickups_{e['id']}", n)
+        if n > MAX_PICKUPS:                   # it keeps dying on this episode: stop instead of trying forever
+            store.set_episode(e["id"], status="failed", note=f"Stopped: Clip Studio restarted {n - 1} times while working on this "
+                              "episode (most likely the server ran out of memory). Press Try again to carry on from where it got to.")
+        else:
+            store.set_episode(e["id"], status="queued", note="Picked up again after a restart. It carries on where it stopped.")
     while True:
         ep = store.one("SELECT * FROM episodes WHERE status = 'queued' ORDER BY id LIMIT 1")
         if not ep:
@@ -63,7 +73,8 @@ def worker():
             continue
         try:
             process(ep)
-        except Exception as e:
+            store.put(f"pickups_{ep['id']}", 0)
+        except (Exception, SystemExit) as e:
             log("episode", ep["id"], "failed:", traceback.format_exc())
             store.set_episode(ep["id"], status="failed", note=str(e)[:500])
 
@@ -74,7 +85,7 @@ def process(ep):
     if not p["words"].exists():
         store.set_episode(ep["id"], status="transcribing", note="Writing down every word. About as long as the episode itself on this server.")
         model = store.get("whisper_model", "small.en")
-        transcribe(video, model)
+        transcribe(video, model, ep["id"])
     store.set_episode(ep["id"], status="picking", note="Claude is reading the transcript and picking the clips.")
     if not p["clips"].exists():
         spec = pick(ep, video)
@@ -92,13 +103,58 @@ def process(ep):
     store.set_episode(ep["id"], status="review", note="Clips are ready for your OK.")
 
 
-def transcribe(video, model):
-    """Like clipper.transcribe, but on this server's processor with the chosen model."""
+def transcribe(video, model, eid=None):
+    """Like clipper.transcribe, but on this server's processor and in ten-minute pieces.
+
+    The whole episode's sound at once needs well over 2 GB for a 90-minute episode (the sound itself plus the
+    transcriber's working copies), more than this server has. So the sound is written to a file on disk once, and
+    the transcriber reads it a piece at a time. Each finished piece is saved, so a restart carries on where it stopped.
+    """
+    import numpy as np
     w, h, dur = clipper.probe(video)
-    Model = clipper._whisper()
-    audio = clipper.load_audio(video)
-    threads = max(1, (os.cpu_count() or 1))
-    words, lines = clipper._do_transcribe(lambda *a, **k: Model(*a, **k, cpu_threads=threads), audio, "cpu", model, "int8", dur)
+    base = str(video.with_suffix(""))
+    raw, parts = Path(base + ".sound16k.raw"), Path(base + ".pieces")
+    parts.mkdir(exist_ok=True)
+
+    def note(text):
+        if eid is not None:
+            store.set_episode(eid, note=text)
+
+    if not raw.exists():
+        note("Reading the sound out of the video.")
+        tmp = Path(base + ".sound16k.tmp")
+        clipper.run([clipper.FFMPEG, "-nostdin", "-y", "-v", "error", "-i", str(video), "-vn", "-ac", "1", "-ar", str(SR),
+                     "-f", "s16le", str(tmp)])
+        tmp.rename(raw)
+    pcm = np.memmap(raw, np.int16, "r")
+    cuts = piece_bounds(pcm)
+    total = len(cuts) - 1
+    m = None
+    words, lines, last_text = [], [], ""
+    for i in range(total):
+        a, b = cuts[i], cuts[i + 1]
+        piece = parts / f"{i:03d}.json"
+        if not piece.exists():
+            note(f"Writing down every word: piece {i + 1} of {total} ({int(100 * i / total)}% done). "
+                 f"About as long as the episode itself on this server.")
+            if m is None:
+                m = clipper._whisper()(model, device="cpu", compute_type="int8", cpu_threads=max(1, os.cpu_count() or 1))
+            audio = np.asarray(pcm[a:b], dtype=np.float32) / 32768.0
+            off = a / SR
+            segs, _ = m.transcribe(audio, word_timestamps=True, vad_filter=True, language="en",
+                                   initial_prompt=last_text[-200:] or None)
+            pw, pl = [], []
+            for sg in segs:
+                pl.append(f"[{clipper.stamp(off + sg.start)}] {sg.text.strip()}")
+                for x in sg.words or []:
+                    pw.append({"w": x.word.strip(), "s": round(off + x.start, 2), "e": round(off + x.end, 2)})
+            del audio
+            piece.write_text(json.dumps({"words": pw, "lines": pl}), encoding="utf-8")
+        d = json.loads(piece.read_text(encoding="utf-8"))
+        words += d["words"]
+        lines += d["lines"]
+        last_text = " ".join(x["w"] for x in d["words"][-40:])
+    del pcm
     p = clipper.paths(video)
     p["words"].write_text(json.dumps(words), encoding="utf-8")
     size = f"{w}x{h}" if w else "audio only"
@@ -106,6 +162,23 @@ def transcribe(video, model):
     for i, frac in enumerate((0.15, 0.5, 0.85) if w else (), 1):
         clipper.run([clipper.FFMPEG, "-y", "-ss", str(dur * frac), "-i", str(video), "-frames:v", "1", "-vf", "scale=960:-2",
                      str(video.with_suffix("")) + f".frame{i}.jpg"], check=False)
+    raw.unlink(missing_ok=True)
+    shutil.rmtree(parts, ignore_errors=True)
+
+
+def piece_bounds(pcm):
+    """Where to cut the sound into pieces: about every ten minutes, at the quietest moment within 8 seconds either side,
+    so a cut doesn't land in the middle of a word."""
+    import numpy as np
+    n, step, win, frame = len(pcm), CHUNK_SECS * SR, 8 * SR, SR // 5
+    cuts = [0]
+    while n - cuts[-1] > step + 2 * win:
+        aim = cuts[-1] + step
+        seg = np.asarray(pcm[aim - win:aim + win], dtype=np.float32)
+        loud = np.sqrt((seg[: len(seg) // frame * frame].reshape(-1, frame) ** 2).mean(axis=1))
+        cuts.append(aim - win + int(loud.argmin()) * frame + frame // 2)
+    cuts.append(n)
+    return cuts
 
 
 PICK_RULES = """You pick clips from one episode of Darren Grimes's podcast for his channels. Darren co-hosts with Graham Dunlop.

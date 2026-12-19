@@ -4,6 +4,7 @@ import hmac
 import html
 import os
 import secrets
+import shutil
 import threading
 import time
 from pathlib import Path
@@ -465,6 +466,9 @@ def home():
     if not store.get("routing") and not accounts():
         return go("/setup")
     eps = store.q("SELECT * FROM episodes ORDER BY id DESC LIMIT 40")
+    for e in eps:
+        if e["status"] == "uploading" and _stalled(e):
+            e["note"] = _stalled(e)
     rows = "".join(f"""<tr><td><a href="/episode/{e['id']}">{E(e['title'])}</a><br><small>{E(pipeline.KINDS.get(e['kind'], e['kind']))}</small></td>
 <td><span class="{'bad' if e['status'] == 'failed' else 'ok' if e['status'] in ('review', 'done') else ''}">{STATUS_WORDS.get(e['status'], e['status'])}</span><br><small>{E(e['note'])}</small></td>
 <td><small>{when(e['created_at'])}</small></td></tr>""" for e in eps)
@@ -474,6 +478,20 @@ def home():
 <p class="muted">{free:.0f} GB free on the server.</p>
 <script>if([...document.querySelectorAll('td span')].some(s=>!/Ready|sorted|Stopped/.test(s.textContent)))setTimeout(()=>location.reload(),20000)</script>"""
     return page("Episodes", body, "home")
+
+
+def _stalled(ep):
+    """For an upload nothing has arrived for in an hour: what to tell Darren. Empty while it's still coming in."""
+    f = Path(ep["file"]) if ep["file"] else None
+    have = f.stat().st_size if f and f.exists() else 0
+    last = f.stat().st_mtime if f and f.exists() else ep["created_at"]
+    if time.time() - last < 3600:
+        return ""
+    return (f"Stopped partway ({have / 1e9:.1f} of {ep['size'] / 1e9:.1f} GB). Pick the same file on the Upload page "
+            "to carry on, or open it to delete it.")
+
+
+DELETABLE = ("uploading", "queued", "failed")
 
 
 @app.get("/upload")
@@ -586,14 +604,27 @@ def episode(eid: int):
     waiting = sum(1 for c in clips if c["status"] == "review")
     body = f"""<h1>{E(ep['title'])}</h1><div class="card"><b>{STATUS_WORDS.get(ep['status'], ep['status'])}</b> · <span class="muted">{E(ep['note'])}</span>
 {'<form method="post" action="/episode/' + str(eid) + '/retry"><button class="ghost">Try again</button></form>' if ep['status'] == 'failed' else ''}
+{f'<form method="post" action="/episode/{eid}/delete" style="margin-top:10px"><label style="display:inline-block;margin-right:12px"><input type="checkbox" name="sure" value="1" required style="width:auto"> Yes, delete this episode and its file from the server</label><button class="ghost">Delete</button></form>' if ep['status'] in DELETABLE else ''}
 {f'<form method="post" action="/episode/{eid}/approve-all"><button>Approve all {waiting} with the ticked accounts</button></form>' if waiting else ''}</div>
 <div class="clips">{"".join(clip_card(c) for c in clips)}</div>
 {'<script>setTimeout(()=>location.reload(),20000)</script>' if ep['status'] in ('uploading', 'queued', 'transcribing', 'picking', 'cutting') else ''}"""
     return page(ep["title"], body, "home")
 
 
+@app.post("/episode/{eid}/delete")
+def episode_delete(eid: int, sure: str = Form("")):
+    ep = store.one("SELECT * FROM episodes WHERE id = ?", eid)
+    if not ep or sure != "1" or ep["status"] not in DELETABLE:
+        return go(f"/episode/{eid}")
+    shutil.rmtree(pipeline.episode_dir(eid), ignore_errors=True)
+    store.run("DELETE FROM clips WHERE episode_id = ?", eid)
+    store.run("DELETE FROM episodes WHERE id = ?", eid)
+    return go("/")
+
+
 @app.post("/episode/{eid}/retry")
 def episode_retry(eid: int):
+    store.put(f"pickups_{eid}", 0)
     store.set_episode(eid, status="queued", note="Trying again.")
     pipeline.wake()
     return go(f"/episode/{eid}")
