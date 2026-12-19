@@ -1,3 +1,23 @@
+# Civilization raids · 0.7.0-alpha.9
+
+During days 1 and 2, build a home and staff your trades. The Priesthood is available from day 1. A normal raid costs one move, 15 timber and 10 food. A home needs 4 timber and 2 stone. Today shows the remaining cost of any blocked action.
+
+From day 3 each village can receive one new rival raid per game day, including attacks by computer players. A launch counts even if the attacker retreats. A raid already underway can finish. The limit resets at the next board dawn. Peaceful mode and alliances still apply. Quick Adventure, Live and shared-island protection rules are unchanged.
+
+# Island view · 0.7.0-alpha.8a
+
+Tap ⛶ beside the zoom controls for a full island view. On a phone, tap the area you want to inspect to zoom in, then select a tile. The hut centres your settlement. The diamond toggles the minimap. Looking around is free. The sun, moon and clouds are visual cues. Today still shows the actual time until dawn.
+
+# Dynasties and inheritance · 0.7.0-alpha.7
+
+Open Council → Ancestors → Plan your legacy. Name your monument and choose a predecessor. Choosing an older ruler starts a branch. The name, branch, priority tablets and sealed artifact are private. Saving or revising a plan is free until the Flood.
+
+Select one technology you have researched, or two if you know Underground archive. Eligible selections take priority when your heirs excavate. If a tablet is locked, the archive tries another eligible discovery. Check the preview before committing a move. You may want to build up your settlement first.
+
+Seal a copy of a collected artifact and choose food, stone or timber. The original stays in your collection. Return on this account after the Flood. Collect both blue shards and visit the turquoise chamber in your own ruins before claiming at the stairs. Either heirloom can recover up to four units of the chosen supply, limited by storage. Only one family cache pays per season. If storage is full, that excavation is still used.
+
+Select a name in Family tree to see the ruler, predecessor and heirs. Older records follow the preceding ruler in order of completion. All generations remain in the tree. The latest twelve own sites support detailed review and excavation. Show damage is available for Floods recorded since this update. Previously saved summaries remain readable.
+
 # Island watch · 0.7.0-alpha.6
 
 In Civilization, finish or skip First Landfall. Open the forecast beside the comet bar. Select any upcoming day to see the risk at your current settlement. You can spend 3 stone or timber for protection before that dawn, without spending a move. Preparation applies only to the selected local hazard. Check the comet bar separately for House disasters and the Great Flood.
@@ -41,7 +61,7 @@ When the Great Flood is next, Today and Next put affordable defences first. Chec
 
 # Generational continuity · 0.6.0-alpha.8
 
-Use the same account after a Flood. Under Council → Ancestors, browse the latest twelve earlier generations. Match a previous settlement’s size, review lost knowledge or choose Find monument to begin an excavation. Reviewing records is free. Excavation costs, limits and rewards are unchanged. Earlier saves have no survivor counts on their monuments.
+Use the same account after a Flood. Under Council → Ancestors, browse the latest twelve earlier generations. Match a previous settlement’s size, review lost knowledge or choose Explore ruins to begin an excavation. Reviewing records is free. Excavation costs, limits and rewards are unchanged. Earlier saves have no survivor counts on their monuments.
 
 # Signs in the sky · 0.6.0-alpha.7
 

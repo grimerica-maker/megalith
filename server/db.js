@@ -201,6 +201,8 @@ export function openDb(file = process.env.DB_FILE || 'megalith.db') {
       created_at INTEGER NOT NULL
     );
 
+    CREATE INDEX IF NOT EXISTS raids_defender_day ON raids(defender_id,created_at DESC);
+
     CREATE TABLE IF NOT EXISTS goal_claims (
       player_id INTEGER NOT NULL REFERENCES players(id) ON DELETE CASCADE,
       goal TEXT NOT NULL,

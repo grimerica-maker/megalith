@@ -1,3 +1,7 @@
+import {prefs,change,density} from './preferences.js';
+import {ocean,cloudShade,falls,overview} from './seascape.js';
+import {ancestors} from './ancestors.js';
+import {inherit} from './inheritance.js';
 import {updateWatch,atmosphere} from './watch.js';
 import {renderTreaties,pending} from './treaties.js';
 import {islands,panorama} from './discoveries.js';
@@ -7,8 +11,8 @@ import {challenge,playPairs,best} from './leisure.js';
 import {outlook,research} from './economy.js';
 import {seasonGuide, thickFor} from './season-guide.js';
 import {updateBook} from './season-book.js';
-import {planDay, countdown} from './today.js';
-import {citySprite,cityAsset,styles,numerals} from './architecture.js';
+import {planDay, countdown, shortfall, guardNote} from './today.js';
+import {newCells,citySprite,cityAsset,styles,numerals} from './architecture.js';
 import {paintRelief,paintGroves} from './landscape.js';
 let breakers=[];
 // Megalith client: draws the island and talks to the server.
@@ -16,7 +20,7 @@ import {visit,explore} from './field.js';
 import {chart} from './routes.js';
 import * as raidUI from './raid.js';
 import { openExpedition, initExpedition } from './expedition.js';
-import { play, setEnabled as setSound, isEnabled as soundOn, initSound, isMusicOn, setMusic } from './sound.js';
+import { mixLevels, play, setEnabled as setSound, isEnabled as soundOn, initSound, isMusicOn, setMusic } from './sound.js';
 import { pickTile } from './pick.js';
 import { Particles } from './particles.js';
 
@@ -159,18 +163,23 @@ function buildIslandImage() {
   // Rivers: a ribbon from the spring to the sea, thin in the hills and wider near the mouth.
   riverPoints = [];
   for (const path of world.rivers || []) {
-    const pts = path.map(([x, y]) => { const [cx, cy] = iso(x, y); return [ox + cx, oy + cy + TH / 2 - HEIGHT[world.tiles[y * n + x]]]; });
+    const pts = path.map(([x, y],i) => { const [cx, cy] = iso(x, y); return [ox + cx, oy + cy + TH / 2 - (i?HEIGHT[world.tiles[y * n + x]]:11)]; });
     const ribbon = (w0, w1, color) => {
       for (let i = 1; i < pts.length; i++) {
         const a = i === 1 ? pts[0] : [(pts[i - 2][0] + pts[i - 1][0]) / 2, (pts[i - 2][1] + pts[i - 1][1]) / 2];
-        const b = [(pts[i - 1][0] + pts[i][0]) / 2, (pts[i - 1][1] + pts[i][1]) / 2];
+        const b = i===pts.length-1?pts[i]:[(pts[i - 1][0] + pts[i][0]) / 2, (pts[i - 1][1] + pts[i][1]) / 2];
+        // Let the final bends dissolve into the shallows.
+        g.globalAlpha=Math.min(1,(pts.length-i-.5)/3);
         g.strokeStyle = color; g.lineCap = 'round'; g.lineWidth = w0 + (w1 - w0) * i / pts.length;
         g.beginPath(); g.moveTo(a[0], a[1]); g.quadraticCurveTo(pts[i - 1][0], pts[i - 1][1], b[0], b[1]); g.stroke();
       }
     };
-    ribbon(4, 9, '#2f5f78');   // banks, darker
-    ribbon(2.5, 6.5, '#41b8bd'); // the water
+    g.save();
+    ribbon(5, 10, '#23494395');   // banks, darker
+    ribbon(3, 7.4, '#227e91');
+    ribbon(1.8,5.6,'#36bcbe'); // the water
     ribbon(0.8, 2, 'rgba(170,220,235,.5)'); // a bright thread down the middle
+    g.restore();
     for (let i = 1; i < pts.length - 1; i++) riverPoints.push([pts[i][0] - ox, pts[i][1] - oy, i * 0.9]);
   }
   g.globalCompositeOperation='destination-in';
@@ -325,7 +334,7 @@ function daylight() {
   const night = h >= 21.5 || h < 5.5 ? 1 : h >= 20 ? (h - 20) / 1.5 : h < 7 ? (7 - h) / 1.5 : 0;
   // warm 0..1: the orange of sunrise and sunset
   const warm = Math.max(0, 1 - Math.abs(h - 7.2) / 1.4, 1 - Math.abs(h - 19.3) / 1.4);
-  return { night, warm };
+  return { night, warm, west:h>=12 };
 }
 const SKY_STARS = Array.from({ length: 70 }, (_, i) => { const r = tileRng(i * 7 + 3, i * 13 + 5); return [r(), r() * 0.6, r(), 0.5 + r()]; });
 
@@ -341,7 +350,7 @@ function decodeBlocks(s) {
   for (let i = 0; i + 2 < (s || '').length; i += 3) out.push([parseInt(s[i], 36), parseInt(s[i + 1], 36), s[i + 2]]);
   return out;
 }
-function drawPlotBlocks(list, cx, cy,house) {
+function drawPlotBlocks(list, cx, cy,house,stage) {
   const sx = 2.4, sy = 1.2, rh = 2.7, dx = 1.5, dy = -0.75, ox = cx - 15, oy = cy + 2;
   const at = new Set(list.map(([c, r]) => c + ',' + r));
   const quad = (pts, fill) => { ctx.fillStyle = fill; ctx.beginPath(); ctx.moveTo(pts[0], pts[1]); for (let i = 2; i < 8; i += 2) ctx.lineTo(pts[i], pts[i + 1]); ctx.closePath(); ctx.fill(); };
@@ -352,7 +361,9 @@ function drawPlotBlocks(list, cx, cy,house) {
     if (!at.has(c + 1 + ',' + r)) quad([x0 + sx, y0 + sy, x0 + sx + dx, y0 + sy + dy, x0 + sx + dx, y0 + sy + dy - rh, x0 + sx, y0 + sy - rh], tone(base, 0.68));
     if (!at.has(c + ',' + (r + 1))) { // the top, or a roof on a home
       quad([x0, y0 - rh, x0 + sx, y0 + sy - rh, x0 + sx + dx, y0 + sy + dy - rh, x0 + dx, y0 + dy - rh], k === 'h' ? styles[house]?.roof||'#a24e34' : k === 'g' ? '#b98a3e' : tone(base, 1.12));
-      if (k === 'T') { ctx.fillStyle = tone(base, 0.6); ctx.fillRect(Math.round(x0 + 0.5), Math.round(y0 - rh - 1.5), 1, 1); ctx.fillRect(Math.round(x0 + 2), Math.round(y0 - rh - 1), 1, 1); }
+      const kind=({h:'home',g:'granary',T:'tower',w:'workshop',p:'temple',o:'observatory',H:'shelter',v:'vault',r:'ruin'})[k];
+      if(kind)citySprite(ctx,house,stage,kind,x0+2,y0+1,5);
+
     }
     if (k === 'p' || k === 'o' || k === 'v') { ctx.fillStyle = k === 'o' ? '#5a7a9a' : '#8a6a2a'; ctx.fillRect(Math.round(x0 + 0.8), Math.round(y0 - rh * 0.6), 1, 1); }
   }
@@ -384,8 +395,8 @@ function requestMapDraw() {
 }
 
 function draw() {
-  const dpr = Math.min(2, window.devicePixelRatio || 1); // pixel art gains nothing past 2x, and 3x screens pay 2.25x the pixels
   const w = canvas.clientWidth, h = canvas.clientHeight;
+  const dpr=density(w,h,window.devicePixelRatio);
   const pixelW = Math.round(w * dpr), pixelH = Math.round(h * dpr);
   if (canvas.width !== pixelW) canvas.width = pixelW;
   if (canvas.height !== pixelH) canvas.height = pixelH;
@@ -417,16 +428,15 @@ function draw() {
   ctx.beginPath(); ctx.arc(kx, ky, kr, 0, Math.PI * 2); ctx.fill();
 
   if (!world || !islandImage) return;
-  ctx.fillStyle='#0d394a';ctx.fillRect(0,0,w,h);
-  ctx.fillStyle='#72cdd51f';
-  for(let i=0;i<600;i++)ctx.fillRect((i*779.3+performance.now()*.008)%w,(i*337.21)%h,3+i%11,1);
+  const seaTime=reduceEffects?0:performance.now()/1000;
+  ocean(ctx,w,h,skyTop,cam,light,seaTime);
   ctx.save();
   ctx.translate(w / 2 + shakeNow().x, h / 2 + shakeNow().y);
   ctx.scale(cam.zoom, cam.zoom);
   ctx.translate(-cam.x, -cam.y);
   ctx.imageSmoothingEnabled = true;
   // Zoomed out, draw from a half-size copy: the same picture on screen for a quarter of the pixels.
-  const dprNow = Math.min(2, window.devicePixelRatio || 1);
+  const dprNow = dpr;
   if (cam.zoom * dprNow < 0.95) {
     if (!islandImage.half) {
       const c = document.createElement('canvas'), src = islandImage.canvas;
@@ -441,6 +451,7 @@ function draw() {
   const tileTop = (x, y) => { const [cx, cy] = iso(x, y); return [cx, cy - HEIGHT[world.tiles[y * world.size + x]]]; };
 
   const t = performance.now();
+  const tideTime=reduceEffects?0:t;
   // Water glints, each fading in and out on its own beat.
   // Swell: faint wave lines rolling slowly across the open sea.
   // (Thousands of tiny rects: only those in view, and batched into one fill per shade.)
@@ -449,10 +460,10 @@ function draw() {
   for (let i = 0; i < waterSparks.length; i += 2) {
     const [sx, sy, ph] = waterSparks[i];
     if (!seen(sx, sy)) continue;
-    rq(Math.round(sx + Math.sin(t / 1800 + ph) * 3 - 3), Math.round(sy + 3), 6, 1, '200,225,240', 0.1);
+    rq(Math.round(sx + Math.sin(tideTime / 1800 + ph) * 3 - 3), Math.round(sy + 3), 6, 1, '200,225,240', 0.1);
   }
   for (const [sx, sy, ph, sp] of waterSparks) {
-    const a = Math.sin(t / 900 * sp + ph);
+    const a = Math.sin(tideTime / 900 * sp + ph);
     if (a < 0.6 || !seen(sx, sy)) continue;
     rq(Math.round(sx), Math.round(sy), 2, 1, '210,235,245', (a - 0.6) * 2);
   }
@@ -479,13 +490,13 @@ function draw() {
   }
   // The current: glints drifting down each river.
   for (const [rx, ry, ph] of riverPoints) {
-    const a = Math.sin(t / 420 - ph);
+    const a = Math.sin(tideTime / 420 - ph);
     if (a < 0.55 || !seen(rx, ry)) continue;
     rq(Math.round(rx - 1), Math.round(ry), 2, 1, '220,240,250', (a - 0.55) * 1.6);
   }
   rflush();
   // Now and then a fish leaps from the sea and drops back with a splash.
-  if (waterSparks.length && Math.random() < 0.03 && fish.length < 3) {
+  if (!reduceEffects && waterSparks.length && Math.random() < 0.03 && fish.length < 3) {
     const [fx0, fy0] = waterSparks[Math.floor(Math.random() * waterSparks.length)];
     fish.push({ x: fx0, y: fy0, t0: t, dir: Math.random() < 0.5 ? -1 : 1 });
     mapFx.emit('splash', fx0, fy0, 4, 0.4);
@@ -519,6 +530,10 @@ function draw() {
     });
     ctx.restore();
   }
+  drawCoasts(seaTime);
+  ctx.save();ctx.setTransform(dpr,0,0,dpr,0,0);
+  cloudShade(ctx,w,h,skyTop,seaTime,light);
+  ctx.restore();
   const myTiles = new Set((me && me.crews || []).filter((c) => c.villagers > 0).map((c) => `${c.x},${c.y}`));
   const myColor = me && houseColor[me.house];
   for (const c of world.crews) { // work crews: little villagers swinging their tools; yours wear your House's colour
@@ -648,7 +663,7 @@ function draw() {
     ctx.fillStyle='#182e3055';ctx.beginPath();ctx.ellipse(cx,cy+6,14,5,0,0,7);ctx.fill();
     const size=[0,12,16,19,21,24][stage]||12;
     citySprite(ctx,p.house,stage,'landmark',cx,cy+6,size);
-    if(blocks.length)drawPlotBlocks(blocks,cx,cy+2,p.house);
+    if(blocks.length)drawPlotBlocks(blocks,cx,cy+2,p.house,stage);
     ctx.fillStyle = houseColor[p.house];
     ctx.fillRect(cx + 6, cy - 9, 1, 9);
     const flap = Math.sin(performance.now() / 260 + p.id) * 1.2;
@@ -692,7 +707,7 @@ function draw() {
     ctx.save();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.globalCompositeOperation = 'multiply';
-    const r = Math.round(255 - 140 * light.night + 0 * light.warm), g = Math.round(255 - 120 * light.night - 40 * light.warm), b = Math.round(255 - 60 * light.night - 90 * light.warm);
+    const r = Math.round(255 - 140 * light.night + 0 * light.warm), g = Math.round(255 - 112 * light.night - 31 * light.warm), b = Math.round(255 - 44 * light.night - 68 * light.warm);
     ctx.fillStyle = `rgb(${r},${g},${b})`; ctx.fillRect(0, 0, canvas.width, canvas.height);
     ctx.restore();
   }
@@ -748,12 +763,12 @@ function draw() {
   // Zoomed out, each House's name lies faintly across its lands.
   if (cam.zoom < 1.15) {
     const n = world.size, at = { atlas: [n / 4, n / 4], gadeirus: [3 * n / 4, n / 4], mneseus: [3 * n / 4, 3 * n / 4], azaes: [n / 4, 3 * n / 4] };
-    ctx.save(); ctx.textAlign = 'center'; ctx.font = `italic ${Math.round(15 / cam.zoom)}px Georgia, serif`;
-    ctx.globalAlpha = Math.min(0.75, (1.15 - cam.zoom) * 2.5);
+    ctx.save(); ctx.textAlign = 'center'; ctx.font = `italic ${Math.round((cam.zoom<.32?10:15) / cam.zoom)}px Georgia, serif`;
+    ctx.globalAlpha = Math.min(0.94, (1.15 - cam.zoom) * 3.4);
     for (const h of world.houses) {
       const [x, y] = iso(...at[h.id]);
       ctx.lineWidth = 3 / cam.zoom; ctx.strokeStyle = 'rgba(15,10,8,.7)'; ctx.strokeText(h.name, x, y);
-      ctx.fillStyle = h.id === (me && me.house) ? '#ffe3a0' : h.color; ctx.fillText(h.name, x, y);
+      ctx.fillStyle = h.id === (me && me.house) ? '#ffe3a0' : '#fff0cd'; ctx.fillText(h.name, x, y);
     }
     ctx.restore();
   }
@@ -809,10 +824,10 @@ function draw() {
     ctx.fillStyle = '#ffd770';
     for (const [dx, dy] of [[0, -1], [TW / 2 + 1, TH / 2], [0, TH + 1], [-TW / 2 - 1, TH / 2]]) ctx.fillRect(Math.round(cx + dx) - 1, Math.round(cy + dy) - 1, 3, 3);
   }
-  drawCoasts(reduceEffects?0:performance.now()/1000);
+
   ctx.restore();
   horizon(ctx,w,h,skyTop,omenDay(me),reduceEffects?0:performance.now()/1000);
-  drawWeather(w, h);
+  drawWeather(w, h,dpr);
   const watch=me?.civ?.watch;
   if(watch&&omenDay(me)){
     const current=watch.entries.find(e=>e.day===watch.day);
@@ -833,6 +848,10 @@ function draw() {
       }
       ctx.restore();
     }
+  }
+  if(cam.zoom>1.12&&$('minimap').classList.contains('in-overview')){
+    $('minimap').classList.remove('in-overview');
+    $('btn-mini').classList.toggle('on',!$('minimap').classList.contains('hidden'));
   }
   drawMini();
 }
@@ -864,11 +883,11 @@ function strikeFx() {
   if (fxState.done || performance.now() - fxState.t0 > 3200) { fxState.done = true; return null; }
   return fxState;
 }
-function drawWeather(w, h) {
+function drawWeather(w, h,dpr) {
   const d = me && me.dragon && me.dragon.next, af = world && world.aftermath;
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
   const t = performance.now() / 1000, near = d ? (d.inDays <= 0 ? 1 : d.inDays === 1 ? 0.75 : d.inDays === 2 ? 0.4 : 0) * (d.cataclysm ? 1.4 : 1) : 0;
-  const dpr = Math.min(2, window.devicePixelRatio || 1);
+
   ctx.save(); ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   if (d && near) {
     if (d.kind === 'fire') { // a red haze, and burning stones streaking across the sky
@@ -915,8 +934,8 @@ const COVERS = ['deluge', 'exp', 'chat', 'raid', 'myth', 'supplies', 'today', 'c
 let lastInput = performance.now(), idleTick = 0;
 for (const ev of ['pointerdown', 'keydown', 'wheel']) window.addEventListener(ev, () => { lastInput = performance.now(); }, { passive: true });
 setInterval(() => {
-  if (document.hidden || document.getElementById('field')?.open || !world || !islandImage) return;
-  if (performance.now() - lastInput > 60000 && (idleTick++ % 2)) return;
+  if (document.hidden || document.querySelector('dialog[open]') || !world || !islandImage) return;
+  if ((prefs.saver || performance.now()-lastInput>60000) && (idleTick++ % 2)) return;
   if (COVERS.some((id) => { const el = document.getElementById(id); return el && !el.classList.contains('hidden'); })) return;
   requestMapDraw();
 }, 66);
@@ -971,7 +990,7 @@ canvas.addEventListener('pointermove', (e) => {
   pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
   if (pointers.size === 2 && pinchStart) {
     const [a, b] = [...pointers.values()], r = canvas.getBoundingClientRect();
-    cam.zoom = Math.min(4, Math.max(0.5, pinchStart.zoom * Math.hypot(a.x - b.x, a.y - b.y) / pinchStart.d));
+    cam.zoom = Math.min(4, Math.max(Math.min(.5,pinchStart.zoom), pinchStart.zoom * Math.hypot(a.x - b.x, a.y - b.y) / pinchStart.d));
     const mx = (a.x + b.x) / 2 - r.left - r.width / 2, my = (a.y + b.y) / 2 - r.top - r.height / 2;
     cam.x = pinchStart.wx - mx / cam.zoom; cam.y = pinchStart.wy - my / cam.zoom; // the spot between the fingers stays under them
     moved = true;
@@ -1005,6 +1024,9 @@ function endPointer(e) {
     }
     lastTap = { at: now, x: e.clientX, y: e.clientY };
     const t = screenToTile(e.clientX - r.left, e.clientY - r.top);
+    if(t&&cam.zoom<.5){
+      centreOn(t.x,t.y);cam.zoom=1.65;lastTap=null;requestMapDraw();return;
+    }
     if (t) { selected = t; $('panel').classList.remove('min'); renderPanel(); firstTimeHint(t); requestMapDraw(); }
   }
 }
@@ -1015,7 +1037,7 @@ canvas.addEventListener('pointerleave', () => { if (hover) { hover = null; reque
 function zoomAt(sx, sy, f) {
   const w = canvas.clientWidth, h = canvas.clientHeight;
   const wx = cam.x + (sx - w / 2) / cam.zoom, wy = cam.y + (sy - h / 2) / cam.zoom;
-  cam.zoom = Math.min(4, Math.max(0.5, cam.zoom * f));
+  cam.zoom = Math.min(4, Math.max(Math.min(.5,cam.zoom), cam.zoom * f));
   cam.x = wx - (sx - w / 2) / cam.zoom; cam.y = wy - (sy - h / 2) / cam.zoom;
   requestMapDraw();
 }
@@ -1304,6 +1326,9 @@ function renderToday() {
   $('day-help').querySelector('p').textContent = howLong+' You start with '+moveWords(me.movesPerDay)+
     '. Each dawn adds '+me.movesPerDay+' up to '+max+' total. Unused moves carry over automatically within this game. Building and recruiting use supplies. Expanding an existing crew costs no moves.';
   const when = t?.inDays===1 ? 'next dawn' : 'in '+t?.inDays+' game days';
+  const guard=me.tutorial?null:guardNote(me.villageGuard,me.peaceful);
+  $('guard-today').hidden=!guard;
+  $('guard-today').textContent=guard;
   $('today-threat').textContent = t ? t.label+' '+when+' · '+(t.spared?'Your House is safe':t.words) : '';
   $('leisure-open').hidden=!!me.tutorial;
   $('leisure-open').textContent=me.movesLeft?'Between moves · Play at the harbour ›':'Out of moves? Play at the harbour ›';
@@ -1329,9 +1354,14 @@ function renderToday() {
   const focused = document.activeElement?.getAttribute('aria-label');
   list.innerHTML = '<div class="plan-columns">'+group('No move needed',others.filter(it=>!it.move))+
     group('Use a move',others.filter(it=>it.move))+'</div>'+
-    details('Waiting for moves or supplies',waiting,it=>it.text+' · '+(it.move?'1 move':'No move')+(it.note?' · '+it.note:''))+
+    details('Waiting for moves or supplies',waiting,it=>[it.text,it.missing,it.move&&!me.movesLeft?(final?'No moves before the Flood':'Moves refill at dawn'):''].filter(Boolean).join(' · '))+
     details('Already done',done,it=>'✓ '+it.text);
   list.querySelectorAll('details').forEach(d=>{d.open=opened.includes(d.querySelector('summary').textContent.split(' (')[0]);});
+  if(waiting.some(it=>it.missing)){
+    const gather=document.createElement('button');
+    gather.textContent='Manage supplies';gather.onclick=()=>doNext('gather');
+    list.querySelector('details').append(gather);
+  }
   $('today').querySelectorAll('[data-index]').forEach(button=>{
     const it = items[Number(button.dataset.index)];
     button.onclick=()=>it.go==='guide' ? closeToday() : doNext(it.go);
@@ -1695,7 +1725,9 @@ async function act(path, data, okText) {
   try {
     const movesBefore = me ? me.movesLeft : 0;
     const firstHome = me?.tutorial?.step==='home';
+    const previousBlocks=me?.blocks||[];
     me = await api(path, data || {});
+    const additions=['/api/block','/api/repair','/api/fortify'].includes(path)?newCells(previousBlocks,me.blocks):[];
     if (movesBefore > 0 && me.movesLeft === 0 && !me.tutorial) {
       setTimeout(() => toast('A full day\'s work', 'Open Today to play at the harbour. Practice costs no moves or supplies.'), 900);
     }
@@ -1708,7 +1740,7 @@ async function act(path, data, okText) {
       if (STEP_FOR_ACTION[path] === 'build') $('plot').classList.add('hidden');
     }
     renderHud(); renderPanel(); renderKeeper();
-    if (!$('plot').classList.contains('hidden')) renderPlot();
+    if (!$('plot').classList.contains('hidden')) renderPlot(additions);
     // A word over the island where it happened.
     if (me.plot && path === '/api/fortify') { floatText(me.plot.x, me.plot.y, `sea wall ${me.seaWall ? me.seaWall.height : ''}`, '#e8d9c0'); burst(me.plot.x, me.plot.y, 'wall'); }
     if (me.plot && path === '/api/recruit') { floatText(me.plot.x, me.plot.y, '+1 villager', '#b8e07a'); burst(me.plot.x, me.plot.y, 'recruit'); }
@@ -1848,7 +1880,7 @@ function flashOpen() {
   $('plot-grid').querySelectorAll('div.ground').forEach((c) => { c.classList.remove('flash'); void c.offsetWidth; c.classList.add('flash'); });
 }
 
-function renderPlot() {
+function renderPlot(additions=[]) {
   $('town-walk').hidden=!!me.tutorial||!me.civ;
   $('town-walk').textContent='Visit village · '+me.villagers+' villagers · '+me.idle+' idle ›';
   const firstHome=me.tutorial?.step==='home';
@@ -1917,7 +1949,7 @@ function renderPlot() {
     const fallen = me.fallen || [], loose = me.looseWalls || 0, r = me.resources;
     const canFix = Math.min(fallen.length, Math.floor(r.timber / (me.repairCost || 3))), canBrace = Math.min(loose, Math.floor(r.ore / (me.braceCost || 1)));
     $('plot-fix').innerHTML =
-      (fallen.length ? `<button id="plot-repair" type="button"${canFix ? '' : ' disabled'}>Put back ${canFix || fallen.length} fallen ${(canFix || fallen.length) === 1 ? 'building' : 'buildings'} <small>${(canFix || fallen.length) * (me.repairCost || 3)} timber${canFix && canFix < fallen.length ? ` · ${fallen.length - canFix} more wait for timber` : canFix ? '' : ` · you have ${Math.floor(r.timber)}`} · shown faded above</small></button>` : '') +
+      (fallen.length ? `<button id="plot-repair" type="button"${canFix ? '' : ' disabled'}>Put back ${canFix || fallen.length} fallen ${(canFix || fallen.length) === 1 ? 'building' : 'buildings'} <small>${(canFix || fallen.length) * (me.repairCost || 3)} timber${canFix && canFix < fallen.length ? ` · ${fallen.length - canFix} more wait for timber` : canFix ? '' : ` · you have ${Math.floor(r.timber)}`} · marked by rubble</small></button>` : '') +
       (loose ? `<button id="plot-brace" type="button" class="secondary"${canBrace ? '' : ' disabled'}>Brace ${canBrace || loose} wall ${(canBrace || loose) === 1 ? 'block' : 'blocks'} against earthquakes <small>${(canBrace || loose) * (me.braceCost || 1)} orichalcum${canBrace ? '' : ` · you have ${Math.floor(r.ore)}`} · ${loose} could topple</small></button>` : '');
     if ($('plot-repair')) $('plot-repair').onclick = () => act('/api/repair', {}, 'Your villagers put the fallen buildings back up.');
     if ($('plot-brace')) $('plot-brace').onclick = () => act('/api/brace', {}, 'Orichalcum clamps hold those blocks fast. No earthquake will bring them down.');
@@ -1950,7 +1982,7 @@ function renderPlot() {
       if (k) { d.dataset.k = k; d.style.backgroundImage = `url("${art(k)}")`; }
       if (k && braced.has(`${bx},${by}`)) d.classList.add('braced');
       const f = !k && fell[`${bx},${by}`];
-      if (f) { d.classList.add('fell'); d.style.backgroundImage = `url("${art(f)}")`; }
+      if (f) { d.classList.add('fell'); d.style.backgroundImage = `url("${art("rubble")}")`; }
       d.title = k ? world.buildings[k].label + (braced.has(`${bx},${by}`) ? ' (braced)' : '') : f ? `${world.buildings[f].label}: fell. Put it back for ${me.repairCost || 3} timber.` : 'Empty';
       if(k==='workshop'||k==='tower'||k==='observatory'){
         const fx=document.createElement('i');fx.className='building-light';d.append(fx);
@@ -1969,7 +2001,6 @@ function renderPlot() {
         const short = b && Object.entries(b.cost).filter(([r, n]) => (me.resources[r] || 0) < n);
         if (short && short.length) { say($('plot-msg'), `Not enough for a ${b.label.toLowerCase()}: need ${short.map(([r, n]) => `${n} ${RES_LABEL[r].toLowerCase()}`).join(' and ')}.`, true); return; }
         plotBusy = true;
-        lastPuff = { cell: `${bx},${by}`, at: Date.now() };
         act('/api/block', { bx, by, kind: plotTool }, '').then(() => {
           plotBusy = false;
           if (plotTool !== 'clear' && me.blocks.some((c) => c.bx === bx && c.by === by && c.kind === plotTool)) offerUndo(bx, by, plotTool);
@@ -1997,13 +2028,18 @@ function renderPlot() {
       grid.appendChild(w);
     }
   }
-  if (lastPuff && Date.now() - lastPuff.at < 1500) { // dust where a block just went down
-    const c = grid.querySelector(`[data-cell="${lastPuff.cell}"]`);
-    if (c) c.classList.add('puff');
-    lastPuff = null;
+  for(const cell of additions){
+    const tile=grid.querySelector('[data-cell="'+cell+'"]');
+    if(!tile||matchMedia('(prefers-reduced-motion: reduce)').matches)continue;
+    tile.classList.add('puff');
+    const frame=document.createElement('span');
+    frame.className='scaffold';
+    frame.setAttribute('aria-hidden','true');
+    tile.append(frame);
+    setTimeout(()=>{frame.remove();tile.classList.remove('puff');},2100);
   }
 }
-let lastPuff = null;
+
 
 // Drag across the settlement to build a row (or clear several) in one go: each square under your finger is
 // tapped in turn, one at a time, as the last one finishes.
@@ -2552,16 +2588,38 @@ async function loadChat() {
 function renderSoundBtn() {
   const b = $('btn-sound'), on = soundOn(), mus = isMusicOn();
   b.classList.toggle('off', !on); b.classList.toggle('fx-only', on && !mus);
-  b.title = !on ? 'Sound off (tap for music and effects)' : mus ? 'Music and effects on (tap for effects only)' : 'Effects only (tap to turn sound off)';
-  b.setAttribute('aria-label', b.title);
+  const mode=!on?0:mus?2:1;
+  b.title='Sound and display · '+['Muted','Effects only','Full sound'][mode];
+  b.setAttribute('aria-label',b.title);
+  for(const button of $('device').querySelectorAll('[data-mode]')){
+    button.setAttribute('aria-pressed',String(Number(button.dataset.mode)===mode));
+  }
+  $('test-fx').disabled=!on;
+  for(const slider of $('levels').querySelectorAll('input')){
+    slider.disabled=!on||(slider.name==='music'&&!mus);
+  }
 }
-// Three states, in turn: off → music and effects → effects only → off.
-$('btn-sound').onclick = () => {
-  if (!soundOn()) { setMusic(true); setSound(true); toast('Sound on', 'Music and effects. Tap ♪ again for effects only.'); }
-  else if (isMusicOn()) { setMusic(false); toast('Effects only', 'The music is off. Tap ♪ again to turn sound off.'); }
-  else { setSound(false); }
-  renderSoundBtn(); play('ui');
-};
+for(const [id,label] of Object.entries({music:'Music',effects:'Effects',ambience:'Ambience'})){
+ const row=document.createElement('label');
+ row.innerHTML='<span>'+label+'</span><output></output><input type="range" min="0" max="100" step="5" name="'+id+'" aria-label="'+label+'">';
+ const slider=row.querySelector('input'),value=row.querySelector('output');
+ slider.value=prefs[id];value.value=prefs[id]+'%';
+ slider.oninput=()=>{
+   change(id,slider.valueAsNumber);value.value=prefs[id]+'%';mixLevels();
+ };
+ $('levels').append(row);
+}
+$('save-power').checked=prefs.saver;
+$('save-power').onchange=e=>{change('saver',e.target.checked);requestMapDraw();};
+$('btn-sound').onclick=()=>{renderSoundBtn();$('device').showModal();};
+for(const button of $('device').querySelectorAll('[data-mode]')){
+ button.onclick=()=>{
+   const mode=Number(button.dataset.mode);
+   if(mode)setMusic(mode===2);
+   setSound(mode!==0);renderSoundBtn();play('ui');
+ };
+}
+$('test-fx').onclick=()=>play('build');
 initSound(); renderSoundBtn();
 
 $('btn-chat').onclick = async () => {
@@ -2637,8 +2695,9 @@ document.addEventListener('visibilitychange', async () => {
 window.addEventListener('online', () => $('offline').classList.add('hidden'));
 
 async function start() {
-  await loadSprites();
-  await refreshWorld();
+  // Terrain composition needs both, but the downloads can overlap.
+  [world]=await Promise.all([api('/api/world'),loadSprites()]);
+  if(!islandImage)buildIslandImage();
   centreOn(world.size / 2, world.size / 2);
   cam.zoom = Math.min(innerWidth / (world.size * TW), innerHeight / (world.size * TH)) * 1.6;
   requestMapDraw();
@@ -2971,7 +3030,7 @@ const CODEX = [
     'They grow stronger as the Dragon nears, and the Great Flood at the end of the season is the biggest wave of all. No House is struck by more than half of a season\'s disasters. What falls takes some of your stores with it, though never below what you started with, and for three days it can be put back for 3 timber a building (Put back, in your Settlement).<br><br>' +
     '<b>Cataclysms</b> come at each quarter of the season and fall on every House. Besides what falls, a cataclysm takes from a sixth to two fifths of every store, more the harder it hits you: each granary still standing keeps 50 of each safe, and a seed vault keeps all your food. And villagers with no roof left over them are lost: your hut houses 4, each standing home 2 more, a shelter 6 more (never fewer than 3 are left).'],
   ['Houses', 'There are four Houses, named for the kings of Atlantis: Atlas, Gadeirus, Mneseus and Azaes. Each holds a quarter of the island, and every quarter has the same land. Work with your House; compete with the others.'],
-  ['Raids', 'Tap a rival House\'s hut on the island to raid it. A raid costs a move, 15 timber and 10 food, and gives you 5 catapult shots at their real settlement: boulders smash timber, fire pots burn wooden buildings, and the last shot can be an orichalcum bolt that pierces stone (1 orichalcum, or fire a boulder and keep it). Set the angle with ▲▼ and the power with − +, then Fire (on a keyboard: arrow keys and Space). Only the angle is shown, not the flight path: a small cross marks where your last stone landed. They fight back: arrows from every standing tower, and a stone from their war engine while their banner stands. Every building you knock down adds to your loot (3% of their stores each, up to 20%, and 5% more for the banner; half that from the Priesthood, whose stores are restocked daily), and toppling their banner sends their villagers running. Your raiders carry at most 30 each of stone, timber and food and 2 orichalcum, and nothing past what your stores hold. <b>If they wreck your catapult you come home with nothing</b>, the 15 timber and 10 food you brought are theirs, and it takes 30 timber to rebuild before your next raid: Retreat while it still stands and you keep what you took. What a raid knocks down, the defender can put back for 3 timber a building. Shelters and seed vaults can never be damaged, new players are shielded for two weeks, and peaceful mode means no raiding and no being raided.<br><br>' +
+  ['Raids', 'Tap a rival House\'s hut on the island to raid it. A raid costs a move, 15 timber and 10 food, and gives you 5 catapult shots at their real settlement: boulders smash timber, fire pots burn wooden buildings, and the last shot can be an orichalcum bolt that pierces stone (1 orichalcum, or fire a boulder and keep it). Set the angle with ▲▼ and the power with − +, then Fire (on a keyboard: arrow keys and Space). Use Guide for a dotted flight preview. A cross marks your last landing. They fight back: arrows from every standing tower, and a stone from their war engine while their banner stands. Every building you knock down adds to your loot (3% of their stores each, up to 20%, and 5% more for the banner; half that from the Priesthood, whose stores are restocked daily), and toppling their banner sends their villagers running. Your raiders carry at most 30 each of stone, timber and food and 2 orichalcum, and nothing past what your stores hold. <b>If they wreck your catapult you come home with nothing</b>, the 15 timber and 10 food you brought are theirs, and it takes 30 timber to rebuild before your next raid: Retreat while it still stands and you keep what you took. What a raid knocks down, the defender can put back for 3 timber a building. Shelters and seed vaults can never be damaged, and peaceful mode blocks village raids in both directions. In Civilization, villages are protected on days 1 and 2. From day 3, each village can be targeted once per day, even if the attackers retreat. The shared island has its own new-player shield.<br><br>' +
     '<b>The Priesthood</b> holds a dark-towered stronghold in each House\'s lands. Anyone can storm them, even in peaceful mode, once a day each. They are rebuilt and restocked every dawn and grow stronger as the weeks pass. Topple a stronghold\'s banner and you find one of the secrets the priests keep, plus a little orichalcum.'],
   ['Decoding', 'The texts and carvings of the old peoples hold the warning: when the Dragon comes, from where, and what to build.<br><br>' +
     '<b>Every dawn there is a new myth</b>, the same one for everyone. Tap the ✶ at the top (it glows when today\'s is waiting). Some are glyph tablets to read with the Keeper\'s list, some are old stories with a question. Everything you need is on the screen. You get three tries; the first is worth the most. Each one you read goes into your Fragments.'],
@@ -3312,10 +3371,24 @@ $('myth-check').onclick = async () => {
 };
 $('btn-myth').onclick = openMyth;
 // Map buttons for mice and for anyone who doesn't pinch: zoom in and out, and back home.
-const zoomBy = (f) => { cam.zoom = Math.min(4, Math.max(0.5, cam.zoom * f)); requestMapDraw(); };
+const zoomBy = (f) => { cam.zoom = Math.min(4, Math.max(Math.min(.5,cam.zoom), cam.zoom * f)); requestMapDraw(); };
 $('zoom-in').onclick = () => zoomBy(1.25);
 $('zoom-out').onclick = () => zoomBy(0.8);
-$('go-home').onclick = () => { if (me && me.plot) jumpTo(me.plot.x, me.plot.y); };
+$('fit-island').onclick=()=>{
+  if(!world)return;
+  $('panel').classList.add('min');
+  $('minimap').classList.add('in-overview');
+  $('btn-mini').classList.remove('on');
+  const top=$('hud').getBoundingClientRect().bottom;
+  const bottom=Math.max(18,innerHeight-$('panel').getBoundingClientRect().top);
+  Object.assign(cam,overview(canvas.clientWidth,canvas.clientHeight,top,bottom));
+  requestMapDraw();
+};
+$('go-home').onclick = () => {
+  if (!me?.plot)return;
+  cam.zoom=2;centreOn(me.plot.x,me.plot.y);
+  selected={...me.plot};renderPanel();requestMapDraw();
+};
 window.addEventListener('megalith:raid-next', async () => { try { me = await api('/api/me'); renderHud(); } catch {} doNext('raid'); });
 
 // The whole island at a glance: each House's lands tinted, every settlement a dot (yours white, strongholds red),
@@ -3350,12 +3423,13 @@ function drawMini() {
   g.strokeStyle = 'rgba(255,240,200,.9)'; g.lineWidth = 1; g.strokeRect(Math.round(ax) + 0.5, Math.round(ay) + 0.5, Math.round(bx - ax), Math.round(by - ay));
 }
 function setMini(on) {
+  $('minimap').classList.remove('in-overview');
   $('minimap').classList.toggle('hidden', !on);
   $('btn-mini').classList.toggle('on', on);
   try { localStorage.setItem('megalithMini', on ? '1' : '0'); } catch {}
   drawMini();
 }
-$('btn-mini').onclick = () => setMini($('minimap').classList.contains('hidden'));
+$('btn-mini').onclick = () => setMini($('minimap').classList.contains('hidden')||$('minimap').classList.contains('in-overview'));
 $('minimap').addEventListener('click', (e) => {
   const r = e.target.getBoundingClientRect(), n = world.size;
   const mx = (e.clientX - r.left) / r.width * 160, my = (e.clientY - r.top) / r.height * 96;
@@ -3369,7 +3443,25 @@ $('btn-raid').onclick = async () => {
   $('raids').classList.remove('hidden');
   $('raids-list').innerHTML = '<li><span class="t hint">Scouting…</span></li>';
   let list = [];
-  try { list = (await api('/api/raid/targets')).targets || []; } catch (e) { $('raids-list').innerHTML = `<li><span class="t">${escapeHtml(e.message)}</span></li>`; return; }
+  const box=$('raid-readiness');
+  box.hidden=true;box.replaceChildren();
+  try {
+    const info=await api('/api/raid/targets');
+    list=info.targets;
+    const notice=guardNote(info.guard,info.peaceful);
+    const missing=shortfall(info.cost,info.stock);
+    function line(tag,value){
+      const el=document.createElement(tag);el.textContent=value;box.append(el);return el;
+    }
+    if(notice)line('strong',notice);
+    line('span','Raid cost · 1 move · '+info.cost.timber+' timber · '+info.cost.food+' food');
+    if(!missing&&info.stock.stone>=world.buildings.home.cost.stone&&info.stock.timber-info.cost.timber<world.buildings.home.cost.timber&&!me.blocks.some(b=>b.kind==='home')&&!me.admin){
+      line('button','Build a home first · A raid leaves too little timber').onclick=()=>{$('raids').classList.add('hidden');doNext('build:home');};
+    }
+    if(missing)line('button','Gather · '+missing).onclick=()=>{$('raids').classList.add('hidden');doNext('gather');};
+    if(!info.moves)line('span',me.dayClock?.final?'No moves before the Flood.':'Moves refill at dawn.');
+    box.hidden=false;
+  } catch (e) { $('raids-list').innerHTML = `<li><span class="t">${escapeHtml(e.message)}</span></li>`; return; }
   const houses = Object.fromEntries(HOUSE_LIST().map((h) => [h.id, h]));
   $('raids-list').innerHTML = list.length ? list.map((t, i) => {
     const h = houses[t.house] || {};
@@ -3551,12 +3643,14 @@ function renderCouncil(note=''){
    try{
      me=await api(data?'/api/civilization':'/api/me',data);
      await refreshWorld();renderHud();renderPanel();renderCouncil(me.note);
+     if(data?.op==='bequeath')council.scrollTop=0;
    }catch(err){council.querySelector('p').textContent=err.message;}
    finally{acting=false;}
  }
  async function claim(data){
    me=await api('/api/civilization',data);
    renderHud();renderPanel();renderCouncil(me.note);
+   if(data.op==='dig')council.scrollTop=0;
    refreshWorld().catch(()=>{});
  }
  const action=(r,label,op,args={},off=false)=>button(r,label,()=>send({op,...args}),off);
@@ -3640,54 +3734,15 @@ function renderCouncil(note=''){
      finally{acting=false;}
    }});
  }else{
-   const history=row('');
-   history.className='dynasty';
-   const line=c.dynasty||[];
-   function remember(i){
-     const record=line[i], n=c.generations+1;
-     history.innerHTML='<small>YOUR DYNASTY · GENERATION '+n+'</small>';
-     if(!record){
-       history.innerHTML+='<h3>First foundations</h3>After the Flood, return with this account to see your settlement’s record. Excavating a monument can recover lost knowledge.';
-       return;
+   ancestors(me,{row,button,send,build:()=>{council.close();doNext('settlement');},
+     explore:(m,record)=>{
+       const eligible=scroll=>record?inherit(c.tree,c.stage,c.tech,record,scroll).map(k=>c.tree[k][5]).join(', '):'';
+       explore(chart(false,m.id,m.buildings),record?.bequest?.title||m.name+' · '+m.house,{op:'dig',id:m.id},claim,
+         {house:m.house,buildings:m.buildings,season:m.season,year:c.year,player:me.id,
+          stage:record?.stage,artifact:record?.bequest?.artifact,cache:!c.gift&&record?.bequest?.artifact?record.bequest.supply:null,
+          plans:eligible(true),tools:eligible(false)});
      }
-     const site=c.ruins.find(m=>m.id===record.id);
-     const {stage,score,tier,tech,outcome:o}=record;
-     const target=site.buildings.filter(([, ,k])=>k!=='banner'&&k!=='ruin').length;
-     const now=c.progress.blocks;
-     const missing=tech.filter(k=>!knows(k)).map(k=>c.tree[k]?.[5]||k);
-     history.innerHTML+='<img alt="" src="'+cityAsset(site.house,stage,'landmark')+'">'+
-       '<h3>'+e(site.name)+' · '+e(site.house)+'</h3><b>Generation '+(n-i-1)+' · '+e(c.stages[stage-1])+'</b><br>'+
-       e(tier)+' · '+score+' points'+
-       (o?'<div class="heirs">'+o.saved+' of '+o.population+' people saved · '+o.lost+' structures lost<br>Wave height '+o.wave+' · '+(o.wallHeld?'Wall held':'Water broke through')+(o.vault?' · Seed vault stood':'')+'</div>':'<small>Survivor counts were not recorded.</small>')+
-       (missing.length?'<small>Knowledge to recover · '+e(missing.join(', '))+'</small>':'')+
-       (target?'<b>'+(now>=target?'Town size matched':'Match their town')+' · '+now+' / '+target+' blocks</b><progress aria-label="Town size" value="'+Math.min(now,target)+'" max="'+target+'"></progress>':'');
-     if(line.length>1){
-       button(history,'Older',()=>remember(i+1),i===line.length-1);
-       button(history,'Newer',()=>remember(i-1),i===0);
-     }
-     button(history,'Build',()=>{council.close();$('btn-plot').click();});
-     button(history,'Find monument',()=>{
-       const monument=body.querySelector('[data-site="'+site.id+'"]');
-       monument.tabIndex=-1;
-       monument.focus({preventScroll:true});
-       monument.scrollIntoView({block:'center'});
-     });
-   }
-   remember(0);
-   row('<b>Collection</b> · '+(c.collection.map(e).join(' · ')||'Sail or excavate to find artifacts.')+'<br>Excavations left this season · '+(3-c.dug.length));
-   if(!c.ruins.length)row('After the Flood, records of earlier settlements appear here.');
-   for(const m of c.ruins){
-     const dug=c.dug.includes(m.id);
-     const r=row('<b>'+e(m.name)+'</b> · '+e(m.house)+' · Season '+m.season+(m.own?' · Your dynasty':' · Foreign monument')+'<br>');
-     r.dataset.site=m.id;
-     if(!dug)button(r,'Explore ruins',()=>explore(chart(false,m.id,m.buildings),m.name+' · '+m.house,{op:'dig',id:m.id},claim,{house:m.house,buildings:m.buildings,season:m.season,year:c.year,player:me.id}),c.dug.length>=3);
-     else{
-       r.append(ranks[m.stage]+' · '+m.score+' points · '+m.tier+(m.archive?' · Underground archive':'')+' · '+m.tech.map(k=>c.tree[k][5]).join(', '));
-       const ruins=document.createElement('div');ruins.className='remains';
-       for(const [x,y,k] of m.buildings){const img=new Image();img.src=cityAsset(m.house,m.stage,k);img.style.gridArea=(world.plotH-y)+' / '+(x+1);ruins.append(img);}
-       r.append(ruins);
-     }
-   }
+   });
  }
 }
 
@@ -3698,10 +3753,7 @@ function drawCoasts(time){
  g.save();
  for(const path of world.rivers){
    const [x,y]=iso(...path[0]);
-   g.fillStyle='#63d5e2';g.fillRect(x-3,y-15,6,14);
-   g.fillStyle='#e0ffff';
-   for(let j=0;j<9;j++)g.fillRect(x-3+j%6,y-17+(time*20+j*5)%14,1,4);
-   g.beginPath();g.ellipse(x,y-2,5+Math.sin(time*4),1.7,0,0,7);g.fill();
+   falls(g,x,y-3,time);
  }
  const tide=omenDay(me);
  for(const s of world.shores){
@@ -3740,12 +3792,12 @@ function drawCoasts(time){
    if(me?.civ&&s.house!==me.house&&!me.civ.survey.includes(s.house)){
      g.save();g.translate(u,v);g.scale(1,.55);
      const mist=g.createRadialGradient(0,0,60,0,0,393);
-     mist.addColorStop(0,'#94afbab0');mist.addColorStop(.52,'#a6bbc981');mist.addColorStop(1,'#a6c8d300');
+     mist.addColorStop(0,'#94afbaba');mist.addColorStop(.52,'#a6bbc981');mist.addColorStop(1,'#a6c8d300');
      g.fillStyle=mist;g.fillRect(-400,-400,800,800);
      for(let j=0;j<26;j++){
        const dx=Math.sin(j*161+time*.026)*230,dy=Math.cos(j*33)*147;
        const fog=g.createRadialGradient(dx,dy,0,dx,dy,90);
-       fog.addColorStop(0,'#d6f0ff32');fog.addColorStop(1,'#d0e3f000');g.fillStyle=fog;g.fillRect(dx-90,dy-90,180,180);
+       fog.addColorStop(0,'#d6f0ff1f');fog.addColorStop(1,'#d0e3f000');g.fillStyle=fog;g.fillRect(dx-90,dy-90,180,180);
      }
      g.restore();
    }

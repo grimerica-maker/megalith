@@ -1,45 +1,28 @@
-# Megalith 0.5.0-alpha.9 · Release checks
+# Megalith 0.7.0-alpha.9 · Local release checks
 
-This is a cumulative alpha for a staged playtest. Checkpoint 9 retains the gameplay and visual code from alpha 8. It adds a versioned health response, an installer check for that exact version, a loopback test server option, release documentation, an integrity manifest and a multiplayer restart test.
+This cumulative alpha is intended for an invited playtest. Earlier results are archived in RELEASE-CHECKS-0.5.md.
 
-## Local results
+## Balance
 
-| Check | Result |
-|---|---|
-| Node v24.24.0 automated suite | 118 passed, zero failures, zero skipped |
-| Local production-mode HTTP | Correct version, guest entry and game assets served. No development sign-in link exposed when email was unconfigured. |
-| Multiplayer | Private room stayed out of the lobby, required its code and started with eight seats. A guest received a WebSocket presence message. |
-| Restart | Both sessions returned to the same board. The wall built before shutdown remained one block high. |
-| Validation | An oversized wall request was refused. An ordinary guest could not access the admin statistics endpoint. |
-| Installer rehearsal | A simulated healthy upgrade succeeded. A wrong-version response and a failed start both triggered rollback. |
-| Visual capture | 53 Chromium PNGs across two builds. The gallery presents 27 comparisons, reusing one older phone view. |
+The controlled 28-day run uses four Houses and four attendance schedules. The script plays the same basic home, shelter and sea wall strategy with no bot turns, gifts, resource edits or raids. All 12 active cases survived. All four unattended settlements washed away. Daily and alternate-day play used 18 sea wall placements per House. Weekly play took 20–22. This small scripted sample supports keeping existing prices. It cannot establish retention or show how real players will fare under attack.
 
-The installer rehearsal used a copy with paths redirected to disposable folders, a test database and simulated systemd and HTTP commands. It used the real dependency install. It checked that the prior database bytes and service drop-in returned after failure, that failed-start writes were retained separately, and that the previously enabled update timer was re-enabled. The separate production-mode test used the real Node server and SQLite.
+## Verify a clean extraction
 
-## Reproduce the checks
-
-After extracting the deployment ZIP, run these commands from the megalith directory on a disposable staging machine.
+Use a disposable staging folder and the supported Node version in DEPLOY.md.
 
 ```bash
 sha256sum -c SHA256SUMS
-npm ci --ignore-scripts
+npm ci --omit=dev --ignore-scripts
 npm test
-node --no-warnings --test test/release.test.js
+node --no-warnings test/balance.mjs
+node --no-warnings tools/flood-burst.mjs 64
 bash -n deploy/install-zip.sh
 ```
 
-Run benchmarks separately from the automated suite. See PERFORMANCE.md for the previous checkpoint’s three-run comparison with alpha 7, timing methodology and queue limits. Those measurements are historical comparisons. The server still resolves one board’s members together.
+The guard tests seat eight players, restore a SQLite snapshot to a separate database and check integrity, player rows, plots and next-dawn access. The HTTP race test joins three independent guest sessions to a private board. Two rivals attempt the same target together. One launch must succeed and only that attacker may pay. Existing coverage includes restart, presence and First Landfall.
 
-## What the screenshots show
+In a local Node 24.24.0 stress run, 64 queued Flood outcomes with 1,701 blocks finished in 6.14 seconds. The 95th percentile was 154 ms for simulation work and 5.86 seconds including queue time. All 64 outcomes and monuments were written and integrity passed. This is a same-process workload with a disposable database. Production HTTP capacity is unknown. Monitor simultaneous season endings before expanding access.
 
-The comparison gallery uses the 0.4.0 Living Shores release and 0.5.0-alpha.9. Both read separate copies of a disposable late-season game created in 0.4. Chromium rendered the desktop at 1440 × 900 and the phone layout at 390 × 844. The phone check uses a simulated viewport. The menu comparison shows the new Actions menu alongside the older island.
+## Before live use
 
-- The camera revisits the same minimap positions. Settlement views use the same capital.
-- The second stronghold uses raid seed 123. Each build fires its own default first shot, so the comparison shows different trajectories. The new shot hits the forward tower.
-- The ships follow the same eastward inputs. The new encounter switches to a dedicated combat view.
-- The old Flood was captured at approximate elapsed times during playback. The new replay used its own pause and seek controls. Timing differences of a frame or more are expected.
-- Both databases recorded the same six-block wave from the left. The sea wall failed, the shelter and vault survived, and four of nineteen vulnerable buildings were lost. Ena of Atlas saved seven of nine people and scored 110 points in each build.
-
-## Open checks before inviting players
-
-No production host was changed. The actual Ubuntu service, TLS proxy, outgoing email, live database restore, physical phone behavior and public concurrency limit still require validation on the intended infrastructure. Back up the database, schedule the upgrade between games, and follow DEPLOY.md. Stagger large board endings while measuring response time on your own hardware.
+Follow DEPLOY.md. Test a snapshot on a separate staging host, confirm /health reports 0.7.0-alpha.9, and rehearse rollback before allowing writes. Check both phone and desktop, all four Houses, claim and reconnect flows and a full board ending. Record time to first home, first raid, repeat visits and survival by House during an invited playtest. No live server or real player database was used in these checks.

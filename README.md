@@ -1,8 +1,12 @@
 # Megalith · Before the Flood
 
-**0.7.0-alpha.6 · Checkpoint 6 of 9**  
+**0.7.0-alpha.9 · Checkpoint 9 of 9**  
 A multiplayer island strategy game. Found a settlement, guide your House through 28 days, and find out what survives the Great Flood.
 
+Civilization protects villages for two game days. From day 3 each village can receive one new raid per day. Strongholds remain available from day 1. See RELEASE-CHECKS.md for local verification and limits.
+Tap the music note for Sound & display. Choose Mute, Effects only or Full sound. Adjust the three volume levels or enable Battery saver. These settings stay on this device.
+Use Fit island to screen (⛶) on the left to see all four Houses and the offshore ruins. Use the hut to return home.
+Council → Ancestors opens your family tree. Plan your legacy before the Flood, then return with the same account to see what stood and what your heirs can recover.
 In Civilization, tap the local forecast beside the comet bar to open Island watch. Select a day, check the risk and decide whether to prepare.
 Open Council → Treaties to check the House megalith, contribute stone, form alliances and negotiate trades once you reach a fishing village.
 Choose Council → Voyages for the four island routes. Gold diamonds mark optional discoveries. Return to a visited island for free to fill the ship’s log.

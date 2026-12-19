@@ -1,4 +1,5 @@
-// Sound, made in the browser with Web Audio: no files to download. Off until the player turns it on.
+import {prefs} from './preferences.js';
+// Recorded assets are fetched only after opt-in.
 // Ambient: a low drone, wind, the sea, and now and then a soft plucked note.
 // Effects: synthesized with ZzFX (MIT, public/zzfx.js), built once and cached, played through our own mixer.
 import { zzfxBuild, ZZFX_RATE } from './zzfx.js';
@@ -35,11 +36,11 @@ function loadSample(name) {
   fetch(`/assets/${SAMPLES[name]}`).then((r) => r.arrayBuffer()).then((a) => ctx.decodeAudioData(a))
     .then((b) => { buffers[name] = b; }).catch(() => { delete buffers[name]; });
 }
-function sample(name, vol = 1, rate = 1) {
+function sample(name, vol = 1, rate = 1, bus = master) {
   const b = buffers[name];
   if (!b) { loadSample(name); return false; }
   const src = ctx.createBufferSource(); src.buffer = b; src.playbackRate.value = rate * (1 + (Math.random() - 0.5) * 0.06);
-  const g = ctx.createGain(); g.gain.value = vol; src.connect(g).connect(master); src.start();
+  const g = ctx.createGain(); g.gain.value = vol; src.connect(g).connect(bus); src.start();
   return true;
 }
 let music = null, track = 'island';
@@ -53,11 +54,11 @@ export function setMusic(on) {
   if (musicWanted) startMusic(); else stopMusic();
 }
 function startMusic() {
-  if (!enabled || !musicWanted) return;
+  if (!enabled || !musicWanted || document.hidden) return;
   if (!music) { music = new Audio(); music.loop = true; music.preload = 'none'; }
   const want = `/assets/${TRACKS[track]}`;
   if (!music.src.endsWith(want)) { music.src = want; }
-  music.volume = track === 'raid' ? 0.3 : 0.22;
+  music.volume = (track === 'raid' ? 0.3 : 0.22)*prefs.music/100;
   music.play().catch(() => {});
 }
 function stopMusic() { if (music) music.pause(); }
@@ -65,15 +66,18 @@ function stopMusic() { if (music) music.pause(); }
 export function setTrack(name) {
   if (!TRACKS[name] || track === name) return;
   track = name;
-  if (enabled && music) { music.pause(); music.src = ''; startMusic(); }
+  if (enabled && music) { music.pause(); startMusic(); }
 }
 
 const fxCache = {};
 function fx(name, vol = 1) {
   if (!FX[name]) return false;
-  const samples = fxCache[name] || (fxCache[name] = zzfxBuild(...FX[name]));
-  const b = ctx.createBuffer(1, samples.length, ZZFX_RATE);
-  b.getChannelData(0).set(samples);
+  let b=fxCache[name];
+  if(!b){
+    const samples=zzfxBuild(...FX[name]);
+    b=fxCache[name]=ctx.createBuffer(1,samples.length,ZZFX_RATE);
+    b.getChannelData(0).set(samples);
+  }
   const src = ctx.createBufferSource(); src.buffer = b;
   src.playbackRate.value = 1 + (Math.random() - 0.5) * 0.08; // a little variety each time
   const g = ctx.createGain(); g.gain.value = 0.55 * vol;
@@ -83,6 +87,21 @@ function fx(name, vol = 1) {
 
 let ctx = null, master = null, ambient = null, enabled = false;
 const KEY = 'megalithSound';
+let air,place='island',lastRubble=-1;
+const noises=new Map();
+export function mixLevels(){
+ if(ctx){
+   master.gain.setTargetAtTime(enabled ? .007*prefs.effects:0,ctx.currentTime,.018);
+   air.gain.setTargetAtTime(enabled ? .007*prefs.ambience:0,ctx.currentTime,.018);
+ }
+ if(music)music.volume=(track==='raid' ? .30:.22)*prefs.music/100;
+}
+export function soundscape(name){
+ place=name;
+ if(!enabled||document.hidden||!ctx)return;
+ if(place==='village'){pluck(392,.055,air);pluck(587,.04,air,.17);}
+ if(place==='voyage')sample('waves',.19,1.08,air);
+}
 
 export function isEnabled() { return enabled; }
 
@@ -92,16 +111,21 @@ function ensure() {
   if (!AC) return null;
   ctx = new AC();
   master = ctx.createGain();
-  master.gain.value = 0.7;
-  master.connect(ctx.destination);
+  air=ctx.createGain();
+  const limiter=ctx.createDynamicsCompressor();
+  limiter.threshold.value=-9;limiter.ratio.value=5;
+  master.connect(limiter);air.connect(limiter);limiter.connect(ctx.destination);
+  master.gain.value=enabled ? .007*prefs.effects:0;
+  air.gain.value=enabled ? .007*prefs.ambience:0;
   return ctx;
 }
 
 function noiseBuffer(seconds = 2) {
+  if(noises.has(seconds))return noises.get(seconds);
   const b = ctx.createBuffer(1, ctx.sampleRate * seconds, ctx.sampleRate);
   const d = b.getChannelData(0);
   for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
-  return b;
+  noises.set(seconds,b);return b;
 }
 
 function startAmbient() {
@@ -109,7 +133,7 @@ function startAmbient() {
   const out = ctx.createGain();
   out.gain.value = 0;
   out.gain.linearRampToValueAtTime(0.12, ctx.currentTime + 4); // quiet under the music
-  out.connect(master);
+  out.connect(air);
   const nodes = [];
   // A low drone: two detuned voices through a soft filter that breathes.
   const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 320; lp.connect(out);
@@ -131,8 +155,13 @@ function startAmbient() {
   // Now and then, a soft note from an old scale.
   const scale = [220, 246.9, 293.7, 329.6, 392, 440, 493.9];
   const timer = setInterval(() => {
-    if (!enabled) return;
-    if (Math.random() < 0.18) sample('waves', 0.12); // the real sea, now and then
+    if (!enabled||document.hidden||track==='raid'||!prefs.ambience) return;
+    if(place==='village'){
+      sample('stone',.10,.85,air);
+      pluck(196,.024,air,.15);pluck(294,.021,air,.49);
+      return;
+    }
+    if(place==='voyage'||Math.random()<.18)sample('waves',.12,.94,air); // the real sea, now and then
     if (Math.random() < 0.35) return;
     const f = scale[Math.floor(Math.random() * scale.length)] / (Math.random() < 0.5 ? 2 : 1);
     pluck(f, 0.05, out);
@@ -167,7 +196,7 @@ function thud(freq = 90, vol = 0.35, len = 0.25, when = 0) {
 
 function hiss(from, to, vol, len, q = 1, when = 0) {
   const t = ctx.currentTime + when;
-  const s = ctx.createBufferSource(); s.buffer = noiseBuffer(1);
+  const s = ctx.createBufferSource(); s.buffer = noiseBuffer(1); s.loop=true;
   const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.Q.value = q;
   f.frequency.setValueAtTime(from, t); f.frequency.exponentialRampToValueAtTime(to, t + len);
   const g = ctx.createGain(); g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + len);
@@ -175,14 +204,22 @@ function hiss(from, to, vol, len, q = 1, when = 0) {
 }
 
 export function play(name) {
-  if (!enabled || !ensure()) return;
+  if (!enabled || document.hidden || !prefs.effects || !ensure()) return;
   if (ctx.state === 'suspended') ctx.resume();
   switch (name) {
+    case 'quake': thud(42,.28,1.4);thud(55,.19,.95,.44);hiss(180,65,.19,2,.7);break;
+    case 'retreat': sample('waves',.26,.76);hiss(780,140,.14,2.3,.7);break;
+    case 'dawn': [293.7,440,587.3].forEach((f,i)=>pluck(f,.065,master,i*.42));break;
+    case 'bolt-shot': hiss(2200,340,.17,.55,3);fx('arrow');break;
+    case 'firepot-shot': hiss(250,1300,.24,.8);fx('burn',.55);break;
+    case 'crumble':
+      if(ctx.currentTime-lastRubble<.105)return;
+      lastRubble=ctx.currentTime;fx('crumble',.82);thud(48,.22,.52);sample('stone',.31,.74);break;
     case 'success': [392, 493.9, 587.3, 784].forEach((f, i) => pluck(f, 0.1, master, i * 0.09)); break;
     case 'flood': hiss(150, 60, 0.4, 3, 0.4); thud(40, 0.4, 2.5); fx('dragon'); sample('thunder', 0.7); break;
     case 'dragon': fx('dragon'); sample('thunder', 0.5); break;
     case 'hit': fx('hit'); thud(60, 0.35, 0.4); break;
-    case 'fire': if (!sample('catapult', 0.9)) fx('fire'); break;
+    case 'fire': thud(73,.24,.38);hiss(1700,230,.12,.48);if (!sample('catapult', 0.9)) fx('fire'); break;
     case 'build': fx('build', 0.6); sample('stone', 0.8); break;
     case 'splash': fx('splash'); sample('waves', 0.35, 1.3); break;
     default: if (!fx(name)) pluck(660, 0.05);
@@ -196,15 +233,20 @@ export function setEnabled(on) {
     if (ensure()) { if (ctx.state === 'suspended') ctx.resume(); startAmbient(); Object.keys(SAMPLES).forEach(loadSample); }
     startMusic();
   } else { stopAmbient(); stopMusic(); }
+  mixLevels();
 }
 
 // Remembered choice. Browsers only allow sound after a tap, so a saved "on" waits for the first tap.
 export function initSound() {
+  document.addEventListener('visibilitychange',()=>{
+    if(document.hidden){stopMusic();ctx?.suspend().catch(()=>{});}
+    else if(enabled&&ctx){ctx.resume().catch(()=>{});startMusic();}
+  });
   let saved = '0';
   try { saved = localStorage.getItem(KEY) || '0'; } catch {}
   if (saved === '1') {
-    const once = () => { setEnabled(true); window.removeEventListener('pointerdown', once); };
-    window.addEventListener('pointerdown', once);
+    const once = () => { if(enabled)setEnabled(true); window.removeEventListener('pointerdown', once);window.removeEventListener('keydown',once); };
+    window.addEventListener('pointerdown', once);window.addEventListener('keydown',once);
     enabled = true;
   }
 }

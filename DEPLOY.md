@@ -1,6 +1,6 @@
-# Megalith 0.7.0-alpha.6 · Dynamic disasters
+# Megalith 0.7.0-alpha.9 · Multiplayer balance and release checks
 
-This cumulative build includes v0.6 and v0.7 checkpoints 1 through 6. Include both server/watch.js and public/watch.js. No new schema migration from alpha.5. The first live forecast starts with future events only. Back up the database before upgrading. Install the server and client together, including public/treaties.js and public/terms.js. Refresh open tabs. When upgrading from before alpha.5, startup adds give_qty and want_qty to diplomacy. Existing offers retain ten for ten. Older clients must refresh to accept a negotiated quantity. If rolling back, restore the matching pre-upgrade database and code together.
+This cumulative build includes v0.6 and v0.7 checkpoints 1 through 9. Startup adds the raids_defender_day index. No save conversion is required from alpha.8e. Refresh all clients after updating. The new limits apply to new launches in active Civilization games, counting earlier launches on the same game day. Include public/ancestors.js and public/inheritance.js, which is also imported by the server. Include both server/watch.js and public/watch.js. No schema migration from alpha.6. Earlier monument data is read in place. Only new Floods contain exact surviving positions. The first live forecast starts with future events only. Back up the database before upgrading. Install the server and client together, including public/treaties.js and public/terms.js. Refresh open tabs. When upgrading from before alpha.5, startup adds give_qty and want_qty to diplomacy. Existing offers retain ten for ten. Older clients must refresh to accept a negotiated quantity. If rolling back, restore the matching pre-upgrade database and code together.
 Include public/discoveries.js in the release. Both the browser and server import it. Each civilization keeps its seasonal voyage log in the existing saved state.
 
 On staging, join a Civilization game and start it. Finish or skip First Landfall. Open the Week button, preview another chapter, then return to the current week. Confirm that the day, resources and moves stay the same while browsing. Check an existing save and compare the day shown in Today. Quick Adventure, Live and the shared island should have no weekly controls. See PERFORMANCE.md for earlier measurements and remaining Flood queue limits.
@@ -16,8 +16,8 @@ Take a snapshot and trial the release on a separate copy of your database before
 Run the following in a clean staging directory with the ZIP. Use a non-production shell and a disposable database. Internet access to the npm registry or an equivalent configured cache is required for dependency installation.
 
 ```bash
-unzip -tq Megalith-0.7.0-alpha.6.zip
-unzip Megalith-0.7.0-alpha.6.zip
+unzip -tq Megalith-0.7.0-alpha.9.zip
+unzip Megalith-0.7.0-alpha.9.zip
 cd megalith
 sha256sum -c SHA256SUMS
 npm ci --ignore-scripts
@@ -35,7 +35,7 @@ The included installer expects the original systemd service, /usr/bin/node versi
 Take an independent snapshot first. Then run these commands from the upload folder.
 
 ```bash
-unzip Megalith-0.7.0-alpha.6.zip
+unzip Megalith-0.7.0-alpha.9.zip
 cd megalith
 sudo bash deploy/install-zip.sh
 ```
@@ -52,7 +52,7 @@ curl -fsS http://127.0.0.1:3000/health
 sudo journalctl -u megalith -n 30 --no-pager
 ```
 
-Expect the health response to contain `"ok":true` and `"version":"0.7.0-alpha.6"`. The installer checks both the exact release and the guest entry point. If the version differs, check the active systemd working directory and the proxy target before admitting players.
+Expect the health response to contain `"ok":true` and `"version":"0.7.0-alpha.9"`. The installer checks both the exact release and the guest entry point. If the version differs, check the active systemd working directory and the proxy target before admitting players.
 
 Open the public URL in a private window. Check First Dawn, both defence choices, and Start your adventure. Start a private Quick Adventure, copy its code to a second browser, join, and press Start now. Open Council, study Sailing in a village, inspect a returning player’s work crews, and try a raid against the Priesthood on the test board. Verify a returning account and an email save using a separate new address. A guest has a 60-day browser cookie. Open the save link in that same browser. Signing out before saving loses access. The admin dashboard at /admin uses ADMIN_EMAILS from the existing environment.
 

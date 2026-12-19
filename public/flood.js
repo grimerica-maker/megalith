@@ -1,4 +1,5 @@
-import {chapters,chapter,recording,clamp,ease,mix} from './flood-timeline.js';
+import {prefs,density} from './preferences.js';
+import {framing,evacuation,chapters,chapter,recording,clamp,ease,mix} from './flood-timeline.js';
 import {cityImage,styles} from './architecture.js';
 import {play,setTrack} from './sound.js';
 
@@ -30,6 +31,35 @@ function sky(g,w,h,t,image){
   g.fillStyle=gradient(g,0,h,'#061324fa','#1d293866','#042130ab','#061923');
   g.globalAlpha=.24+.76*night;g.fillRect(0,0,w,h);g.globalAlpha=1;
   g.fillStyle='rgba(5,12,34,'+night*.29+')';g.fillRect(0,0,w,h);
+  // Storm banks and forks of light behind the headland.
+  g.save();g.globalAlpha=night;
+  for(let i=0;i<37;i++){
+    const x=((noise(i)*1.6+t*.012)%1.6-.3)*w;
+    glow(g,x,h*(noise(i+32)*.21-.05),h*(.12+noise(i+2)*.31),'#0713288c');
+  }
+  for(const at of [7.2,17.1,22.4,32.8]){
+    const a=1-abs(t-at)/.46;
+    if(a<=0)continue;
+    let x=w*(.2+noise(at)*.6),y=0;
+    glow(g,x,h*.22,h*.5,'#b8eeff4a');
+    g.globalAlpha=a*.78;
+    for(let j=0;j<16;j++){
+      const X=x+(noise(at+j)-.55)*h*.07,Y=y+h*.026;
+      line(g,x,y,X,Y,5,'#84cfff48');line(g,x,y,X,Y,1.3,'#e9ffff');
+      if(j%5===1)line(g,x,y,x+h*.052,Y+h*.047,1,'#c6efff99');
+      x=X;y=Y;
+    }
+  }
+  g.restore();
+  if(t>40){
+    g.save();g.globalAlpha=ease(40,48,t)*.42;
+    for(let i=0;i<15;i++){
+      const x=w*(.1+.8*noise(i));
+      g.fillStyle=gradient(g,0,h*.8,'#ffffdb00','#ffdd943e','#ffefce00');
+      g.beginPath();g.moveTo(w*.33,0);g.lineTo(x,h*.8);g.lineTo(x+w*.09,h*.8);g.fill();
+    }
+    g.restore();
+  }
   if(t<12){
     const k=ease(-2,10,t),x=w*(.76-.56*k),y=h*(.13+.35*k);
     const r=min(w,h)*(.006+.022*k);
@@ -46,6 +76,11 @@ function sky(g,w,h,t,image){
     for(let i=0;i<105;i++){
       const a=(noise(i*7)+t*.8)%1;
       line(g,a*w*.29,(noise(i)-.5)*r*(3+6*a),a*w*.29+6,(noise(i)-.5)*r*(3+6*a),1.4,'#ff822b80');
+    }
+    for(let j=1;j<=11;j++){
+      const a=(noise(j)+t*.47)%1,X=a*w*.24,Y=(noise(j+46)-.5)*r*(3+8*a);
+      glow(g,X,Y,r*.85,'#ff5613b0');disc(g,X,Y,r*.16,'#ffd278');
+      line(g,X,Y,X+w*.045,Y*1.2,r*.12,'#ff913675');
     }
     disc(g,0,0,r,'#ffe9aa');glow(g,0,0,r*2,'#ffb53a');g.restore();
     g.fillStyle='rgba(255,225,171,'+.6*ease(4.6,5,t)*(1-ease(5,6,t))+')';g.fillRect(0,0,w,h);
@@ -87,6 +122,21 @@ function shore(g,t,edge){
   g.fillStyle='#796945';g.fillRect(-4.55,-1.09,1.36,.19);
   g.fillStyle='#cdb37c';g.fillRect(-4.55,-1.09,1.36,.05);
   for(let i=0;i<6;i++)disc(g,-4.43+i*.22,-.98,.035,'#302e27');
+  // Gilded sun gate and streams draining down the exposed stair.
+  const reveal=ease(11,14,t)*(1-ease(18,21,t));
+  if(reveal){
+    g.save();g.globalAlpha=reveal;
+    g.fillStyle='#86734a';g.fill(new Path2D('M-4.68 -1.09L-3.87 -1.62L-3.06 -1.09Z'));
+    line(g,-4.68,-1.09,-3.87,-1.62,.045,'#ffdd92');
+    line(g,-3.87,-1.62,-3.06,-1.09,.045,'#ffdd92');
+    glow(g,-3.87,-1.24,1.1,'#ffd26799');disc(g,-3.87,-1.24,.15,'#603f26');
+    disc(g,-3.87,-1.24,.112,'#ffe285');
+    for(let i=0;i<39;i++){
+      const x=-4.7+noise(i)*4,y=.12+(noise(i+3)+t*.9)%1*.73;
+      line(g,x,y,x-.04,y+.13,.022,'#aeece990');
+    }
+    g.restore();
+  }
   // Coastal facing, with stones of uneven length.
   for(let j=0;j<6;j++){
     for(let x=0;x<19;){
@@ -108,7 +158,7 @@ function shore(g,t,edge){
 }
 
 function villager(g,x,y,t,i,running){
-  g.save();g.translate(x,y);g.scale(.83,.83);
+  g.save();g.translate(x,y);g.scale(.98,.98);
   const stride=running ? .11*sin(t*14+i):.025,jump=running ? .055*abs(cos(t*14+i)):0;
   for(const side of [-1,1]){
     line(g,0,-.25-jump,stride*side,-.14-jump,.075,'#35211f');
@@ -129,6 +179,11 @@ function town(g,d,state,images,t,dir){
     const p=state.poses.get(cell.id),x=local(cell.bx+.5);
     if(!p){
       if(!cell.by){
+        const rubble=images.rubble;
+        if(rubble.naturalWidth){
+          g.drawImage(rubble,x-.54,-.58,1.08,.61);
+          continue;
+        }
         for(let j=0;j<8;j++){
           g.fillStyle=j%2?'#b19c78':'#897564';
           const h=.12+.23*noise(j+x);g.fillRect(x-.48+.115*j,-h,.15,h);
@@ -156,8 +211,16 @@ function town(g,d,state,images,t,dir){
   if(t<11||t>44){
     const fleeing=t>=5&&t<11,count=min(32,(t>44?d.saved:d.survival.population)??0);
     for(let i=0;i<count;i++){
-      const x=t>44?6+(i-(count-1)/2)*min(.74,9/max(count,1)):1+noise(i+1)*9+(fleeing?(t-5)*(2.5+noise(i)):0);
+      const x=t>44?6+(i-(count-1)/2)*min(.74,9/max(count,1)):evacuation(i,t,1+noise(i+1)*9);
       if(t>44&&t<44+noise(i)*2)continue;
+      if(fleeing){
+        const f=(t*2+i*.21)%1;
+        glow(g,x-.5*f,.14-.12*f,.23,'#f3c28485');
+      }
+      if(i%4===0){
+        line(g,x+.16,.05,x+.24,-.71,.044,'#51321b');
+        glow(g,x+.24,-.71,.61,'#ff9623b8');disc(g,x+.24,-.71,.064+.017*sin(t*14+i),'#fff7a8');
+      }
       villager(g,x,.12+(i%3)*.11,t,i,fleeing);
     }
   }
@@ -165,7 +228,7 @@ function town(g,d,state,images,t,dir){
 
 // Surface sampling follows the recorded water on each side of a wall. Keep
 // offshore crest and spray separate so a successful defence stays dry.
-function ocean(g,d,state,t,edge){
+function ocean(g,d,state,t,edge,images){
   const height=d.event.height, retreat=ease(10,14.7,t),rise=ease(15,20,t);
   const [H,front,cols,back]=state.water||[0,-4,[],0];
   const ebb=ease(43,47,t);
@@ -214,6 +277,18 @@ function ocean(g,d,state,t,edge){
   g.fillStyle=gradient(g,-deep*1.22,1.9,'#dcfff7','#5fcdca','#168995','#085069','#052b45','#031929');
   g.globalAlpha=1-.27*ease(20,28,t);
   g.fillRect(start,-deep*1.5,edge*2+12,deep*1.5+4);g.globalAlpha=1;
+  // Sunlight through the wave face. The clip follows recorded wet columns.
+  if(active>.01){
+    for(let i=0;i<32;i++){
+      const x=stop-((noise(i+7)*10+t*.29)%10),y=top(x);
+      if(y>=-.1)continue;
+      const b=.05+.42*noise(i+4);
+      g.fillStyle=gradient(g,y,0,'#d6fff969','#51eacf17','#0b485800');
+      g.beginPath();g.moveTo(x,y);g.lineTo(x+b,y);
+      g.quadraticCurveTo(x-1.1,y*.68,x-1.7,0);
+      g.lineTo(x-2-b,0);g.quadraticCurveTo(x-1.3,y*.64,x,y);g.fill();
+    }
+  }
   // Bands of reflected sky and turbulent current.
   for(let i=0;i<36;i++){
     const v=i/35;
@@ -266,6 +341,17 @@ function ocean(g,d,state,t,edge){
       }
     }
   }
+  // Cushion of mist rolls forward only where the water has reached land.
+  if(t>20&&t<44){
+    g.save();g.globalAlpha=ease(20,25,t)*(1-ease(38,44,t));
+    for(let i=0;i<36;i++){
+      const x=front-noise(i+8)*4;
+      if(x<0||x>12||shoreLevel(x)<.1)continue;
+      const f=(noise(i)+t*.43)%1;
+      glow(g,x,top(x)-f*.95,.38+f*.62,'#e0fffe65');
+    }
+    g.restore();
+  }
   // Floating debris follows the flooded columns and never crosses a dry one.
   for(const {cell,p,age:elapsed} of state.breaks){
     const age=elapsed+max(0,t-49);
@@ -284,6 +370,12 @@ function ocean(g,d,state,t,edge){
       g.globalAlpha=clamp((2.16-age)*2);
       const wood=['home','workshop','granary','wall_timber'].includes(cell.kind);
       const length=.10+noise(n)*.27;
+      const art=images[cell.kind];
+      if(j<9&&art?.naturalWidth){
+        const w=art.naturalWidth/3,h=art.naturalHeight/3;
+        g.drawImage(art,(j%3)*w,Math.floor(j/3)*h,w,h,-.18,-.15,.36,.30);
+        g.restore();continue;
+      }
       g.fillStyle=wood?'#6b3724':'#66594a';
       g.fillRect(-length/2,-.05,length,.12);
       g.fillStyle=wood?'#cf8841':'#bdb096';g.fillRect(-length/2,-.05,length,.065);
@@ -296,10 +388,11 @@ function scene(canvas,d,onReady){
   const g=canvas.getContext('2d'),sample=recording(d);
   const bay=new Image();bay.src='/assets/bay.webp';
   const images=Object.fromEntries(d.level.cells.map(c=>[c.kind,cityImage(d.house,4,c.kind)]));
+  images.rubble=cityImage(d.house,4,"rubble");
   Promise.allSettled([bay,...Object.values(images)].map(i=>i.decode())).then(onReady);
   const dir=d.event.side==='right'?-1:1;
   return t=>{
-    const w=canvas.clientWidth,h=canvas.clientHeight,dpr=min(2,window.devicePixelRatio||1);
+    const w=canvas.clientWidth,h=canvas.clientHeight,dpr=density(w,h,window.devicePixelRatio);
     if(canvas.width!==Math.round(w*dpr)||canvas.height!==Math.round(h*dpr)){
       canvas.width=Math.round(w*dpr);canvas.height=Math.round(h*dpr);
     }
@@ -307,14 +400,14 @@ function scene(canvas,d,onReady){
     const state=sample(t);
     sky(g,w,h,t,bay);
     const quake=ease(5,5.4,t)*(1-ease(8,10,t));
-    const zoom=1+.075*ease(4,9,t)-.075*ease(10,14,t)+.12*ease(20,34,t)-.12*ease(38,48,t);
-    const y=h*(w<h?.65:.74);
-    const u=min(w/21,(y-h*.11)/max(8,d.event.height*1.42))*zoom;
-    const edge=(w/u-12)*.5+1.73*(1-ease(20,30,t));
+    const {zoom,centre}=framing(t,w<h);
+    const y=h*(w<h?.62:.74);
+    const u=min(w/21*zoom,(y-h*.11)/max(8,d.event.height*1.46));
+    const edge=w/(2*u)-centre;
     g.save();
     g.translate(dir===1?edge*u:w-edge*u,y+quake*(4*sin(t*45)+3*cos(t*68)));
     g.scale(dir*u,u);g.translate(quake*.077*cos(t*50),0);
-    shore(g,t,edge+2);town(g,d,state,images,t,dir);ocean(g,d,state,t,edge+2);
+    shore(g,t,edge+2);town(g,d,state,images,t,dir);ocean(g,d,state,t,edge+2,images);
     g.restore();
     g.fillStyle=gradient(g,0,h,'#04132096','#02162700','#06131d00','#04142000','#02121a');
     g.fillRect(0,0,w,h);
@@ -322,7 +415,7 @@ function scene(canvas,d,onReady){
   };
 }
 
-const cues=[[1.7,'dragon'],[5,'hit'],[6.8,'crumble'],[10,'splash'],[16.5,'dragon'],[21.5,'flood'],[25,'splash'],[41,'splash'],[50,'success']];
+const cues=[[1.7,'dragon'],[5,'quake'],[6.8,'crumble'],[10,'retreat'],[16.5,'dragon'],[21.5,'flood'],[25,'splash'],[41,'retreat'],[46,'dawn'],[50,'success']];
 export function floodFilm(d,reduced){
   const film=document.createElement('dialog');
   film.id='deluge';film.setAttribute('aria-label','The Great Flood replay');
@@ -330,7 +423,7 @@ export function floodFilm(d,reduced){
   <header><span>◈ &nbsp; THE GREAT FLOOD</span><button type="button" class="leave">Skip film</button></header>
   <section class="annals"><small></small><h2></h2><strong></strong><div></div></section>
   <footer><div class="legend"><small></small><h2></h2></div>
-  <div class="transport"><button type="button" class="toggle"></button>
+  <div class="film-count"></div><div class="transport"><button type="button" class="toggle"></button>
   <input type="range" min="0" max="60" step="0.1" aria-label="Flood timeline in seconds">
   <output></output></div></footer>`;
   const get=q=>film.querySelector(q),leave=get('.leave'),toggle=get('.toggle'),range=get('input');
@@ -354,6 +447,7 @@ export function floodFilm(d,reduced){
       annals.hidden=n!==7;legend.hidden=n===7;
       leave.textContent=n===7?'Return':'Skip film';
     }
+    get('.film-count').textContent=n===4||n===5?state.gone.size+' of '+d.level.cells.length+' structures lost':n===6&&time>=47?d.saved+' survivors':'';
     range.value=time;
     range.style.setProperty('--time',time/60*100+'%');
     get('output').textContent=(time>=60?'1:00':'0:'+String(Math.floor(time)).padStart(2,'0'))+' / 1:00';
@@ -371,7 +465,7 @@ export function floodFilm(d,reduced){
     function tick(now){
       if(finished||paused)return;
       // Limit rendering work on high refresh displays, retaining elapsed time.
-      if(now-stamp<1000/40){request=requestAnimationFrame(tick);return;}
+      if(now-stamp<(prefs.saver?50:25)){request=requestAnimationFrame(tick);return;}
       const before=time;
       time+=max(0,now-stamp)/1000;stamp=now;
       if(time>=60)return finish();

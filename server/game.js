@@ -379,7 +379,8 @@ export function applyFlood(db, playerId, n, now) {
   survival.saved = villagers;
   civ.preserve(db,p,n,t.label,result.score,before,{
     saved:villagers,population:survival.population,lost:survival.lost,wave:survival.wave,
-    wallHeld:survival.wallHeld,vault:survival.vault
+    wallHeld:survival.wallHeld,vault:survival.vault,standing:cells.map(c=>[c.bx,c.by]),
+    hauled:survival.hauled,lore:survival.lore,shelter:survival.shelter
   });
   db.prepare(`UPDATE players SET food = ?, stone = ?, timber = ?, ore = ?, villagers = ?, fortify = 0, hauled = 0 WHERE id = ?`)
     .run(kept.food, kept.stone, kept.timber, kept.ore, villagers, playerId);
