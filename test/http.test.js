@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -13,7 +13,7 @@ import * as game from '../server/game.js';
 const root = fileURLToPath(new URL('..', import.meta.url));
 
 test('the away report covers everything since you last looked, including raids on you', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'megalith-'));
+  const dir = mkdtempSync(join(existsSync(tmpdir()) ? tmpdir() : process.cwd(), 'megalith-'));
   const dbFile = join(dir, 'm.db');
   const db = openDb(dbFile);
   const now = Date.now();
@@ -36,6 +36,10 @@ test('the away report covers everything since you last looked, including raids o
       } catch {}
     }
     assert.ok(me, 'server answered');
+    assert.equal(me.dayClock.nextAt,game.islandDawn(now));
+    assert.equal(me.dayClock.floodAt,game.islandDawn(now,me.dragon.floodIn));
+    assert.equal(me.dayClock.projected,6);
+    assert.equal(me.raidCost.timber,15);
     assert.ok(me.report.some((r) => /raided your settlement/.test(r.text)), 'the raid shows in the report');
     assert.ok(me.away && me.away.hours >= 9, 'time away is reported');
     // Looking again straight away: nothing new.

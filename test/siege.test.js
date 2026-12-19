@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {forecast,battery,DT} from '../public/ballistics.js';
+import {forecast,battery,DT,sight,sightPoint} from '../public/ballistics.js';
 import {AMMO,CATAPULT,simulate,windOf} from '../server/raid.js';
 import {STEP} from '../server/physics.js';
 import {fortressFor,keepers,LAYOUTS_FOR_TEST} from '../server/priesthood.js';
@@ -61,4 +61,33 @@ test('Battery rotates, loses destroyed shooters and replays the same return fire
   const legacy=simulate(prior,[miss],7,true).records[0];
   assert.equal(legacy.towersFiring,3);
   assert.ok(legacy.engine);
+});
+test('Aiming through the mobile inset and the scene selects the same world point',()=>{
+ const inset={dx:10,dy:110,dw:320,dh:160,srcX:200,srcY:400,srcW:160,srcH:80};
+ assert.deepEqual(sightPoint(170,190,10,275,445,inset),[.5,.5]);
+ assert.deepEqual(sightPoint(280,440,10,275,445,inset),[.5,.5]);
+ for(const seed of [1,7,12,123]){
+   const wind=windOf(seed),level=levelFor([[0,0,'wall_stone']]);
+   const {deg,power}=sight(CATAPULT,wind,.5,.5,42);
+   const shot={angle:deg*Math.PI/180,power:power/100,ammo:'boulder'};
+   const path=forecast({level,catapult:CATAPULT,wind,rules:2},shot,AMMO.boulder,new Map(),new Set());
+   const record=simulate(level,[shot],seed).records[0];
+   assert.equal(path.id,0);assert.equal(record.impact.id,0);
+   assert.ok(record.impact.speed>0);
+ }
+});
+test('Break position and velocity replay without changing a later shot',()=>{
+ const level=levelFor([[0,0,'wall_stone'],[0,1,'tower'],[4,0,'vault']]);
+ level.cells[0].hp=.1;
+ const seed=123,{deg,power}=sight(CATAPULT,windOf(seed),.5,.5,42);
+ const shots=[{ammo:'boulder',angle:deg*Math.PI/180,power:power/100},miss];
+ const replay=simulate(level,shots,seed,true),live=simulate(level,shots,seed);
+ const rec=replay.records[0];
+ assert.ok(rec.breaks[0].every(Number.isFinite));
+ assert.deepEqual(replay.poses[0].slice(0,2),rec.breaks[0].slice(0,2));
+ assert.equal(replay.integrity[2],null);
+ assert.equal(replay.integrity[0],undefined);
+ assert.deepEqual({...replay,records:replay.records.slice(-1)},live);
+ assert.equal(live.records[0].impact.id,null);
+ for(const r of replay.records)assert.ok(r.frames.at(-1)[0]>=r.events.at(-1)[0]);
 });
