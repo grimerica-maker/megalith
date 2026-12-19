@@ -1,3 +1,4 @@
+import {inherit} from '../public/inheritance.js';
 import {hazards,beginWatch,watchView,stormAt,impact} from './watch.js';
 import {cellsOf,boardRow,rememberFallen} from './game.js';
 import {invalidTrade,terms} from '../public/terms.js';
@@ -48,7 +49,7 @@ function local(db,p,now) {
  const s=state(db,p),bid=p.board_id||0, cal=calOf(db,p);
  const season=bid?1:cal.seasonOf(cal.seasonDay(gameDay(now)));
  const year=bid?bid:season;
- if(season!==s.season){s.season=season;s.visited=[];s.logbook={};s.survey=[];s.dug=[];}
+ if(season!==s.season){s.season=season;s.visited=[];s.logbook={};s.survey=[];s.dug=[];delete s.bequest;delete s.gift;}
  const cells=db.prepare('SELECT kind FROM plot_blocks WHERE player_id=?').all(p.id);
  const stage=Math.max(s.stage,stageOf(cells,p.hauled));
  if(stage!==s.stage){s.stage=stage;save(db,p,s);}
@@ -57,7 +58,10 @@ function local(db,p,now) {
 export function preserve(db,p,n,tier,score,cells,outcome){
  if(p.npc||p.bot)return;
  const s=state(db,p);
- const monument={outcome,name:p.name,house:p.house,score,tier,tech:s.tech,archive:s.tech.includes('chamber'),stage:Math.max(s.stage,stageOf(cells,p.hauled)),buildings:cells.map(c=>[c.bx,c.by,c.kind])};
+ // The island may catch up multiple seasons in one request. A will is
+ // specific to its original season and must never be copied to later Floods.
+ const bequest=s.season===n?s.bequest:undefined;
+ const monument={bequest,outcome,name:p.name,house:p.house,score,tier,tech:s.tech,archive:s.tech.includes('chamber'),stage:Math.max(s.stage,stageOf(cells,p.hauled)),buildings:cells.map(c=>[c.bx,c.by,c.kind])};
  db.prepare('INSERT OR IGNORE INTO monuments(pid,board,season,data) VALUES(?,?,?,?)').run(p.id,p.board_id||0,n,JSON.stringify(monument));
 }
 function ruins(db,p,bid,season){
@@ -65,6 +69,28 @@ function ruins(db,p,bid,season){
  return db.prepare(`SELECT m.id,m.pid,m.season,m.data FROM monuments m WHERE
    NOT (m.board=? AND m.season>=?) AND (m.pid=? OR NOT EXISTS(SELECT 1 FROM rooms WHERE board=m.board))
    ORDER BY (m.pid=?) DESC,m.id DESC LIMIT 12`).all(bid,season,p.id,p.id).map(r=>({id:r.id,season:r.season,own:r.pid===p.id,...JSON.parse(r.data)}));
+}
+// Lightweight succession records include older generations outside the
+// twelve explorable sites. Older saves follow the preceding ruler by default.
+function lineage(db,p,bid,season){
+ const rows=db.prepare(`SELECT id,json_extract(data,'$.name') AS name,json_extract(data,'$.house') AS house,
+    json_extract(data,'$.bequest.parent') AS parent,json_extract(data,'$.bequest.title') AS title,
+    json_extract(data,'$.stage') AS stage,json_extract(data,'$.tier') AS tier,json_extract(data,'$.score') AS score
+    FROM monuments WHERE pid=? AND NOT (board=? AND season>=?) ORDER BY id`).all(p.id,bid,season);
+ return rows.map((x,i)=>({...x,parent:x.parent??rows[i-1]?.id??null}));
+}
+function will(db,p,s,b,bid,season){
+ if(b.board!==bid||b.season!==season)fail('Reopen Ancestors for the current season.');
+ if(typeof b.title!=='string'||!/^[\p{L}\p{N} .’'–-]{1,32}$/u.test(b.title)||!b.title.trim())fail('Use a monument name of 1 to 32 letters, numbers or spaces.');
+ const family=lineage(db,p,bid,season);
+ if(family.length?!family.some(x=>x.id===b.parent):b.parent!==null)fail('Choose a ruler in your dynasty.');
+ if(!Array.isArray(b.tablets)||b.tablets.length>(s.tech.includes('chamber')?2:1)||
+    new Set(b.tablets).size!==b.tablets.length||b.tablets.some(k=>typeof k!=='string'||!Object.hasOwn(tree,k)||!s.tech.includes(k)))
+   fail('Select distinct technologies you already know.');
+ if(b.artifact!==null&&(typeof b.artifact!=='string'||!db.prepare('SELECT 1 FROM artifacts WHERE pid=? AND item=?').get(p.id,b.artifact)))
+   fail('Select an artifact from your collection.');
+ if(!['food','stone','timber'].includes(b.supply))fail('Choose a valid supply.');
+ return {parent:b.parent,title:b.title.trim(),tablets:b.tablets,artifact:b.artifact,supply:b.supply};
 }
 // Enable only after a player has a chance to see warnings. Existing saves
 // start with future days only. NPCs never have a private watch.
@@ -105,10 +131,8 @@ export function view(db,p,now,showWatch=false){
  const collection=db.prepare('SELECT item FROM artifacts WHERE pid=? ORDER BY rowid DESC').all(p.id).map(x=>x.item);
  const sites=ruins(db,p,bid,season);
  const ancestors=sites.filter(m=>m.own);
- const generations=ancestors.length<12?ancestors.length:db.prepare(
-   'SELECT COUNT(*) AS n FROM monuments WHERE pid=? AND NOT (board=? AND season>=?)'
- ).get(p.id,bid,season).n;
- const dynasty=ancestors.map(({id,stage,score,tier,tech,outcome})=>({id,stage,score,tier,tech,outcome}));
+ const family=lineage(db,p,bid,season),generations=family.length;
+ const dynasty=ancestors.map(({id,stage,score,tier,tech,outcome,bequest,archive})=>({id,stage,score,tier,tech,outcome,bequest,archive}));
  if(showWatch)enableWatch(db,p,now,s);
  const {weather,...visible}=s;
  const watch=showWatch&&weather?watchView(weather,calOf(db,p).seasonDay(gameDay(now)),p,cellsOf(db,p.id)):null;
@@ -121,8 +145,8 @@ export function view(db,p,now,showWatch=false){
    }
    if(changed)save(db,p,s);
  }
- return {...visible,watch,progress:progress(cells,p.hauled),stageName:stages[s.stage-1],stages,tree,peers,offers,collection,generations,dynasty,
-   ruins:sites.map(({outcome,...m})=>s.dug.includes(m.id)?m:{id:m.id,name:m.name,house:m.house,own:m.own,season:m.season,buildings:m.buildings}),climate,year,day:gameDay(now)};
+ return {...visible,watch,progress:progress(cells,p.hauled),stageName:stages[s.stage-1],stages,tree,peers,offers,collection,generations,dynasty,family,
+   ruins:sites.map(({outcome,bequest,...m})=>s.dug.includes(m.id)?m:{id:m.id,name:m.name,house:m.house,own:m.own,season:m.season,buildings:m.buildings}),climate,year,day:gameDay(now)};
 }
 function pay(db,p,stone,timber,ore){
  if(p.stone<stone||p.timber<timber||p.ore<ore)fail('Gather the required supplies first.');
@@ -144,7 +168,10 @@ export function act(db,id,b,now){
  let note='';
  const today=calOf(db,p).seasonDay(day);
  const rough=stormAt(s.weather,today);
- if(b.op==='prepare'){
+ if(b.op==='bequeath'){
+   s.bequest=will(db,p,s,b,bid,season);
+   note='Monument saved · '+s.bequest.title+'. You can revise it until the Flood.';
+ }else if(b.op==='prepare'){
    const plan=watchView(s.weather,today,p,cellsOf(db,id))?.entries.find(e=>e.day===b.day);
    if(!plan||plan.day<=today||plan.prepared||plan.result||b.kind!==plan.kind||bid!==b.board)
      fail('Check the current warning before preparing.');
@@ -200,11 +227,16 @@ export function act(db,id,b,now){
    const item=m.name+' · '+m.house+' tablet #'+m.id+' · '+m.tier+' · '+m.score+' points · '+stages[m.stage-1];
    relic(db,p,item); note='Unearthed '+item+'.';
    const plans=trip.chamber&&b.legacy!=='tools';
-   const inherited=[];
-   for(let i=0;i<(m.archive?2:1)+Number(plans);i++){
-     const next=m.tech.find(k=>Object.hasOwn(tree,k)&&!has(k)&&!inherited.includes(k)&&s.stage>=tree[k][0]&&(!tree[k][1]||has(tree[k][1])||inherited.includes(tree[k][1])));
-     if(!next)break;
-     inherited.push(next);
+   const inherited=inherit(tree,s.stage,s.tech,m.own?m:{...m,bequest:null},plans);
+   if(m.own&&trip.chamber&&m.bequest?.artifact&&!s.gift){
+     const key=m.bequest.supply;
+     if(['stone','food','timber'].includes(key)){
+       const n=give(db,p,key,4);
+       if(n){
+         s.gift={id:m.id,amount:n,resource:key};
+         note+=' Family cache · +'+n+' '+key+'.';
+       }else note+=' No space for the family cache.';
+     }
    }
    if(trip.chamber){
      const heirloom=(plans?'Architect’s scroll':'Mason’s hammer')+' · '+m.name+' #'+m.id;

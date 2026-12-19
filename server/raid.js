@@ -3,7 +3,7 @@
 // and the same shots replayed give the same result, which is how replays work.
 import {launchVelocity,battery} from '../public/ballistics.js';
 import {state as civilization} from './civilization.js';
-import {calOf} from './game.js';
+import {calOf,boardRow} from './game.js';
 import { planck, buildWorld, applyDamage, burn, needsFrame, recordFrame, savePoses, startHp, STEP, DMG_PER_IMPULSE } from './physics.js';
 import { BUILDINGS, PLOT_W, hpOf, protectedFood, storeCap } from './settlement.js';
 import { gameDay, cellsOf, GameError, movesLeft, useMove, MOVES_PER_DAY, settle, rememberFallen, dropFloating, REPAIR_TIMBER } from './game.js';
@@ -200,6 +200,19 @@ export function simulate(level, shots, seed, recordAll = false) {
 
 function getPlayer(db, id) { return db.prepare('SELECT * FROM players WHERE id = ?').get(id); }
 
+// Count launches, not hits. A retreat cannot reopen a village to another
+// attack. The same record drives the scout list, direct starts and bots.
+export function villageGuard(db,player,now){
+  if(!player?.board_id||player.npc)return null;
+  const board=boardRow(db,player);
+  if(board?.kind!=='slow'||board.status!=='live')return null;
+  const today=gameDay(now);
+  const day=calOf(db,player).seasonDay(today);
+  if(day<3)return 'opening';
+  const last=db.prepare('SELECT created_at FROM raids WHERE defender_id=? ORDER BY created_at DESC LIMIT 1').get(player.id);
+  return last&&gameDay(last.created_at)===today?'recovering':'open';
+}
+
 export function raidCheck(db, attacker, defender, now = Date.now(), { practice = false } = {}) {
   if (!attacker.house) return 'Join a House first.';
   if (!defender || !defender.house) return 'There is no settlement there to raid.';
@@ -218,6 +231,9 @@ export function raidCheck(db, attacker, defender, now = Date.now(), { practice =
   if(db.prepare("SELECT 1 FROM diplomacy WHERE board=? AND season=? AND active=1 AND sender IN (?,?) AND receiver IN (?,?)").get(attacker.board_id||0,season,attacker.id,defender.id,attacker.id,defender.id))return 'An alliance protects this settlement.';
   if (attacker.peaceful) return 'You are in peaceful mode. Leave it to raid.';
   if (defender.peaceful) return 'That settlement is in peaceful mode.';
+  const guard=villageGuard(db,defender,now);
+  if(guard==='opening')return 'Protected until day 3.';
+  if(guard==='recovering')return 'A rival already launched a raid here today. Protected until dawn.';
   // The new-player shield is for the island everyone shares. In a game everyone starts together (and a game's clock
   // runs behind real time, so a sign-up date there would always look like the future).
   if (!defender.board_id && now - defender.created_at < shieldDays() * 86400000) return 'That settlement is still under its new-player shield.';
@@ -397,7 +413,7 @@ function completeRaid(db, raid, sim, now) {
 // Everyone you might raid in your game (or on the island): the Priesthood's strongholds and the settlements of the
 // other Houses, nearest first, each with whether you can raid it now (and why not), and what a scout would see from
 // outside: towers, stone and timber buildings, whether the banner stands, and how full their stores look.
-export function targets(db, playerId, now = Date.now()) {
+export function targets(db, playerId, now = Date.now(), practice=false) {
   const me = settle(db, playerId, now);
   if (!me.house) return [];
   const others = db.prepare(`SELECT * FROM players WHERE house IS NOT NULL AND id != ? AND COALESCE(board_id, 0) = ? AND (npc = 1 OR house != ?)`)
@@ -409,7 +425,7 @@ export function targets(db, playerId, now = Date.now()) {
     const stores = d.stone + d.timber + d.food;
     return {
       id: d.id, name: d.name, house: d.house, npc: !!d.npc, x: d.plot_x, y: d.plot_y, bot: !!d.bot,
-      why: raidCheck(db, me, d, now) || cost,
+      why: raidCheck(db, me, d, now, {practice}) || (practice && d.npc ? null : cost),
       towers: count((c) => c.kind === 'tower'),
       stone: count((c) => !BUILDINGS[c.kind]?.flammable && !BUILDINGS[c.kind]?.fixed && !BUILDINGS[c.kind]?.protected && c.kind !== 'tower'),
       wood: count((c) => BUILDINGS[c.kind]?.flammable),

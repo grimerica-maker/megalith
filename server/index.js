@@ -188,6 +188,7 @@ function fullView(pid, now = boards.nowFor(db, game.getPlayer(db, pid))) {
   view.board = p.board_id ? boards.boardSummary(db, boards.get(db, p.board_id)) : null;
   view.dayClock = boards.dayClock(boards.get(db, p.board_id), view, now);
   view.raidCost = raid.raidCostFor(p);
+  view.villageGuard = raid.villageGuard(db,p,now);
   view.rating = p.rating; view.games = p.games; view.wins = p.wins;
   const today = game.gameDay(now);
   view.raidedToday = db.prepare('SELECT defender_id, created_at FROM raids WHERE attacker_id = ? ORDER BY id DESC LIMIT 20').all(pid)
@@ -292,7 +293,12 @@ async function handleApi(req, res, url) {
     return send(res,200,fullView(pid,now));
   }
   if (me0.email.startsWith('guest:') && ['POST /api/chat','POST /api/chat/report','POST /api/reminders'].includes(key)) throw new game.GameError('Save your guest game with email first.');
-  if (key === 'GET /api/raid/targets') return send(res, 200, { targets: raid.targets(db, pid, now) });
+  if (key === 'GET /api/raid/targets') {
+    const targets=raid.targets(db,pid,now,admin.isAdmin(db,pid));
+    const player=game.getPlayer(db,pid);
+    return send(res,200,{targets,guard:raid.villageGuard(db,player,now),peaceful:!!player.peaceful,
+      cost:raid.raidCostFor(player),stock:{stone:Math.floor(player.stone),food:Math.floor(player.food),timber:Math.floor(player.timber)},moves:game.movesLeft(player,now)});
+  }
   if (key === 'GET /api/flood/preview') return send(res, 200, game.floodPreview(db, pid, now) || {});
   if (key === 'GET /api/house') {
     const house = me0.house;
@@ -326,7 +332,17 @@ async function handleApi(req, res, url) {
     const reason = raid.raidCheck(db, me, target, now, { practice }) || (practice ? null : raid.costReason(me));
     return send(res, 200, { ok: !reason, reason, practice, cost: practice ? null : cost, rebuild: !!me.catapult_wrecked });
   }
-  if (key === 'POST /api/raid/start') return send(res, 200, raid.start(db, pid, (await body(req)).target, now, { practice: admin.isAdmin(db, pid) }));
+  if (key === 'POST /api/raid/start') {
+    const {target}=await body(req);
+    // Reserve the target and spend the move and supplies together.
+    let result;
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      result=raid.start(db,pid,target,now,{practice:admin.isAdmin(db,pid)});
+      db.exec('COMMIT');
+    }catch(err){db.exec('ROLLBACK');throw err;}
+    return send(res,200,result);
+  }
   if (key === 'POST /api/raid/shoot') {
     const b = await body(req);
     return send(res, 200, raid.shoot(db, b.id, pid, b.angle, b.power, now, { plain: !!b.plain }));
