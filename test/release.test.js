@@ -206,3 +206,35 @@ test('a new shared-island player can skip First Landfall without changing the se
   assert.deepEqual(again.lore,view.lore);
   await server.api('wall-plan',guest,{lesson:true,count:2},400);
 });
+
+test('Concurrent rival launches accept one attacker and charge only that player',{timeout:60000},async t=>{
+  const {DatabaseSync}=await import('node:sqlite');
+  const folder=await mkdtemp(join(existsSync(tmpdir())?tmpdir():process.cwd(),'megalith-race-'));
+  const dbFile=join(folder,'game.db');
+  const server=await start(dbFile),api=server.api;
+  t.after(async()=>{await server.stop();await rm(folder,{recursive:true,force:true});});
+  const [a,b,c]=await Promise.all([1,2,3].map(()=>api('guest','',{})));
+  const {board}=await api('board/create',a,{private:true,kind:'slow',house:'atlas',name:'Ari'});
+  await Promise.all([[b,'azaes','Uma'],[c,'mneseus','Tel']].map(([cookie,house,name])=>
+    api('board/join',cookie,{id:board.id,code:board.code,house,name})));
+  await api('board/start',a,{});
+  const target=(await api('me',b)).id;
+  assert.match((await api('raid/check',a,{target})).reason,/day 3/);
+  await api('raid/start',c,{target},400);
+  const db=new DatabaseSync(dbFile);
+  try{
+    db.prepare('UPDATE boards SET starts_at=? WHERE id=?').run(Date.now()-2*86400000-5000,board.id);
+  }finally{db.close();}
+  const before=await Promise.all([a,c].map(cookie=>api('me',cookie)));
+  const results=await Promise.all([a,c].map(cookie=>fetch(server.url+'/api/raid/start',{
+    method:'POST',headers:{cookie,'content-type':'application/json'},body:JSON.stringify({target})})));
+  assert.deepEqual(results.map(r=>r.status).sort(),[200,400]);
+  const after=await Promise.all([a,c].map(cookie=>api('me',cookie)));
+  for(const [i,r] of results.entries()){
+    const charged=Number(r.ok),data=await r.json();
+    if(!charged)assert.match(data.error,/until dawn/);
+    assert.equal(before[i].movesLeft-after[i].movesLeft,charged);
+    for(const k of ['timber','food'])assert.equal(before[i].resources[k]-after[i].resources[k],charged*before[i].raidCost[k]);
+  }
+  assert.equal((await api('me',b)).villageGuard,'recovering');
+});
